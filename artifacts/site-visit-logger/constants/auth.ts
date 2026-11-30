@@ -1,9 +1,9 @@
 /**
- * Registration and sign-in rules.
+ * Registration and sign-in input formatting.
  *
  * An account is a phone number. Registration asks for a full name and that
- * number; signing back in asks for the number alone. Both are then confirmed
- * by a code, so possession of the number is what proves the account is yours.
+ * number; signing back in asks for the number alone. Fundi API sends and
+ * verifies the OTP; this module only validates and formats the input.
  */
 
 /** Rwanda is the launch market, so numbers are normalised to +250. */
@@ -13,13 +13,9 @@ export const SAMPLE_NUMBER = '788 123 456';
 /** Every Rwandan mobile number starts with 7. */
 export const NATIONAL_PREFIX = '7';
 
-export const OTP_LENGTH = 4;
-/** How long a code stays valid once it is created. */
-export const OTP_TTL_MS = 5 * 60 * 1000;
+export const OTP_LENGTH = 6;
 /** How long the customer waits before a new code can be sent. */
 export const RESEND_AFTER_MS = 30 * 1000;
-/** Wrong codes allowed before the customer has to request a new one. */
-export const MAX_ATTEMPTS = 5;
 
 /** What a phone number has to look like, in the words shown to customers. */
 export const PHONE_RULE = `Rwandan mobile numbers start with ${NATIONAL_PREFIX} and have ${NATIONAL_DIGITS} digits, like ${SAMPLE_NUMBER}.`;
@@ -70,17 +66,4 @@ export function initialsOf(name: string): string {
   const first = parts[0]?.[0] ?? '';
   const last = parts.length > 1 ? parts[parts.length - 1]![0]! : '';
   return `${first}${last}`.toUpperCase();
-}
-
-/**
- * The code for a verification.
- *
- * Fixed at 1234 while no SMS gateway is connected: nothing delivers a random
- * code to the customer, so a known one is the only way to finish registering.
- * Restore a random OTP_LENGTH-digit string the moment real delivery is wired up.
- */
-export const DEMO_CODE = '1234';
-
-export function makeCode(): string {
-  return DEMO_CODE;
 }

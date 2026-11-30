@@ -1,74 +1,82 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import React, {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import * as SecureStore from "expo-secure-store";
 import {
   formatPhone,
-  makeCode,
-  MAX_ATTEMPTS,
   normaliseName,
   normalisePhone,
-  OTP_LENGTH,
-  OTP_TTL_MS,
   PHONE_RULE,
   RESEND_AFTER_MS,
-} from '@/constants/auth';
-import { DEFAULT_LOCATION } from '@/constants/profile';
-import { ACCOUNTS_KEY, jobsKey, PENDING_KEY, SESSION_KEY } from '@/constants/storage';
+} from "@/constants/auth";
+import { DEFAULT_LOCATION } from "@/constants/profile";
+import {
+  API_TOKENS_KEY,
+  jobsKey,
+  PENDING_KEY,
+  SESSION_KEY,
+  workKey,
+} from "@/constants/storage";
+import { FundiApiError, fundiApi } from "@/services/fundi-api";
+import { signInWithGoogle, signOutGoogle } from "@/services/google-auth";
 
-/** A registered customer. The phone number is the identity and the record key. */
+/** A customer account returned by fundi-api. */
 export type Account = {
-  /** E.164, e.g. +250788123456. */
+  id: string;
   phone: string;
   name: string;
+  email?: string | null;
   location: string;
   createdAt: string;
 };
 
-/**
- * A phone number waiting on its code. Both ways in go through one: registering
- * proves the number is yours before an account exists, signing back in proves
- * it is still yours before the account opens.
- */
+/** The OTP is generated and verified by fundi-api, never on this device. */
 export type Verification = {
   phone: string;
-  /** Which side of the flow is waiting — it decides the wording and the outcome. */
-  intent: 'register' | 'login';
-  /** The name to create the account with, or the existing account's name. */
+  intent: "register" | "login";
   name: string;
-  /**
-   * The code is generated and checked on the device because no SMS gateway is
-   * connected yet. A real backend sends the code and verifies it server-side —
-   * it never travels to, or is stored by, the client.
-   */
-  code: string;
   sentAt: string;
-  attemptsLeft: number;
 };
 
+type ApiUser = {
+  id: string;
+  fullName: string;
+  phoneNumber: string;
+  email?: string | null;
+};
+
+type TokenPair = {
+  user: ApiUser;
+  accessToken: string;
+  refreshToken: string;
+};
+
+type StoredSession = { account: Account };
+type StoredTokens = Pick<TokenPair, "accessToken" | "refreshToken">;
+
 type AuthContextValue = {
-  /** The signed-in account, or null when nobody is signed in. */
   account: Account | null;
-  /** Set once a code has been sent, cleared on success or when abandoned. */
   verification: Verification | null;
-  /** False until the stored session has been read back from the device. */
   isHydrated: boolean;
-  /** Registers a new number and sends its code. Rejects with a message fit to show. */
   register: (name: string, phone: string) => Promise<void>;
-  /** Signs straight back in on a number that already has an account. */
   login: (phone: string) => Promise<void>;
+  googleRegister: (name: string, phone: string) => Promise<void>;
+  googleLogin: () => Promise<void>;
   resendCode: () => Promise<void>;
-  /** Creates the account and starts the session once the code checks out. */
   verifyCode: (entered: string) => Promise<void>;
-  /** Drops the pending code so the customer can start over. */
   cancelVerification: () => Promise<void>;
-  /** Ends the session. The account and its jobs stay on the device. */
   signOut: () => Promise<void>;
-  /** Removes the account and everything stored for it on this device. */
-  deleteAccount: () => Promise<void>;
+  deleteAccount: () => Promise<"complete" | "pending">;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
-
-type Accounts = Record<string, Account>;
 
 function parse<T>(raw: string | null): T | null {
   if (!raw) return null;
@@ -79,144 +87,272 @@ function parse<T>(raw: string | null): T | null {
   }
 }
 
+function toAccount(user: ApiUser): Account {
+  return {
+    id: user.id,
+    phone: user.phoneNumber,
+    name: user.fullName,
+    email: user.email ?? null,
+    location: DEFAULT_LOCATION,
+    createdAt: new Date().toISOString(),
+  };
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [accounts, setAccounts] = useState<Accounts>({});
-  const [phone, setPhone] = useState<string | null>(null);
+  const [account, setAccount] = useState<Account | null>(null);
+  const [tokens, setTokens] = useState<StoredTokens | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
   const [isHydrated, setIsHydrated] = useState(false);
 
   useEffect(() => {
     let mounted = true;
-    AsyncStorage.multiGet([ACCOUNTS_KEY, SESSION_KEY, PENDING_KEY])
-      .then((entries) => {
+    const hydrate = async () => {
+      try {
+        const [sessionRaw, tokensRaw, pendingRaw] = await Promise.all([
+          AsyncStorage.getItem(SESSION_KEY),
+          SecureStore.getItemAsync(API_TOKENS_KEY),
+          AsyncStorage.getItem(PENDING_KEY),
+        ]);
         if (!mounted) return;
-        const stored = new Map(entries);
-        setAccounts(parse<Accounts>(stored.get(ACCOUNTS_KEY) ?? null) ?? {});
-        setPhone(parse<{ phone: string }>(stored.get(SESSION_KEY) ?? null)?.phone ?? null);
-        setVerification(parse<Verification>(stored.get(PENDING_KEY) ?? null));
-      })
-      .catch(() => {
-        // A storage failure means nobody is signed in, which is the safe default.
-      })
-      .finally(() => {
+
+        const storedSession = parse<StoredSession>(sessionRaw);
+        const storedTokens = parse<StoredTokens>(tokensRaw);
+        if (
+          storedSession?.account &&
+          storedTokens?.accessToken &&
+          storedTokens.refreshToken
+        ) {
+          setAccount(storedSession.account);
+          setTokens(storedTokens);
+        } else {
+          await Promise.all([
+            AsyncStorage.removeItem(SESSION_KEY),
+            SecureStore.deleteItemAsync(API_TOKENS_KEY),
+          ]);
+        }
+        setVerification(parse<Verification>(pendingRaw));
+      } catch (error) {
+        console.error("Could not restore the saved Fundi session.", error);
+      } finally {
         if (mounted) setIsHydrated(true);
-      });
+      }
+    };
+    void hydrate();
     return () => {
       mounted = false;
     };
   }, []);
 
-  // A session pointing at a deleted account is no session at all.
-  const account = phone ? (accounts[phone] ?? null) : null;
+  const rememberVerification = useCallback(
+    async (next: Verification | null) => {
+      if (next) await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(next));
+      else await AsyncStorage.removeItem(PENDING_KEY);
+      setVerification(next);
+    },
+    [],
+  );
 
-  /** Keeps the pending code across a reload so a refresh does not lose the step. */
-  const rememberVerification = useCallback(async (next: Verification | null) => {
-    setVerification(next);
-    if (next) await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(next));
-    else await AsyncStorage.removeItem(PENDING_KEY);
+  const persistSession = useCallback(async (result: TokenPair) => {
+    const nextAccount = toAccount(result.user);
+    const nextTokens = {
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+    };
+    try {
+      await SecureStore.setItemAsync(
+        API_TOKENS_KEY,
+        JSON.stringify(nextTokens),
+      );
+      await AsyncStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({ account: nextAccount } satisfies StoredSession),
+      );
+      await AsyncStorage.removeItem(PENDING_KEY);
+    } catch (error) {
+      const cleanup = await Promise.allSettled([
+        SecureStore.deleteItemAsync(API_TOKENS_KEY),
+        AsyncStorage.multiRemove([SESSION_KEY, PENDING_KEY]),
+      ]);
+      for (const result of cleanup) {
+        if (result.status === "rejected") {
+          console.error(
+            "Could not roll back a partially saved session.",
+            result.reason,
+          );
+        }
+      }
+      throw new Error("Could not securely save your Fundi sign-in. Try again.");
+    }
+    setAccount(nextAccount);
+    setTokens(nextTokens);
+    setVerification(null);
   }, []);
+
+  const clearLocalSession = useCallback(async () => {
+    await Promise.all([
+      SecureStore.deleteItemAsync(API_TOKENS_KEY),
+      AsyncStorage.multiRemove([SESSION_KEY, PENDING_KEY]),
+    ]);
+    setAccount(null);
+    setTokens(null);
+    setVerification(null);
+  }, []);
+
+  const authenticatedRequest = useCallback(
+    async <T,>(
+      path: string,
+      options: { method?: "GET" | "POST" | "DELETE"; body?: unknown } = {},
+    ): Promise<T> => {
+      if (!tokens) throw new Error("Sign in to continue.");
+      try {
+        return await fundiApi<T>(path, {
+          ...options,
+          accessToken: tokens.accessToken,
+        });
+      } catch (error) {
+        if (!(error instanceof FundiApiError) || error.status !== 401) {
+          throw error;
+        }
+        const refreshed = await fundiApi<TokenPair>("/api/v1/auth/refresh", {
+          body: { refreshToken: tokens.refreshToken },
+        });
+        const refreshedTokens = {
+          accessToken: refreshed.accessToken,
+          refreshToken: refreshed.refreshToken,
+        };
+        await SecureStore.setItemAsync(
+          API_TOKENS_KEY,
+          JSON.stringify(refreshedTokens),
+        );
+        setTokens(refreshedTokens);
+        return fundiApi<T>(path, {
+          ...options,
+          accessToken: refreshed.accessToken,
+        });
+      }
+    },
+    [tokens],
+  );
 
   const register = useCallback(
     async (nameInput: string, phoneInput: string) => {
       const name = normaliseName(nameInput);
-      if (!name) throw new Error('Enter your full name, first and last.');
-      const number = normalisePhone(phoneInput);
-      if (!number) throw new Error(PHONE_RULE);
-      if (accounts[number]) {
-        throw new Error(`${formatPhone(number)} already has an account. Log in instead.`);
-      }
+      if (!name) throw new Error("Enter your full name, first and last.");
+      const phone = normalisePhone(phoneInput);
+      if (!phone) throw new Error(PHONE_RULE);
+
+      await fundiApi("/api/v1/auth/register", {
+        body: { fullName: name, phoneNumber: phone, role: "CUSTOMER" },
+      });
+      await fundiApi("/api/v1/auth/login", { body: { phoneNumber: phone } });
       await rememberVerification({
-        phone: number,
-        intent: 'register',
+        phone,
+        intent: "register",
         name,
-        code: makeCode(),
         sentAt: new Date().toISOString(),
-        attemptsLeft: MAX_ATTEMPTS,
       });
     },
-    [accounts, rememberVerification],
+    [rememberVerification],
   );
 
-  /**
-   * Signing back in sends a code to the number and opens nothing until it is
-   * entered, so knowing a registered number is not enough to reach the account
-   * behind it. The code is still generated on the device — a real backend sends
-   * and checks it server-side, where it never reaches the client at all.
-   */
   const login = useCallback(
     async (phoneInput: string) => {
-      const number = normalisePhone(phoneInput);
-      if (!number) throw new Error(PHONE_RULE);
-      const existing = accounts[number];
-      if (!existing) {
-        throw new Error(`No account uses ${formatPhone(number)} yet. Register to create one.`);
-      }
-      // Knowing a number is not proof of owning it, so signing in is verified
-      // exactly like registering. The session only opens once the code checks out.
+      const phone = normalisePhone(phoneInput);
+      if (!phone) throw new Error(PHONE_RULE);
+      await fundiApi<{ message: string }>("/api/v1/auth/login", {
+        body: { phoneNumber: phone },
+      });
       await rememberVerification({
-        phone: number,
-        intent: 'login',
-        name: existing.name,
-        code: makeCode(),
+        phone,
+        intent: "login",
+        name: formatPhone(phone),
         sentAt: new Date().toISOString(),
-        attemptsLeft: MAX_ATTEMPTS,
       });
     },
-    [accounts, rememberVerification],
+    [rememberVerification],
   );
 
+  const googleRegister = useCallback(
+    async (nameInput: string, phoneInput: string) => {
+      const phone = normalisePhone(phoneInput);
+      if (!phone) throw new Error(PHONE_RULE);
+
+      const googleAccount = await signInWithGoogle();
+      try {
+        const name = nameInput.trim()
+          ? normaliseName(nameInput)
+          : normaliseName(googleAccount.displayName ?? "");
+        if (!name) {
+          throw new Error(
+            "Enter your first and last name, or add them to your Google profile.",
+          );
+        }
+        const result = await fundiApi<TokenPair>(
+          "/api/v1/auth/google/register",
+          {
+            body: {
+              idToken: googleAccount.idToken,
+              fullName: name,
+              phoneNumber: phone,
+            },
+          },
+        );
+        await persistSession(result);
+      } catch (error) {
+        try {
+          await signOutGoogle();
+        } catch (signOutError) {
+          console.error(
+            "Could not clear the Firebase client session.",
+            signOutError,
+          );
+        }
+        throw error;
+      }
+    },
+    [persistSession],
+  );
+
+  const googleLogin = useCallback(async () => {
+    const { idToken } = await signInWithGoogle();
+    const result = await fundiApi<TokenPair>("/api/v1/auth/google/login", {
+      body: { idToken },
+    });
+    await persistSession(result);
+  }, [persistSession]);
+
   const resendCode = useCallback(async () => {
-    if (!verification) throw new Error('Enter your phone number to get a code.');
+    if (!verification)
+      throw new Error("Enter your phone number to get a code.");
     const waited = Date.now() - new Date(verification.sentAt).getTime();
-    // A customer who has used up their tries should not also wait out the timer.
-    if (waited < RESEND_AFTER_MS && verification.attemptsLeft > 0) {
+    if (waited < RESEND_AFTER_MS) {
       const seconds = Math.ceil((RESEND_AFTER_MS - waited) / 1000);
       throw new Error(`You can ask for a new code in ${seconds}s.`);
     }
+
+    await fundiApi("/api/v1/auth/resend-otp", {
+      body: { phoneNumber: verification.phone },
+    });
     await rememberVerification({
       ...verification,
-      code: makeCode(),
       sentAt: new Date().toISOString(),
-      attemptsLeft: MAX_ATTEMPTS,
     });
   }, [rememberVerification, verification]);
 
   const verifyCode = useCallback(
     async (entered: string) => {
-      if (!verification) throw new Error('Enter your phone number to get a code.');
-      const code = entered.replace(/\D/g, '');
-      if (code.length !== OTP_LENGTH) throw new Error(`Enter the ${OTP_LENGTH}-digit code we sent you.`);
-      if (Date.now() - new Date(verification.sentAt).getTime() > OTP_TTL_MS) {
-        throw new Error('That code has expired. Send a new one.');
-      }
-      if (verification.attemptsLeft <= 0) throw new Error('Too many wrong codes. Send a new one to try again.');
+      if (!verification)
+        throw new Error("Enter your phone number to get a code.");
+      const otp = entered.replace(/\D/gu, "");
+      if (!/^\d{6}$/u.test(otp))
+        throw new Error("Enter the 6-digit code we sent you.");
 
-      if (code !== verification.code) {
-        const attemptsLeft = verification.attemptsLeft - 1;
-        await rememberVerification({ ...verification, attemptsLeft });
-        if (attemptsLeft <= 0) throw new Error('Too many wrong codes. Send a new one to try again.');
-        throw new Error(`That code is not right. ${attemptsLeft} ${attemptsLeft === 1 ? 'try' : 'tries'} left.`);
-      }
-
-      // Registration lands here with no account yet; signing in lands here with
-      // one already. Either way an existing record is never overwritten.
-      if (!accounts[verification.phone]) {
-        const created: Account = {
-          phone: verification.phone,
-          name: verification.name,
-          location: DEFAULT_LOCATION,
-          createdAt: new Date().toISOString(),
-        };
-        const next = { ...accounts, [created.phone]: created };
-        setAccounts(next);
-        await AsyncStorage.setItem(ACCOUNTS_KEY, JSON.stringify(next));
-      }
-
-      await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ phone: verification.phone }));
-      await rememberVerification(null);
-      setPhone(verification.phone);
+      const result = await fundiApi<TokenPair>("/api/v1/auth/verify-otp", {
+        body: { phoneNumber: verification.phone, otp },
+      });
+      await persistSession(result);
     },
-    [accounts, rememberVerification, verification],
+    [persistSession, verification],
   );
 
   const cancelVerification = useCallback(async () => {
@@ -224,25 +360,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [rememberVerification]);
 
   const signOut = useCallback(async () => {
-    setPhone(null);
-    await rememberVerification(null);
-    await AsyncStorage.removeItem(SESSION_KEY);
-  }, [rememberVerification]);
+    if (tokens) {
+      await authenticatedRequest("/api/v1/auth/logout", {
+        body: { refreshToken: tokens.refreshToken },
+      });
+    }
+    await clearLocalSession();
+    await signOutGoogle();
+  }, [authenticatedRequest, clearLocalSession, tokens]);
 
   const deleteAccount = useCallback(async () => {
-    const current = phone;
-    setPhone(null);
-    await rememberVerification(null);
-    if (!current) {
-      await AsyncStorage.removeItem(SESSION_KEY);
-      return;
-    }
-    const next = { ...accounts };
-    delete next[current];
-    setAccounts(next);
-    await AsyncStorage.setItem(ACCOUNTS_KEY, JSON.stringify(next));
-    await AsyncStorage.multiRemove([SESSION_KEY, jobsKey(current)]);
-  }, [accounts, phone, rememberVerification]);
+    if (!account) throw new Error("There is no signed-in Fundi account.");
+    const result = await authenticatedRequest<{
+      firebaseDeletion: "complete" | "pending";
+    }>("/api/v1/users/me", { method: "DELETE" });
+    await clearLocalSession();
+    await AsyncStorage.multiRemove([
+      jobsKey(account.phone),
+      workKey(account.phone),
+    ]);
+    await signOutGoogle();
+    return result.firebaseDeletion;
+  }, [account, authenticatedRequest, clearLocalSession]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -251,13 +390,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isHydrated,
       register,
       login,
+      googleRegister,
+      googleLogin,
       resendCode,
       verifyCode,
       cancelVerification,
       signOut,
       deleteAccount,
     }),
-    [account, cancelVerification, deleteAccount, isHydrated, login, register, resendCode, signOut, verification, verifyCode],
+    [
+      account,
+      cancelVerification,
+      deleteAccount,
+      googleLogin,
+      googleRegister,
+      isHydrated,
+      login,
+      register,
+      resendCode,
+      signOut,
+      verification,
+      verifyCode,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -265,6 +419,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth() {
   const context = useContext(AuthContext);
-  if (!context) throw new Error('useAuth must be used inside AuthProvider');
+  if (!context) throw new Error("useAuth must be used inside AuthProvider");
   return context;
 }

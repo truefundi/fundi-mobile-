@@ -7,7 +7,7 @@ import { useAuth, type Verification } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
 import { useCountdown } from '@/hooks/useCountdown';
 
-/** The last step of registration: the code created when the number was sent. */
+/** The last step of registration: the OTP sent by the API to the account phone. */
 export function OtpStep({ verification }: { verification: Verification }) {
   const colors = useColors();
   const { verifyCode, resendCode, cancelVerification } = useAuth();
@@ -18,8 +18,7 @@ export function OtpStep({ verification }: { verification: Verification }) {
   const [isResending, setIsResending] = useState(false);
 
   const { remainingSeconds } = useCountdown(verification.sentAt, RESEND_AFTER_MS);
-  // A customer out of tries needs a new code now, not after the timer.
-  const canResend = remainingSeconds === 0 || verification.attemptsLeft <= 0;
+  const canResend = remainingSeconds === 0;
 
   const submit = async (entered: string) => {
     if (isVerifying) return;

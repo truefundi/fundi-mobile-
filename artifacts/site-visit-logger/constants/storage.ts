@@ -1,18 +1,18 @@
 /**
- * Every AsyncStorage key the app owns, in one place.
+ * Every persistent storage key the app owns, in one place.
  *
  * Job history is scoped to the account's phone number so that signing out and
  * signing back in restores the same records, while a different number on the
  * same device starts clean.
  */
 
-/** Every account registered on this device, keyed by phone number. */
-export const ACCOUNTS_KEY = '@fundi/accounts';
-
-/** The phone number that is signed in. */
+/** The current Fundi profile; bearer tokens live in SecureStore separately. */
 export const SESSION_KEY = '@fundi/session';
 
-/** The one-time code waiting to be typed in, if any. */
+/** SecureStore key for the Fundi API access and refresh tokens. */
+export const API_TOKENS_KEY = 'fundi.api-tokens';
+
+/** The server-verified OTP flow waiting to be completed, if any. */
 export const PENDING_KEY = '@fundi/pending-verification';
 
 export const JOBS_KEY_PREFIX = '@fundi/jobs/';

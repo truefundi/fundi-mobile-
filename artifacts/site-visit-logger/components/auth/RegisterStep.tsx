@@ -14,7 +14,7 @@ type Props = {
 /** Registration: full name and a Rwandan mobile number, nothing else. */
 export function RegisterStep({ onBack, onLogin }: Props) {
   const colors = useColors();
-  const { register } = useAuth();
+  const { register, googleRegister } = useAuth();
   const [name, setName] = useState('');
   const [digits, setDigits] = useState('');
   const [error, setError] = useState('');
@@ -33,6 +33,19 @@ export function RegisterStep({ onBack, onLogin }: Props) {
       await register(name, digits);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'We could not send your code. Try again.');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const submitWithGoogle = async () => {
+    if (!phoneReady || isSending) return;
+    setIsSending(true);
+    setError('');
+    try {
+      await googleRegister(name, digits);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Google registration failed. Try again.');
     } finally {
       setIsSending(false);
     }
@@ -78,6 +91,9 @@ export function RegisterStep({ onBack, onLogin }: Props) {
         placeholder="7XX XXX XXX"
         invalid={!!error || (phoneStarted && !digits.startsWith(NATIONAL_PREFIX))}
       />
+      <Text style={[styles.googleHint, { color: colors.mutedForeground }]}>
+        To register with Google, enter your phone number. We can use your Google profile name if you leave Full name blank.
+      </Text>
 
       {error ? <Text testID="register-error" style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
 
@@ -100,6 +116,26 @@ export function RegisterStep({ onBack, onLogin }: Props) {
         )}
       </Pressable>
 
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Continue with Google"
+        accessibilityState={{ disabled: !phoneReady || isSending, busy: isSending }}
+        testID="register-google-button"
+        onPress={submitWithGoogle}
+        disabled={!phoneReady || isSending}
+        style={({ pressed }) => [
+          styles.googleButton,
+          {
+            backgroundColor: colors.card,
+            borderColor: colors.border,
+            opacity: !phoneReady || isSending ? 0.55 : pressed ? 0.78 : 1,
+          },
+        ]}
+      >
+        <Ionicons name="logo-google" size={18} color={colors.foreground} />
+        <Text style={[styles.googleText, { color: colors.foreground }]}>Continue with Google</Text>
+      </Pressable>
+
       <Pressable accessibilityRole="button" testID="go-to-login-button" onPress={onLogin} style={styles.switchRow}>
         <Text style={[styles.switchText, { color: colors.mutedForeground }]}>Already have an account? </Text>
         <Text style={[styles.switchAction, { color: colors.primary }]}>Login</Text>
@@ -117,8 +153,11 @@ const styles = StyleSheet.create({
   nameField: { minHeight: 62, borderWidth: 1, borderRadius: 14, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14 },
   nameInput: { flex: 1, fontFamily: 'Inter_600SemiBold', fontSize: 15, height: '100%' },
   error: { fontFamily: 'Inter_500Medium', fontSize: 12, lineHeight: 17, marginTop: 12 },
+  googleHint: { fontFamily: 'Inter_400Regular', fontSize: 11, lineHeight: 15, marginTop: 8 },
   primaryButton: { minHeight: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', marginTop: 20 },
   primaryText: { fontFamily: 'Inter_700Bold', fontSize: 15 },
+  googleButton: { minHeight: 54, borderRadius: 27, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 12 },
+  googleText: { fontFamily: 'Inter_700Bold', fontSize: 14 },
   switchRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 20 },
   switchText: { fontFamily: 'Inter_400Regular', fontSize: 12 },
   switchAction: { fontFamily: 'Inter_700Bold', fontSize: 12 },

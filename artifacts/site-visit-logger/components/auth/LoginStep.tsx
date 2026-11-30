@@ -1,4 +1,4 @@
-import { Feather } from '@expo/vector-icons';
+import { Feather, Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { NATIONAL_DIGITS, NATIONAL_PREFIX } from '@/constants/auth';
@@ -14,7 +14,7 @@ type Props = {
 /** Signing back in needs the registered number and nothing else — no code. */
 export function LoginStep({ onBack, onRegister }: Props) {
   const colors = useColors();
-  const { login } = useAuth();
+  const { login, googleLogin } = useAuth();
   const [digits, setDigits] = useState('');
   const [error, setError] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -30,6 +30,19 @@ export function LoginStep({ onBack, onRegister }: Props) {
       await login(digits);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'We could not send your code. Try again.');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const submitWithGoogle = async () => {
+    if (isSending) return;
+    setIsSending(true);
+    setError('');
+    try {
+      await googleLogin();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Google sign-in failed. Try again.');
     } finally {
       setIsSending(false);
     }
@@ -79,6 +92,26 @@ export function LoginStep({ onBack, onRegister }: Props) {
         )}
       </Pressable>
 
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Continue with Google"
+        accessibilityState={{ busy: isSending }}
+        testID="login-google-button"
+        onPress={submitWithGoogle}
+        disabled={isSending}
+        style={({ pressed }) => [
+          styles.googleButton,
+          {
+            backgroundColor: colors.card,
+            borderColor: colors.border,
+            opacity: isSending ? 0.55 : pressed ? 0.78 : 1,
+          },
+        ]}
+      >
+        <Ionicons name="logo-google" size={18} color={colors.foreground} />
+        <Text style={[styles.googleText, { color: colors.foreground }]}>Continue with Google</Text>
+      </Pressable>
+
       <Pressable accessibilityRole="button" testID="go-to-register-button" onPress={onRegister} style={styles.switchRow}>
         <Text style={[styles.switchText, { color: colors.mutedForeground }]}>New to Fundi? </Text>
         <Text style={[styles.switchAction, { color: colors.primary }]}>Register</Text>
@@ -96,6 +129,8 @@ const styles = StyleSheet.create({
   error: { fontFamily: 'Inter_500Medium', fontSize: 12, lineHeight: 17, marginTop: 12 },
   primaryButton: { minHeight: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', marginTop: 20 },
   primaryText: { fontFamily: 'Inter_700Bold', fontSize: 15 },
+  googleButton: { minHeight: 54, borderRadius: 27, borderWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 12 },
+  googleText: { fontFamily: 'Inter_700Bold', fontSize: 14 },
   switchRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 20 },
   switchText: { fontFamily: 'Inter_400Regular', fontSize: 12 },
   switchAction: { fontFamily: 'Inter_700Bold', fontSize: 12 },

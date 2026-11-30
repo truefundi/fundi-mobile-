@@ -42,6 +42,7 @@ export default function ProfileScreen() {
   const { account, signOut, deleteAccount } = useAuth();
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   const completed = jobs.filter((job) => job.status === 'COMPLETED').length;
   const active = jobs.filter((job) => !isClosed(job.status)).length;
@@ -53,13 +54,17 @@ export default function ProfileScreen() {
   const confirm = async () => {
     if (!pendingAction) return;
     setIsBusy(true);
+    setActionError('');
     try {
-      // Both paths clear the session, so the router drops back to sign-in.
       if (pendingAction === 'delete') await deleteAccount();
       else await signOut();
+      setPendingAction(null);
+    } catch (problem) {
+      setActionError(
+        problem instanceof Error ? problem.message : 'The request could not be completed. Try again.',
+      );
     } finally {
       setIsBusy(false);
-      setPendingAction(null);
     }
   };
 
@@ -202,7 +207,10 @@ export default function ProfileScreen() {
           accessibilityRole="button"
           accessibilityLabel="Log out"
           testID="profile-logout-button"
-          onPress={() => setPendingAction('signOut')}
+          onPress={() => {
+            setActionError('');
+            setPendingAction('signOut');
+          }}
           style={({ pressed }) => [styles.linkRow, { borderBottomColor: colors.border, borderBottomWidth: 1, opacity: pressed ? 0.65 : 1 }]}
         >
           <Feather name="log-out" size={19} color={colors.foreground} />
@@ -213,7 +221,10 @@ export default function ProfileScreen() {
           accessibilityRole="button"
           accessibilityLabel="Delete account"
           testID="profile-delete-button"
-          onPress={() => setPendingAction('delete')}
+          onPress={() => {
+            setActionError('');
+            setPendingAction('delete');
+          }}
           style={({ pressed }) => [styles.linkRow, { opacity: pressed ? 0.65 : 1 }]}
         >
           <Feather name="trash-2" size={19} color={colors.destructive} />
@@ -230,7 +241,7 @@ export default function ProfileScreen() {
       <ConfirmDialog
         visible={pendingAction === 'signOut'}
         title="Log out?"
-        message="You will need the code sent to your phone number to log back in. Your account and jobs stay on this device."
+        message={actionError || `You will need the code sent to your phone number to log back in. Your account and jobs stay on this device.`}
         confirmLabel="Log out"
         busy={isBusy}
         onConfirm={confirm}
@@ -239,7 +250,7 @@ export default function ProfileScreen() {
       <ConfirmDialog
         visible={pendingAction === 'delete'}
         title="Delete your account?"
-        message="This removes your Fundi account and every request, invoice and rating stored on this device. It cannot be undone."
+        message={actionError || 'This permanently deletes your Fundi account and local requests, invoices and ratings. It cannot be undone.'}
         confirmLabel="Delete account"
         destructive
         busy={isBusy}
