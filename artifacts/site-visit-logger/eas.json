@@ -1,0 +1,38 @@
+{
+  "cli": {
+    "version": ">= 15.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal"
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_BACKEND_ENV": "PRODUCTION",
+        "EXPO_PUBLIC_API_URL": "https://api.tapfundi.com",
+        "EXPO_PUBLIC_BACKEND_BASE_URL": "https://api.tapfundi.com/api/v1",
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.tapfundi.com/api/v1",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://api.tapfundi.com/events"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_BACKEND_ENV": "PRODUCTION",
+        "EXPO_PUBLIC_API_URL": "https://api.tapfundi.com",
+        "EXPO_PUBLIC_BACKEND_BASE_URL": "https://api.tapfundi.com/api/v1",
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.tapfundi.com/api/v1",
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://api.tapfundi.com/events"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}
