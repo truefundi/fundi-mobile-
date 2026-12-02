@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+
+      - name: Validate JSON and Expo configs
+        run: |
+          node -e "
+            const fs = require('fs');
+            for (const f of [
+              'package.json',
+              'artifacts/site-visit-logger/package.json',
+              'artifacts/site-visit-logger/app.json',
+              'artifacts/site-visit-logger/eas.json',
+              'artifacts/site-visit-logger/tsconfig.json',
+            ]) {
+              JSON.parse(fs.readFileSync(f, 'utf8'));
+              console.log('Valid JSON:', f);
+            }
+          "
+
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+          cache: 'pnpm'
+
+      - name: Install workspace dependencies
+        run: pnpm install --no-frozen-lockfile --filter @workspace/site-visit-logger...
+
+      - name: Run TypeScript typecheck
+        run: pnpm --filter @workspace/site-visit-logger run typecheck
+
+  tests:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.14.0'
+
+      - name: Verify mobile app configuration
+        run: |
+          node -e "
+            const app = require('./artifacts/site-visit-logger/app.json');
+            const eas = require('./artifacts/site-visit-logger/eas.json');
+            if (!app.expo?.android?.package) throw new Error('Missing android package');
+            if (!eas.build?.production) throw new Error('Missing EAS production profile');
+            console.log('Verified Expo config:', app.expo.name, app.expo.android.package);
+          "
