@@ -1,248 +1,305 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { unregisterPushNotifications } from '@/lib/push-notifications';
 import React, { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import {
-  formatPhone,
-  makeCode,
-  MAX_ATTEMPTS,
-  normaliseName,
-  normalisePhone,
-  OTP_LENGTH,
-  OTP_TTL_MS,
-  PHONE_RULE,
-  RESEND_AFTER_MS,
-} from '@/constants/auth';
+import { normaliseName, PHONE_RULE } from '@/constants/auth';
 import { DEFAULT_LOCATION } from '@/constants/profile';
-import { ACCOUNTS_KEY, jobsKey, PENDING_KEY, SESSION_KEY } from '@/constants/storage';
+import { jobsKey, PENDING_KEY, phoneScopedKeys, workKey } from '@/constants/storage';
+import {
+  cleanAndNormalizePhone,
+  deleteCurrentAccount,
+  getCachedUser,
+  loginWithPin,
+  logout as logoutApi,
+  refreshTokens,
+  register as registerApi,
+  registerWithPin,
+  requestLoginOtp,
+  resendOtp,
+  resetPin as resetPinApi,
+  restoreSession,
+  setCachedUser,
+  switchUserRole,
+  verifyOtp,
+  type ApiUser,
+} from '@/lib/auth-api';
 
-/** A registered customer. The phone number is the identity and the record key. */
+/** A registered customer or technician. */
 export type Account = {
-  /** E.164, e.g. +250788123456. */
+  id: string;
   phone: string;
   name: string;
   location: string;
   createdAt: string;
+  role: string;
 };
 
-/**
- * A phone number waiting on its code. Both ways in go through one: registering
- * proves the number is yours before an account exists, signing back in proves
- * it is still yours before the account opens.
- */
 export type Verification = {
   phone: string;
-  /** Which side of the flow is waiting — it decides the wording and the outcome. */
   intent: 'register' | 'login';
-  /** The name to create the account with, or the existing account's name. */
-  name: string;
-  /**
-   * The code is generated and checked on the device because no SMS gateway is
-   * connected yet. A real backend sends the code and verifies it server-side —
-   * it never travels to, or is stored by, the client.
-   */
-  code: string;
   sentAt: string;
-  attemptsLeft: number;
 };
 
 type AuthContextValue = {
   /** The signed-in account, or null when nobody is signed in. */
   account: Account | null;
-  /** Set once a code has been sent, cleared on success or when abandoned. */
+  /** Verification state for 6-digit OTP confirmation. */
   verification: Verification | null;
-  /** False until the stored session has been read back from the device. */
+  /** False until stored session has been checked. */
   isHydrated: boolean;
-  /** Registers a new number and sends its code. Rejects with a message fit to show. */
-  register: (name: string, phone: string) => Promise<void>;
-  /** Signs straight back in on a number that already has an account. */
-  login: (phone: string) => Promise<void>;
+  /** Creates an account with Full Name, Phone, and optional role/email, then dispatches verification OTP. */
+  register: (
+    name: string,
+    phone: string,
+    emailOrPin?: string,
+    role?: 'CUSTOMER' | 'TECHNICIAN',
+  ) => Promise<void>;
+  /** Requests a 6-digit login OTP for the registered phone number. */
+  login: (phone: string, optionalPin?: string) => Promise<void>;
+  /** Explicitly sends a 6-digit login SMS OTP code. */
+  loginWithOtp: (phone: string) => Promise<void>;
+  /** Updates the active account role (e.g. promoting to TECHNICIAN). */
+  updateRole: (role: 'CUSTOMER' | 'TECHNICIAN') => Promise<void>;
+  /** Resends the pending 6-digit OTP code. */
   resendCode: () => Promise<void>;
-  /** Creates the account and starts the session once the code checks out. */
+  /** Verifies the 6-digit code with the backend. */
   verifyCode: (entered: string) => Promise<void>;
-  /** Drops the pending code so the customer can start over. */
+  /** Cancels the ongoing verification and returns to the initial auth screen. */
   cancelVerification: () => Promise<void>;
-  /** Ends the session. The account and its jobs stay on the device. */
+  /** Replaces a forgotten PIN with the SMS code, then signs in with the new session. */
+  resetPin: (phone: string, code: string, newPin: string) => Promise<void>;
+  /**
+   * Switches the signed-in account to a phone number the server has just
+   * verified by SMS, carrying this device's saved data over to the new number.
+   */
+  adoptVerifiedPhone: (phone: string) => Promise<void>;
+  /** Ends the session by revoking the refresh token and clearing local tokens. */
   signOut: () => Promise<void>;
-  /** Removes the account and everything stored for it on this device. */
+  /** Permanently deletes the account on the backend. */
   deleteAccount: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-type Accounts = Record<string, Account>;
-
-function parse<T>(raw: string | null): T | null {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
+function accountFromApi(user: ApiUser): Account {
+  return {
+    id: user.id,
+    phone: user.phoneNumber,
+    name: user.fullName,
+    location: DEFAULT_LOCATION,
+    createdAt: user.createdAt ?? new Date().toISOString(),
+    role: user.role,
+  };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [accounts, setAccounts] = useState<Accounts>({});
-  const [phone, setPhone] = useState<string | null>(null);
+  const [account, setAccount] = useState<Account | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
   const [isHydrated, setIsHydrated] = useState(false);
 
   useEffect(() => {
     let mounted = true;
-    AsyncStorage.multiGet([ACCOUNTS_KEY, SESSION_KEY, PENDING_KEY])
-      .then((entries) => {
-        if (!mounted) return;
-        const stored = new Map(entries);
-        setAccounts(parse<Accounts>(stored.get(ACCOUNTS_KEY) ?? null) ?? {});
-        setPhone(parse<{ phone: string }>(stored.get(SESSION_KEY) ?? null)?.phone ?? null);
-        setVerification(parse<Verification>(stored.get(PENDING_KEY) ?? null));
-      })
-      .catch(() => {
-        // A storage failure means nobody is signed in, which is the safe default.
-      })
-      .finally(() => {
+    const hydrate = async () => {
+      try {
+        const rawPending = await AsyncStorage.getItem(PENDING_KEY);
+        if (rawPending) {
+          try {
+            const parsed = JSON.parse(rawPending) as Verification;
+            if (parsed?.phone && parsed?.sentAt) {
+              if (mounted) setVerification(parsed);
+            }
+          } catch {}
+        }
+
+        const user = await restoreSession();
+        if (mounted) {
+          setAccount(user ? accountFromApi(user) : null);
+          if (user) {
+            setVerification(null);
+            await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
+          }
+        }
+      } catch {
+        if (mounted) setAccount(null);
+      } finally {
         if (mounted) setIsHydrated(true);
-      });
+      }
+    };
+    void hydrate();
     return () => {
       mounted = false;
     };
   }, []);
 
-  // A session pointing at a deleted account is no session at all.
-  const account = phone ? (accounts[phone] ?? null) : null;
-
-  /** Keeps the pending code across a reload so a refresh does not lose the step. */
-  const rememberVerification = useCallback(async (next: Verification | null) => {
-    setVerification(next);
-    if (next) await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(next));
-    else await AsyncStorage.removeItem(PENDING_KEY);
-  }, []);
-
   const register = useCallback(
-    async (nameInput: string, phoneInput: string) => {
+    async (
+      nameInput: string,
+      phoneInput: string,
+      emailOrPin?: string,
+      role: 'CUSTOMER' | 'TECHNICIAN' = 'CUSTOMER',
+    ) => {
       const name = normaliseName(nameInput);
-      if (!name) throw new Error('Enter your full name, first and last.');
-      const number = normalisePhone(phoneInput);
-      if (!number) throw new Error(PHONE_RULE);
-      if (accounts[number]) {
-        throw new Error(`${formatPhone(number)} already has an account. Log in instead.`);
+      if (!name) throw new Error('Enter your full name (first and last name).');
+      const cleanPhone = phoneInput.trim();
+      if (!cleanPhone || cleanPhone.length < 7) throw new Error(PHONE_RULE);
+
+      const isPin = emailOrPin && /^\d{4,6}$/.test(emailOrPin.trim());
+      if (isPin && role === 'CUSTOMER') {
+        const session = await registerWithPin(name, cleanPhone, emailOrPin.trim());
+        setAccount(accountFromApi(session.user));
+        setVerification(null);
+        await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
+        return;
       }
-      await rememberVerification({
-        phone: number,
+
+      const email = emailOrPin && emailOrPin.includes('@') ? emailOrPin : undefined;
+
+      const res = await registerApi(name, cleanPhone, email, role);
+      const pending: Verification = {
+        phone: res.phoneNumber,
         intent: 'register',
-        name,
-        code: makeCode(),
         sentAt: new Date().toISOString(),
-        attemptsLeft: MAX_ATTEMPTS,
-      });
+      };
+      setVerification(pending);
+      await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pending)).catch(() => undefined);
     },
-    [accounts, rememberVerification],
+    [],
   );
 
-  /**
-   * Signing back in sends a code to the number and opens nothing until it is
-   * entered, so knowing a registered number is not enough to reach the account
-   * behind it. The code is still generated on the device — a real backend sends
-   * and checks it server-side, where it never reaches the client at all.
-   */
-  const login = useCallback(
-    async (phoneInput: string) => {
-      const number = normalisePhone(phoneInput);
-      if (!number) throw new Error(PHONE_RULE);
-      const existing = accounts[number];
-      if (!existing) {
-        throw new Error(`No account uses ${formatPhone(number)} yet. Register to create one.`);
-      }
-      // Knowing a number is not proof of owning it, so signing in is verified
-      // exactly like registering. The session only opens once the code checks out.
-      await rememberVerification({
-        phone: number,
-        intent: 'login',
-        name: existing.name,
-        code: makeCode(),
-        sentAt: new Date().toISOString(),
-        attemptsLeft: MAX_ATTEMPTS,
-      });
+  const login = useCallback(async (phoneInput: string, optionalPin?: string) => {
+    const cleanPhone = phoneInput.trim();
+    if (!cleanPhone || cleanPhone.length < 7) throw new Error(PHONE_RULE);
+
+    if (optionalPin && /^\d{4,6}$/.test(optionalPin.trim())) {
+      const session = await loginWithPin(cleanPhone, optionalPin.trim());
+      setAccount(accountFromApi(session.user));
+      setVerification(null);
+      await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
+      return;
+    }
+
+    await requestLoginOtp(cleanPhone);
+    const normalized = cleanAndNormalizePhone(cleanPhone);
+    const pending: Verification = {
+      phone: normalized,
+      intent: 'login',
+      sentAt: new Date().toISOString(),
+    };
+    setVerification(pending);
+    await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pending)).catch(() => undefined);
+  }, []);
+
+  const loginWithOtp = useCallback(async (phoneInput: string) => {
+    const cleanPhone = phoneInput.trim();
+    if (!cleanPhone || cleanPhone.length < 7) throw new Error(PHONE_RULE);
+
+    await requestLoginOtp(cleanPhone);
+    const normalized = cleanAndNormalizePhone(cleanPhone);
+    const pending: Verification = {
+      phone: normalized,
+      intent: 'login',
+      sentAt: new Date().toISOString(),
+    };
+    setVerification(pending);
+    await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pending)).catch(() => undefined);
+  }, []);
+
+  const updateRole = useCallback(
+    async (newRole: 'CUSTOMER' | 'TECHNICIAN') => {
+      if (!account) return;
+      await switchUserRole(newRole);
+      setAccount((prev) => (prev ? { ...prev, role: newRole } : null));
     },
-    [accounts, rememberVerification],
+    [account],
   );
 
   const resendCode = useCallback(async () => {
-    if (!verification) throw new Error('Enter your phone number to get a code.');
-    const waited = Date.now() - new Date(verification.sentAt).getTime();
-    // A customer who has used up their tries should not also wait out the timer.
-    if (waited < RESEND_AFTER_MS && verification.attemptsLeft > 0) {
-      const seconds = Math.ceil((RESEND_AFTER_MS - waited) / 1000);
-      throw new Error(`You can ask for a new code in ${seconds}s.`);
-    }
-    await rememberVerification({
+    if (!verification) throw new Error('No pending verification found.');
+    await resendOtp(verification.phone);
+    const updated: Verification = {
       ...verification,
-      code: makeCode(),
       sentAt: new Date().toISOString(),
-      attemptsLeft: MAX_ATTEMPTS,
-    });
-  }, [rememberVerification, verification]);
+    };
+    setVerification(updated);
+    await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(updated)).catch(() => undefined);
+  }, [verification]);
 
   const verifyCode = useCallback(
     async (entered: string) => {
-      if (!verification) throw new Error('Enter your phone number to get a code.');
-      const code = entered.replace(/\D/g, '');
-      if (code.length !== OTP_LENGTH) throw new Error(`Enter the ${OTP_LENGTH}-digit code we sent you.`);
-      if (Date.now() - new Date(verification.sentAt).getTime() > OTP_TTL_MS) {
-        throw new Error('That code has expired. Send a new one.');
+      if (!verification) {
+        throw new Error('No verification is pending. Please request a new code.');
       }
-      if (verification.attemptsLeft <= 0) throw new Error('Too many wrong codes. Send a new one to try again.');
-
-      if (code !== verification.code) {
-        const attemptsLeft = verification.attemptsLeft - 1;
-        await rememberVerification({ ...verification, attemptsLeft });
-        if (attemptsLeft <= 0) throw new Error('Too many wrong codes. Send a new one to try again.');
-        throw new Error(`That code is not right. ${attemptsLeft} ${attemptsLeft === 1 ? 'try' : 'tries'} left.`);
+      const cleanCode = entered.trim();
+      if (cleanCode.length !== 6) {
+        throw new Error('Please enter the full 6-digit verification code.');
       }
 
-      // Registration lands here with no account yet; signing in lands here with
-      // one already. Either way an existing record is never overwritten.
-      if (!accounts[verification.phone]) {
-        const created: Account = {
-          phone: verification.phone,
-          name: verification.name,
-          location: DEFAULT_LOCATION,
-          createdAt: new Date().toISOString(),
-        };
-        const next = { ...accounts, [created.phone]: created };
-        setAccounts(next);
-        await AsyncStorage.setItem(ACCOUNTS_KEY, JSON.stringify(next));
-      }
-
-      await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ phone: verification.phone }));
-      await rememberVerification(null);
-      setPhone(verification.phone);
+      const session = await verifyOtp(verification.phone, cleanCode);
+      setAccount(accountFromApi(session.user));
+      setVerification(null);
+      await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
     },
-    [accounts, rememberVerification, verification],
+    [verification],
+  );
+
+  const resetPin = useCallback(async (phone: string, code: string, newPin: string) => {
+    const session = await resetPinApi(phone, code, newPin);
+    setAccount(accountFromApi(session.user));
+    setVerification(null);
+    await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
+  }, []);
+
+  const adoptVerifiedPhone = useCallback(
+    async (phoneInput: string) => {
+      if (!account) return;
+      const next = cleanAndNormalizePhone(phoneInput);
+      const previous = account.phone;
+      if (!next || next === previous) return;
+      // Jobs, the technician application and the profile are stored per number; move them first
+      // so the screens reload the same data under the new number.
+      const nextKeys = phoneScopedKeys(next);
+      for (const [index, from] of phoneScopedKeys(previous).entries()) {
+        const to = nextKeys[index];
+        const saved = await AsyncStorage.getItem(from).catch(() => null);
+        if (saved !== null) {
+          await AsyncStorage.setItem(to, saved).catch(() => undefined);
+          await AsyncStorage.removeItem(from).catch(() => undefined);
+        }
+      }
+      const cached = await getCachedUser().catch(() => null);
+      if (cached) await setCachedUser({ ...cached, phoneNumber: next }).catch(() => undefined);
+      setAccount((current) => (current ? { ...current, phone: next } : current));
+    },
+    [account],
   );
 
   const cancelVerification = useCallback(async () => {
-    await rememberVerification(null);
-  }, [rememberVerification]);
+    setVerification(null);
+    await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
+  }, []);
 
   const signOut = useCallback(async () => {
-    setPhone(null);
-    await rememberVerification(null);
-    await AsyncStorage.removeItem(SESSION_KEY);
-  }, [rememberVerification]);
+    try {
+      // Stop push alerts to this device while the session can still authenticate.
+      await unregisterPushNotifications();
+      await logoutApi();
+    } finally {
+      setAccount(null);
+      setVerification(null);
+      await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
+    }
+  }, []);
 
   const deleteAccount = useCallback(async () => {
-    const current = phone;
-    setPhone(null);
-    await rememberVerification(null);
-    if (!current) {
-      await AsyncStorage.removeItem(SESSION_KEY);
-      return;
+    if (!account) return;
+    try {
+      await deleteCurrentAccount();
+    } finally {
+      const phone = account.phone;
+      setAccount(null);
+      setVerification(null);
+      await AsyncStorage.multiRemove([PENDING_KEY, jobsKey(phone), workKey(phone)]).catch(() => undefined);
     }
-    const next = { ...accounts };
-    delete next[current];
-    setAccounts(next);
-    await AsyncStorage.setItem(ACCOUNTS_KEY, JSON.stringify(next));
-    await AsyncStorage.multiRemove([SESSION_KEY, jobsKey(current)]);
-  }, [accounts, phone, rememberVerification]);
+  }, [account]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -251,13 +308,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isHydrated,
       register,
       login,
+      loginWithOtp,
+      updateRole,
       resendCode,
       verifyCode,
       cancelVerification,
+      adoptVerifiedPhone,
+      resetPin,
       signOut,
       deleteAccount,
     }),
-    [account, cancelVerification, deleteAccount, isHydrated, login, register, resendCode, signOut, verification, verifyCode],
+    [
+      account,
+      adoptVerifiedPhone,
+      cancelVerification,
+      deleteAccount,
+      isHydrated,
+      login,
+      loginWithOtp,
+      register,
+      resendCode,
+      resetPin,
+      signOut,
+      updateRole,
+      verification,
+      verifyCode,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

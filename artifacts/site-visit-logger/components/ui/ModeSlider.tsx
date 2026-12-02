@@ -1,28 +1,24 @@
 import { Feather } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
+import { useRouter } from 'expo-router';
+import { vibrate } from '@/lib/haptics';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { ActionDialog, type DialogRequest } from '@/components/ui/ActionDialog';
 import { initialsOf } from '@/constants/auth';
-import { useAuth } from '@/context/AuthContext';
+import { useProfile } from '@/context/ProfileContext';
 import { useWork } from '@/context/WorkContext';
 import { useColors } from '@/hooks/useColors';
+import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 
-/**
- * Two builds of the same control: the header carries the small one, where the
- * prompt is an arrow and an icon; the profile screen has room to spell it out.
- */
-const FULL = { height: 58, padding: 5, initials: 16, badge: 17, glyph: 16, width: undefined as number | undefined };
-const COMPACT = { height: 46, padding: 4, initials: 14, badge: 15, glyph: 14, width: 104 };
+const FULL = { height: 58, padding: 5, initials: 16, badge: 17, glyph: 16, font: 15 };
+/** The app header: full width, a little slimmer, still spelling out the move. */
+const HEADER = { height: 50, padding: 4, initials: 14, badge: 15, glyph: 15, font: 14 };
 
-/** How much of the track the knob must cross before the role actually changes. */
 const COMMIT = 0.45;
-/** A flick counts even when it stops short — px per ms, signed along the travel. */
 const FLICK = 0.4;
-/** A drag under this many px was a tap on the avatar, not an attempt to slide. */
 const TAP_SLOP = 6;
-/** Past this the gesture is a slide, and the scroll view may not take it back. */
 const CLAIM = 4;
-// Web has no native animation driver; transforms there run on the JS thread.
 const NATIVE = Platform.OS !== 'web';
 
 function clamp(value: number, min: number, max: number): number {
@@ -30,57 +26,74 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 type Props = {
-  /** The header build: no words, fixed width, sized to match the bell. */
-  compact?: boolean;
-  /** Called when the avatar is tapped rather than dragged. */
+  /** `header` is the slimmer bar under the greeting; `full` the larger one on Profile. */
+  variant?: 'full' | 'header';
   onPressAvatar?: () => void;
   testID?: string;
 };
 
-/**
- * Slide the avatar across to change which side of the marketplace you are on.
- *
- * A tap on a switch is too cheap for this: the role swaps the entire app, so it
- * asks for a deliberate drag, and the thing you drag is your own face — you are
- * moving yourself, not flipping a setting. The knob rests on the side you are
- * on: left is Hiring, right is Working. Tapping the avatar opens your profile;
- * tapping the prompt beside it makes the same change the drag would, so the
- * control is never a dead end for anyone who cannot drag comfortably.
- */
-export function ModeSlider({ compact = false, onPressAvatar, testID = 'mode-slider' }: Props) {
+export function ModeSlider({ variant = 'full', onPressAvatar, testID = 'mode-slider' }: Props) {
   const colors = useColors();
-  const { account } = useAuth();
-  const { mode, setMode } = useWork();
+  const router = useRouter();
+  const { profile: account } = useProfile();
+  const { mode, setMode, profile: workProfile, mine } = useWork();
   const working = mode === 'working';
+  // Hiring while technician jobs are still open: the knob carries a warning badge.
+  const openWork = working ? 0 : mine.length;
+  const avatarUri = account?.photoUri || workProfile?.profilePictureUrl;
 
-  const size = compact ? COMPACT : FULL;
+  const size = variant === 'header' ? HEADER : FULL;
   const knob = size.height - size.padding * 2;
 
-  const [trackWidth, setTrackWidth] = useState(size.width ?? 0);
+  const [trackWidth, setTrackWidth] = useState(0);
   const travel = Math.max(0, trackWidth - knob - size.padding * 2);
   const x = useRef(new Animated.Value(0)).current;
-  // Set once a gesture has moved far enough sideways to be a slide. Until then
-  // the scroll view underneath is allowed to take the touch back.
   const sliding = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [dialog, setDialog] = useState<DialogRequest | null>(null);
 
-  // The knob rests wherever the role says it should, so an outside change —
-  // the slider on the other screen, a fresh sign-in — lands it correctly too.
+  // The arrows lean towards where the knob would go, so the bar reads as something to drag.
+  const nudge = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(nudge, { toValue: 1, duration: 600, useNativeDriver: NATIVE }),
+        Animated.timing(nudge, { toValue: 0, duration: 600, useNativeDriver: NATIVE }),
+        Animated.delay(900),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [nudge]);
+
   useEffect(() => {
     Animated.spring(x, { toValue: working ? travel : 0, useNativeDriver: NATIVE, speed: 14, bounciness: 5 }).start();
   }, [working, travel, x]);
 
   const change = useMemo(
     () => () => {
-      if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
-      // The effect above owns the animation to the far end once the role flips.
-      setMode(working ? 'hiring' : 'working');
+      if (busy) return;
+      vibrate('medium');
+      setBusy(true);
+      setMode(working ? 'hiring' : 'working')
+        .then(() => router.navigate('/'))
+        .catch((error: unknown) => {
+          // The server refused the switch (for example, technician jobs still active):
+          // the knob goes back and the reason is shown as the API gives it.
+          Animated.spring(x, { toValue: working ? travel : 0, useNativeDriver: NATIVE, speed: 14, bounciness: 5 }).start();
+          setDialog({
+            title: working ? 'Can’t switch to hiring yet' : 'Can’t switch to working yet',
+            message: error instanceof Error ? error.message : 'Please try again.',
+            actions: [{ label: 'OK', style: 'cancel' }],
+          });
+        })
+        .finally(() => setBusy(false));
     },
-    [working, setMode],
+    [busy, working, travel, x, router, setMode],
   );
 
   const pan = useMemo(() => {
     const start = working ? travel : 0;
-    // The direction the knob has to move for the role to change.
     const direction = working ? -1 : 1;
 
     const settle = (to: number) =>
@@ -100,7 +113,6 @@ export function ModeSlider({ compact = false, onPressAvatar, testID = 'mode-slid
       onPanResponderRelease: (_event, gesture) => {
         if (Math.abs(gesture.dx) < TAP_SLOP && Math.abs(gesture.dy) < TAP_SLOP) {
           settle(start);
-          // A tap on your own avatar is a request for the profile, not a slide.
           onPressAvatar?.();
           return;
         }
@@ -111,20 +123,19 @@ export function ModeSlider({ compact = false, onPressAvatar, testID = 'mode-slid
         if (progress >= COMMIT || flicked) change();
         else settle(start);
       },
-      // A vertical swipe here should still scroll the page, but once the knob
-      // is genuinely moving the scroll view does not get to interrupt it.
       onPanResponderTerminationRequest: () => !sliding.current,
       onPanResponderTerminate: () => settle(start),
     });
   }, [working, travel, change, onPressAvatar, x]);
 
-  // The prompt sits on the side you are sliding towards, and dims as you arrive.
   const promptOpacity =
     travel > 0 ? x.interpolate({ inputRange: [0, travel], outputRange: working ? [0.35, 1] : [1, 0.35] }) : 1;
   const promptSide = working
     ? { left: size.padding, right: size.padding + knob }
     : { left: size.padding + knob, right: size.padding };
-  const target = working ? 'Hiring' : 'Working';
+  // Plain verbs: what sliding does, not the name of a mode.
+  const target = working ? 'hire' : 'work';
+  const arrowShift = nudge.interpolate({ inputRange: [0, 1], outputRange: [0, working ? -4 : 4] });
 
   return (
     <View
@@ -132,32 +143,44 @@ export function ModeSlider({ compact = false, onPressAvatar, testID = 'mode-slid
       onLayout={(event: LayoutChangeEvent) => setTrackWidth(event.nativeEvent.layout.width)}
       style={[
         styles.track,
-        { height: size.height, borderRadius: size.height / 2, width: size.width, backgroundColor: colors.primary },
+        { height: size.height, borderRadius: size.height / 2, backgroundColor: colors.primary },
       ]}
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Switch to ${target}`}
+        accessibilityLabel={`Slide to ${target}`}
         testID={`${testID}-prompt`}
         onPress={change}
         style={[styles.prompt, promptSide]}
       >
         <Animated.View style={[styles.promptInner, { opacity: promptOpacity }]}>
-          {working ? <Feather name="chevrons-left" size={size.glyph} color={colors.primaryForeground} /> : null}
-          {compact ? null : (
-            <Text numberOfLines={1} style={[styles.label, { color: colors.primaryForeground }]}>
-              Slide to {target}
-            </Text>
-          )}
+          {working ? (
+            <Animated.View style={{ transform: [{ translateX: arrowShift }] }}>
+              <Feather name="chevrons-left" size={size.glyph + 2} color={colors.primaryForeground} />
+            </Animated.View>
+          ) : null}
           <Feather name={working ? 'search' : 'tool'} size={size.glyph} color={colors.primaryForeground} />
-          {working ? null : <Feather name="chevrons-right" size={size.glyph} color={colors.primaryForeground} />}
+          <Text numberOfLines={1} style={[styles.label, { color: colors.primaryForeground, fontSize: size.font }]}>
+            Slide to {target}
+          </Text>
+          {working ? null : (
+            <Animated.View style={{ transform: [{ translateX: arrowShift }] }}>
+              <Feather name="chevrons-right" size={size.glyph + 2} color={colors.primaryForeground} />
+            </Animated.View>
+          )}
         </Animated.View>
       </Pressable>
 
       <Animated.View
         accessibilityRole="adjustable"
-        accessibilityLabel={working ? 'Working mode' : 'Hiring mode'}
-        accessibilityHint={`Slide to switch to ${target}`}
+        accessibilityLabel={
+          working
+            ? 'Working mode'
+            : openWork > 0
+              ? `Hiring mode, ${openWork} technician job${openWork === 1 ? '' : 's'} still open`
+              : 'Hiring mode'
+        }
+        accessibilityHint={`Slide to ${target}`}
         testID={`${testID}-knob`}
         hitSlop={8}
         style={[
@@ -173,10 +196,12 @@ export function ModeSlider({ compact = false, onPressAvatar, testID = 'mode-slid
         ]}
         {...pan.panHandlers}
       >
-        <Text style={[styles.knobText, { fontSize: size.initials, color: colors.primary }]}>
-          {account ? initialsOf(account.name) : ''}
-        </Text>
-        {/* The badge says which side the avatar is standing on right now. */}
+        <ProfileAvatar
+          uri={avatarUri}
+          name={account?.name || 'User'}
+          knownInitials={account ? initialsOf(account.name) : 'U'}
+          size={knob}
+        />
         <View
           style={[
             styles.knobBadge,
@@ -184,23 +209,28 @@ export function ModeSlider({ compact = false, onPressAvatar, testID = 'mode-slid
               width: size.badge,
               height: size.badge,
               borderRadius: size.badge / 2,
-              backgroundColor: colors.primary,
+              backgroundColor: openWork > 0 ? colors.warning : colors.primary,
               borderColor: colors.card,
             },
           ]}
+          testID={openWork > 0 ? `${testID}-open-work-badge` : undefined}
         >
-          <Feather name={working ? 'tool' : 'search'} size={size.badge / 2} color={colors.primaryForeground} />
+          {openWork > 0 ? (
+            <Feather name="alert-circle" size={size.badge - 5} color="#ffffff" />
+          ) : (
+            <Feather name={working ? 'tool' : 'search'} size={size.badge / 2} color={colors.primaryForeground} />
+          )}
         </View>
       </Animated.View>
+      <ActionDialog request={dialog} onClose={() => setDialog(null)} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   track: { justifyContent: 'center', overflow: 'hidden' },
-  // Pinned to the destination side so the words never sit under the avatar.
   prompt: { position: 'absolute', top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
-  promptInner: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  promptInner: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   label: { fontFamily: 'Inter_700Bold', fontSize: 15, letterSpacing: -0.2 },
   knob: { alignItems: 'center', justifyContent: 'center' },
   knobText: { fontFamily: 'Inter_700Bold' },
