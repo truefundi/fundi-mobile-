@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { BackHandler, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { LoginStep } from '@/components/auth/LoginStep';
@@ -22,8 +22,24 @@ type Step = 'welcome' | 'register' | 'login';
 export default function SignInScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { verification } = useAuth();
+  const { verification, cancelVerification } = useAuth();
   const [step, setStep] = useState<Step>('welcome');
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (verification) {
+        cancelVerification();
+        return true;
+      }
+      if (step !== 'welcome') {
+        setStep('welcome');
+        return true;
+      }
+      return false;
+    });
+    return () => subscription.remove();
+  }, [cancelVerification, step, verification]);
 
   // The welcome screen is full-bleed, so it skips the padded scroll container.
   if (!verification && step === 'welcome') {

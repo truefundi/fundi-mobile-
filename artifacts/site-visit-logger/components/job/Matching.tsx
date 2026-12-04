@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import type { Job } from '@/constants/jobs';
 import { MapPanel } from '@/components/ui/MapPanel';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -11,6 +12,7 @@ import { useColors } from '@/hooks/useColors';
 /** Spec 6 — the search that runs while Fundi looks for a qualified technician. */
 export function Matching({ job, onCancel }: { job: Job; onCancel: () => void }) {
   const colors = useColors();
+  const router = useRouter();
   const pulse = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -32,7 +34,7 @@ export function Matching({ job, onCancel }: { job: Job; onCancel: () => void }) 
       eyebrow="MATCHING"
       title="Finding the right technician"
       subtitle="Looking for qualified technicians near you..."
-      hideBack
+      onBack={() => router.replace('/(tabs)')}
       footer={<Button label="Cancel request" variant="outline" onPress={onCancel} testID="matching-cancel-button" />}
     >
       <MapPanel searching caption="Searching within 10 km of your location" />
@@ -52,7 +54,14 @@ export function Matching({ job, onCancel }: { job: Job; onCancel: () => void }) 
           {job.problem}
         </Text>
         <View style={[styles.metaRow, { borderTopColor: colors.border }]}>
-          <Meta label="Urgency" value={job.urgency} />
+          <Meta
+            label={job.scheduledFor ? 'Scheduled' : 'Urgency'}
+            value={
+              job.scheduledFor
+                ? new Date(`${job.scheduledFor}T00:00:00`).toLocaleDateString()
+                : job.urgency
+            }
+          />
           <Meta label="Location" value={job.locationLabel} />
         </View>
       </SectionCard>

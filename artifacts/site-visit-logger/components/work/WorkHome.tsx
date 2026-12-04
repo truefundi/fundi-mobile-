@@ -1,19 +1,15 @@
 import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { COMMISSION_RATE, formatMoney, STATUS_LABEL, type Job } from '@/constants/jobs';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppTextInput } from '@/components/ui/AppTextInput';
+import { STATUS_LABEL, type Job } from '@/constants/jobs';
 import { buildQuote } from '@/constants/simulation';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { SwitchRow } from '@/components/ui/SwitchRow';
+import { WorkAvailabilityControl } from '@/components/work/WorkAvailabilityControl';
 import { WorkApplication } from '@/components/work/WorkApplication';
 import { useFundi } from '@/context/FundiContext';
 import { useWork } from '@/context/WorkContext';
 import { useColors } from '@/hooks/useColors';
-
-/** What the technician keeps of a visit fee once Fundi has taken its cut. */
-function share(visitFee: number): number {
-  return visitFee * (1 - COMMISSION_RATE);
-}
 
 /** The one thing this job is waiting on the technician to do, if anything. */
 function nextAction(status: Job['status']): 'arrived' | 'diagnose' | 'complete' | null {
@@ -32,7 +28,6 @@ function OfferCard({ job, onAccept, onDecline }: { job: Job; onAccept: () => voi
         <View style={[styles.tag, { backgroundColor: urgent ? colors.destructive : colors.secondary }]}>
           <Text style={[styles.tagText, { color: urgent ? colors.destructiveForeground : colors.secondaryForeground }]}>{job.urgency}</Text>
         </View>
-        <Text style={[styles.fee, { color: colors.foreground }]}>{formatMoney(share(job.visitFee))}</Text>
       </View>
       <Text style={[styles.service, { color: colors.foreground }]}>{job.service}</Text>
       <Text style={[styles.problem, { color: colors.mutedForeground }]} numberOfLines={2}>{job.problem}</Text>
@@ -91,7 +86,6 @@ function MyJobCard({ job }: { job: Job }) {
     <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <View style={styles.cardTop}>
         <Text style={[styles.service, { color: colors.foreground }]}>{job.service}</Text>
-        <Text style={[styles.fee, { color: colors.foreground }]}>{formatMoney(share(job.visitFee))}</Text>
       </View>
       <Text style={[styles.problem, { color: colors.mutedForeground }]} numberOfLines={2}>{job.problem}</Text>
       <View style={styles.metaRow}>
@@ -106,7 +100,7 @@ function MyJobCard({ job }: { job: Job }) {
         </View>
       ) : action === 'diagnose' && open ? (
         <View style={styles.form}>
-          <TextInput
+          <AppTextInput
             accessibilityLabel="What you found"
             testID={`diagnosis-${job.id}`}
             value={diagnosis}
@@ -116,7 +110,7 @@ function MyJobCard({ job }: { job: Job }) {
             multiline
             style={[styles.input, styles.multiline, { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground }]}
           />
-          <TextInput
+          <AppTextInput
             accessibilityLabel="Labour cost"
             testID={`labour-${job.id}`}
             value={labour}
@@ -175,7 +169,7 @@ function WorkPending() {
 
 function WorkVerified({ query }: { query: string }) {
   const colors = useColors();
-  const { isAvailable, setAvailable, offers, mine, accept, decline, earnings } = useWork();
+  const { isAvailable, offers, mine, accept, decline } = useWork();
   const term = query.trim().toLowerCase();
   const shown = term
     ? offers.filter((job) => `${job.service} ${job.locationLabel} ${job.problem}`.toLowerCase().includes(term))
@@ -183,24 +177,7 @@ function WorkVerified({ query }: { query: string }) {
 
   return (
     <View style={styles.screen}>
-      <SwitchRow
-        title={isAvailable ? 'Available for work' : 'Not accepting jobs'}
-        hint={isAvailable ? 'New jobs near you will appear here.' : 'Turn this on to start receiving jobs.'}
-        value={isAvailable}
-        onValueChange={setAvailable}
-        accessibilityLabel="Available for work"
-        testID="availability-switch"
-      />
-
-      <View style={[styles.earnings, { backgroundColor: colors.secondary }]}>
-        <View>
-          <Text style={[styles.earningsLabel, { color: colors.secondaryForeground }]}>EARNINGS THIS WEEK</Text>
-          <Text style={[styles.earningsValue, { color: colors.secondaryForeground }]}>{formatMoney(earnings)}</Text>
-        </View>
-        <Text style={[styles.earningsJobs, { color: colors.secondaryForeground }]}>
-          {mine.length} {mine.length === 1 ? 'job' : 'jobs'}
-        </Text>
-      </View>
+      <WorkAvailabilityControl />
 
       {mine.length > 0 ? (
         <>
@@ -255,16 +232,11 @@ const styles = StyleSheet.create({
   pending: { alignItems: 'center', gap: 9, borderRadius: 16, paddingVertical: 30, paddingHorizontal: 22 },
   pendingTitle: { fontFamily: 'Inter_700Bold', fontSize: 17, letterSpacing: -0.3 },
   pendingText: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 19, textAlign: 'center' },
-  earnings: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: 16, padding: 16 },
-  earningsLabel: { fontFamily: 'Inter_700Bold', fontSize: 10, letterSpacing: 1.2 },
-  earningsValue: { fontFamily: 'Inter_700Bold', fontSize: 26, letterSpacing: -0.8, marginTop: 4 },
-  earningsJobs: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
   sectionTitle: { fontFamily: 'Inter_700Bold', fontSize: 17, letterSpacing: -0.25, marginTop: 2 },
   card: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 7 },
   cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   tag: { borderRadius: 13, paddingHorizontal: 10, paddingVertical: 5 },
   tagText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
-  fee: { fontFamily: 'Inter_700Bold', fontSize: 16 },
   service: { fontFamily: 'Inter_700Bold', fontSize: 16, letterSpacing: -0.3, flex: 1 },
   problem: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 19 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },

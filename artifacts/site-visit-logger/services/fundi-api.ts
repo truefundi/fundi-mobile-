@@ -2,15 +2,16 @@ export class FundiApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly payload: unknown,
   ) {
     super(message);
     this.name = "FundiApiError";
   }
 }
 
-type RequestOptions = {
-  method?: "GET" | "POST" | "DELETE" | "PATCH";
-  body?: unknown;
+export type RequestOptions = {
+  method?: "GET" | "POST" | "DELETE" | "PATCH" | "PUT";
+  body?: unknown | FormData;
   accessToken?: string;
 };
 
@@ -27,19 +28,27 @@ export async function fundiApi<T>(
   const headers: Record<string, string> = {
     Accept: "application/json",
   };
-  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  const isFormData =
+    typeof FormData !== "undefined" && options.body instanceof FormData;
+  if (options.body !== undefined && !isFormData) {
+    headers["Content-Type"] = "application/json";
+  }
   if (options.accessToken) {
     headers.Authorization = `Bearer ${options.accessToken}`;
   }
 
   let response: Response;
   try {
+    const requestBody =
+      options.body === undefined
+        ? undefined
+        : isFormData
+          ? options.body
+          : JSON.stringify(options.body);
     response = await fetch(`${baseUrl}${path}`, {
       method: options.method ?? "POST",
       headers,
-      ...(options.body !== undefined
-        ? { body: JSON.stringify(options.body) }
-        : {}),
+      ...(requestBody !== undefined ? { body: requestBody as BodyInit } : {}),
     });
   } catch {
     throw new Error(
@@ -69,7 +78,7 @@ export async function fundiApi<T>(
           ? payload.message.join(" ")
           : payload.message
         : `The Fundi API request failed (${response.status}).`;
-    throw new FundiApiError(message, response.status);
+    throw new FundiApiError(message, response.status, payload);
   }
 
   return payload as T;

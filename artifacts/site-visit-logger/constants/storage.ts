@@ -1,9 +1,8 @@
 /**
  * Every persistent storage key the app owns, in one place.
  *
- * Job history is scoped to the account's phone number so that signing out and
- * signing back in restores the same records, while a different number on the
- * same device starts clean.
+ * Job history is scoped to the account identity. Phone-based accounts use
+ * their number; Google accounts without a phone use their account ID.
  */
 
 /** The current Fundi profile; bearer tokens live in SecureStore separately. */
@@ -18,14 +17,14 @@ export const PENDING_KEY = '@fundi/pending-verification';
 export const JOBS_KEY_PREFIX = '@fundi/jobs/';
 
 /** Where one account's jobs live. */
-export function jobsKey(phone: string): string {
-  return `${JOBS_KEY_PREFIX}${phone}`;
+export function jobsKey(accountKey: string): string {
+  return `${JOBS_KEY_PREFIX}${accountKey}`;
 }
 
 /** Unscoped job list written by installs from before accounts existed. */
 export const LEGACY_JOBS_KEY = '@fundi/jobs';
 
 /** Which side of the marketplace an account is viewing, and its work state. */
-export function workKey(phone: string): string {
-  return `@fundi/work/${phone}`;
+export function workKey(accountKey: string): string {
+  return `@fundi/work/${accountKey}`;
 }

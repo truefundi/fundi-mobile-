@@ -50,6 +50,8 @@ function RootLayoutNav() {
         <Stack.Screen name="invoice/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="rate/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="payments" options={{ headerShown: false }} />
+        <Stack.Screen name="profile-edit" options={{ headerShown: false }} />
+        <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="notifications" options={{ headerShown: false }} />
       </Stack.Protected>
     </Stack>

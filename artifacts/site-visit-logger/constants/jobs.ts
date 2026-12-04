@@ -1,7 +1,7 @@
 /**
  * The Fundi job lifecycle.
  *
- * REQUEST -> MATCH -> ACCEPT -> PAY VISIT FEE -> TRACK -> ARRIVE -> DIAGNOSE
+ * REQUEST -> MATCH -> PAY BOOKING FEE -> ACCEPT -> TRACK -> ARRIVE -> DIAGNOSE
  * -> QUOTE -> APPROVE -> REPAIR -> COMPLETE -> PAYMENT -> RATE
  */
 
@@ -9,7 +9,6 @@ export type JobStatus =
   | 'REQUESTED'
   | 'MATCHING'
   | 'OFFERED'
-  | 'ACCEPTED'
   | 'VISIT_PAID'
   | 'EN_ROUTE'
   | 'ARRIVED'
@@ -31,7 +30,6 @@ export const STATUS_LABEL: Record<JobStatus, string> = {
   REQUESTED: 'Request sent',
   MATCHING: 'Finding a technician',
   OFFERED: 'Technician found',
-  ACCEPTED: 'Visit fee due',
   VISIT_PAID: 'Visit fee paid',
   EN_ROUTE: 'On the way',
   ARRIVED: 'Technician arrived',
@@ -56,7 +54,6 @@ export const STATUS_TONE: Record<JobStatus, StatusTone> = {
   REQUESTED: 'progress',
   MATCHING: 'progress',
   OFFERED: 'action',
-  ACCEPTED: 'action',
   VISIT_PAID: 'progress',
   EN_ROUTE: 'progress',
   ARRIVED: 'progress',
@@ -91,6 +88,7 @@ export type Technician = {
   etaMinutes: number;
   initials: string;
   phone: string;
+  email?: string | null;
   yearsExperience: number;
 };
 
@@ -124,8 +122,6 @@ export type Rating = {
 
 export type SettlementMethod = 'Fundi' | 'Cash' | 'Mobile Money' | 'Other';
 
-export type PaymentMethod = 'Card' | 'Mobile Money' | 'Fundi Wallet';
-
 export type JobEvent = {
   id: string;
   status: JobStatus;
@@ -140,6 +136,7 @@ export type Job = {
   service: string;
   problem: string;
   urgency: 'Emergency' | 'Today' | 'Schedule';
+  scheduledFor?: string;
   locationLabel: string;
   photoUri?: string;
   status: JobStatus;
@@ -150,22 +147,23 @@ export type Job = {
   /** A technician on this device took the job, so they drive it, not the timers. */
   takenByTechnician?: boolean;
   visitFee: number;
-  visitPaymentMethod?: PaymentMethod;
+  visitPaymentMethod?: string;
   quote?: Quote;
   additionalWork?: AdditionalWork;
   additionalWorkApproved?: boolean;
   settlementMethod?: SettlementMethod;
   rating?: Rating;
   completedAt?: string;
+  cancellationReason?: string;
+  offerId?: string;
+  workStatusReason?: string;
+  completionConfirmationDueAt?: string;
   events: JobEvent[];
 };
 
 /** Emergency visits cost more because the technician drops everything. */
 export const VISIT_FEE = 75;
 export const EMERGENCY_VISIT_FEE = 110;
-
-/** Fundi's cut of the visit fee. The repair itself settles between the two parties. */
-export const COMMISSION_RATE = 0.3;
 
 export function visitFeeFor(urgency: Job['urgency']): number {
   return urgency === 'Emergency' ? EMERGENCY_VISIT_FEE : VISIT_FEE;
@@ -194,5 +192,9 @@ export function balanceDue(job: Job): number {
 }
 
 export function formatMoney(amount: number): string {
-  return `$${amount.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+  return new Intl.NumberFormat('en-RW', {
+    style: 'currency',
+    currency: 'RWF',
+    maximumFractionDigits: 0,
+  }).format(amount);
 }

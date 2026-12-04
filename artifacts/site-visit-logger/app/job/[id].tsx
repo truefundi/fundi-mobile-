@@ -1,6 +1,7 @@
 import React from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useFundi } from '@/context/FundiContext';
 import { AdditionalWork } from '@/components/job/AdditionalWork';
@@ -14,7 +15,6 @@ import { RepairQuote } from '@/components/job/RepairQuote';
 import { Settlement } from '@/components/job/Settlement';
 import { TechnicianFound } from '@/components/job/TechnicianFound';
 import { Tracking } from '@/components/job/Tracking';
-import { VisitFee } from '@/components/job/VisitFee';
 import { Button } from '@/components/ui/Button';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { useColors } from '@/hooks/useColors';
@@ -35,7 +35,6 @@ export default function JobScreen() {
     getJob,
     isHydrated,
     acceptOffer,
-    payVisitFee,
     approveQuote,
     declineQuote,
     approveAdditionalWork,
@@ -74,7 +73,8 @@ export default function JobScreen() {
     );
   }
 
-  switch (job.status) {
+  const screen = (() => {
+    switch (job.status) {
     case 'REQUESTED':
     case 'MATCHING':
       return <Matching job={job} onCancel={() => cancelJob(job.id)} />;
@@ -86,18 +86,6 @@ export default function JobScreen() {
           onContinue={() => {
             tap();
             acceptOffer(job.id);
-          }}
-          onCancel={() => cancelJob(job.id)}
-        />
-      );
-
-    case 'ACCEPTED':
-      return (
-        <VisitFee
-          job={job}
-          onPay={(method) => {
-            tap();
-            payVisitFee(job.id, method);
           }}
           onCancel={() => cancelJob(job.id)}
         />
@@ -174,10 +162,31 @@ export default function JobScreen() {
 
     default:
       return <JobClosed job={job} />;
-  }
+    }
+  })();
+
+  return (
+    <View style={styles.jobScreen}>
+      {screen}
+      {job.technician ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open job chat"
+          onPress={() => router.push(`../chat/${job.id}`)}
+          style={[styles.chatFab, { backgroundColor: colors.primary }]}
+        >
+          <Feather name="message-circle" size={18} color={colors.primaryForeground} />
+          <Text style={[styles.chatLabel, { color: colors.primaryForeground }]}>Job chat</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
+  jobScreen: { flex: 1 },
+  chatFab: { position: 'absolute', right: 20, bottom: 28, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 24, elevation: 3 },
+  chatLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
   pending: { fontFamily: 'Inter_500Medium', fontSize: 13 },
   missing: { fontFamily: 'Inter_400Regular', fontSize: 14, lineHeight: 21 },

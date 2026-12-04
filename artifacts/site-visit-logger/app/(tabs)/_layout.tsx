@@ -1,13 +1,47 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Platform, StyleSheet, useColorScheme, View } from 'react-native';
 import { useWork } from '@/context/WorkContext';
+import { useAuth } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
 import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Tabs } from 'expo-router';
-import { Icon, Label, NativeTabs } from 'expo-router/unstable-native-tabs';
+import { Badge, Icon, Label, NativeTabs } from 'expo-router/unstable-native-tabs';
 import { SymbolView } from 'expo-symbols';
+
+type ChatRoomSummary = { unreadCount: number };
+
+function useUnreadChatCount() {
+  const { account, apiRequest } = useAuth();
+  const accountId = account?.id;
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const refresh = useCallback(async () => {
+    if (!accountId) {
+      setUnreadCount(0);
+      return;
+    }
+    try {
+      const rooms = await apiRequest<ChatRoomSummary[]>('/api/v1/chat/rooms', {
+        method: 'GET',
+      });
+      setUnreadCount(
+        rooms.reduce((total, room) => total + room.unreadCount, 0),
+      );
+    } catch (error) {
+      console.error('Could not refresh unread chat count.', error);
+    }
+  }, [accountId, apiRequest]);
+
+  useEffect(() => {
+    void refresh();
+    const interval = setInterval(() => void refresh(), 5000);
+    return () => clearInterval(interval);
+  }, [refresh]);
+
+  return unreadCount;
+}
 
 // IMPORTANT: iOS 26 uses NativeTabs for native tabs with liquid glass support.
 // NativeTabs intentionally does NOT use custom design tokens — liquid glass
@@ -20,7 +54,9 @@ import { SymbolView } from 'expo-symbols';
  */
 function NativeTabLayout() {
   const { mode } = useWork();
+  const unreadCount = useUnreadChatCount();
   const working = mode === 'working';
+  const badgeLabel = String(unreadCount);
 
   return (
     <NativeTabs>
@@ -42,6 +78,11 @@ function NativeTabLayout() {
         <Icon sf={working ? { default: 'briefcase', selected: 'briefcase.fill' } : { default: 'clock', selected: 'clock.fill' }} />
         <Label>{working ? 'Jobs' : 'Activity'}</Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="chats">
+        <Icon sf={{ default: 'message', selected: 'message.fill' }} />
+        <Label>Chats</Label>
+        {unreadCount > 0 ? <Badge>{badgeLabel}</Badge> : null}
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="profile">
         <Icon sf={{ default: 'person', selected: 'person.fill' }} />
         <Label>Profile</Label>
@@ -53,6 +94,7 @@ function NativeTabLayout() {
 function ClassicTabLayout() {
   const colors = useColors();
   const { mode } = useWork();
+  const unreadCount = useUnreadChatCount();
   const working = mode === 'working';
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -119,6 +161,14 @@ function ClassicTabLayout() {
         options={{
           title: working ? 'Jobs' : 'Activity',
           tabBarIcon: ({ color }) => <Feather name={working ? 'briefcase' : 'clock'} size={21} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="chats"
+        options={{
+          title: 'Chats',
+          tabBarBadge: unreadCount > 0 ? unreadCount : undefined,
+          tabBarIcon: ({ color }) => <Feather name="message-circle" size={21} color={color} />,
         }}
       />
       <Tabs.Screen

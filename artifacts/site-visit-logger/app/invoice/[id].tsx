@@ -20,7 +20,7 @@ export default function InvoiceScreen() {
   const { getJob } = useFundi();
   const { account } = useAuth();
   const customer = account?.name ?? '—';
-  const customerPhone = account ? formatPhone(account.phone) : undefined;
+  const customerPhone = account?.phone ? formatPhone(account.phone) : undefined;
   const job = id ? getJob(id) : undefined;
 
   if (!job) {
@@ -96,7 +96,7 @@ export default function InvoiceScreen() {
 
       <SectionCard title="Payment">
         <MoneyRow label="Repair amount" value={formatMoney(repairTotal(job))} />
-        <MoneyRow label="Visit fee" value={formatMoney(job.visitFee)} hint={`Paid by ${job.visitPaymentMethod ?? 'card'}`} credit />
+        <MoneyRow label="Visit fee" value={formatMoney(job.visitFee)} hint={`Paid by ${job.visitPaymentMethod ?? 'booking payment'}`} credit />
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
         <MoneyRow label="Balance settled" value={formatMoney(balanceDue(job))} strong />
         <MoneyRow label="Settlement method" value={job.settlementMethod ?? '—'} />

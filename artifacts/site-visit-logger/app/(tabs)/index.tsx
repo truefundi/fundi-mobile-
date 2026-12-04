@@ -3,34 +3,27 @@ import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
   Platform,
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
+import { AppTextInput } from '@/components/ui/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatMoney, isClosed, repairTotal } from '@/constants/jobs';
 import { DEFAULT_LOCATION } from '@/constants/profile';
 import { AppHeader } from '@/components/ui/AppHeader';
+import { MobileHomeAds } from '@/components/ads/MobileHomeAds';
+import { ServiceCard } from '@/components/catalog/ServiceCard';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { WorkHome } from '@/components/work/WorkHome';
 import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/context/AuthContext';
 import { useFundi } from '@/context/FundiContext';
 import { useWork } from '@/context/WorkContext';
-
-const categories = [
-  { label: 'Car & Garage', icon: 'car-outline', color: 'blue' },
-  { label: 'Electrical', icon: 'flash-outline', color: 'yellow' },
-  { label: 'Plumbing', icon: 'pipe-wrench', color: 'teal' },
-  { label: 'HVAC', icon: 'snowflake', color: 'sky' },
-  { label: 'Home Repair', icon: 'home-outline', color: 'purple' },
-  { label: 'Appliance Repair', icon: 'washing-machine', color: 'rose' },
-  { label: 'Truck & Mechanical', icon: 'truck-outline', color: 'green' },
-  { label: 'General Maintenance', icon: 'tools', color: 'orange' },
-] as const;
+import { useServiceCatalog } from '@/hooks/useServiceCatalog';
 
 export default function HomeScreen() {
   const colors = useColors();
@@ -39,6 +32,8 @@ export default function HomeScreen() {
   const { jobs } = useFundi();
   const { account } = useAuth();
   const { mode, status } = useWork();
+  const { services, isLoading: servicesLoading, error: servicesError, refresh: refreshServices } =
+    useServiceCatalog(mode !== 'working');
   // Only a verified worker has a job list to search.
   const searchingJobs = mode === 'working' && status === 'verified';
   const [jobQuery, setJobQuery] = useState('');
@@ -50,6 +45,8 @@ export default function HomeScreen() {
       recent: jobs.filter((job) => job.status === 'COMPLETED').slice(0, 3),
     };
   }, [jobs]);
+  const featuredServices = services.slice(0, 6);
+  const useTwoServiceColumns = featuredServices.length > 4;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -62,7 +59,7 @@ export default function HomeScreen() {
         {searchingJobs ? (
           <View style={[styles.searchBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Feather name="search" size={19} color={colors.mutedForeground} />
-            <TextInput
+            <AppTextInput
               accessibilityLabel="Search jobs"
               testID="home-job-search-input"
               value={jobQuery}
@@ -120,35 +117,50 @@ export default function HomeScreen() {
             accessibilityRole="button"
             accessibilityLabel="Request emergency service"
             testID="emergency-service-button"
-            onPress={() => router.push({ pathname: '/request', params: { service: 'Emergency Service', emergency: 'true' } })}
+            onPress={() => router.push({ pathname: '/services', params: { emergency: 'true' } })}
             style={({ pressed }) => [styles.emergencyButton, { backgroundColor: colors.primaryForeground, opacity: pressed ? 0.8 : 1 }]}
           >
             <Ionicons name="arrow-forward" size={20} color={colors.primary} />
           </Pressable>
         </View>
+        <MobileHomeAds />
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: colors.foreground }]}>What service do you need?</Text>
           <Pressable onPress={() => router.navigate('/services')} testID="see-all-services-button">
             <Text style={[styles.seeAll, { color: colors.primary }]}>See all</Text>
           </Pressable>
         </View>
-        <View style={styles.categoryGrid}>
-          {categories.slice(0, 6).map((category) => (
-            <Pressable
-              key={category.label}
-              accessibilityRole="button"
-              accessibilityLabel={`Request ${category.label}`}
-              testID={`service-${category.label}`}
-              onPress={() => router.push({ pathname: '/request', params: { service: category.label } })}
-              style={({ pressed }) => [styles.categoryCard, { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}
-            >
-              <View style={[styles.categoryIcon, { backgroundColor: colors.secondary }]}>
-                <MaterialCommunityIcons name={category.icon} size={22} color={colors.primary} />
-              </View>
-              <Text style={[styles.categoryLabel, { color: colors.foreground }]} numberOfLines={2}>{category.label}</Text>
-            </Pressable>
-          ))}
-        </View>
+        {servicesLoading ? (
+          <View style={styles.servicesLoading}>
+            <ActivityIndicator size="small" color={colors.primary} />
+            <Text style={[styles.recentEmptyText, { color: colors.mutedForeground }]}>
+              Loading services…
+            </Text>
+          </View>
+        ) : servicesError ? (
+          <Pressable
+            accessibilityRole="button"
+            testID="home-services-retry"
+            onPress={() => void refreshServices()}
+            style={[styles.recentEmpty, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <Text style={[styles.recentEmptyText, { color: colors.mutedForeground }]}>
+              Could not load services. Tap to try again.
+            </Text>
+          </Pressable>
+        ) : (
+          <View style={useTwoServiceColumns ? styles.catalogGrid : styles.catalogList}>
+            {featuredServices.map((service) => (
+              <ServiceCard
+                key={service.id}
+                service={service}
+                variant={useTwoServiceColumns ? 'grid' : 'list'}
+                testID={`service-${service.id}`}
+                onPress={() => router.push({ pathname: '/request', params: { service: service.name } })}
+              />
+            ))}
+          </View>
+        )}
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Recent services</Text>
           <Pressable onPress={() => router.navigate('/activity')} testID="see-all-activity-button">
@@ -217,10 +229,9 @@ const styles = StyleSheet.create({
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 },
   sectionTitle: { fontFamily: 'Inter_700Bold', fontSize: 17, letterSpacing: -0.25 },
   seeAll: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
-  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  categoryCard: { width: '31.8%', minHeight: 91, borderWidth: 1, borderRadius: 14, padding: 10, justifyContent: 'space-between' },
-  categoryIcon: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  categoryLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 11, lineHeight: 14, marginTop: 8 },
+  catalogGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 9 },
+  catalogList: { gap: 9 },
+  servicesLoading: { minHeight: 60, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
   recentList: { gap: 9 },
   recentCard: { minHeight: 68, borderWidth: 1, borderRadius: 14, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 10 },
   recentIcon: { width: 40, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },

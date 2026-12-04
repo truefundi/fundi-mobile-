@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppTextInput } from '@/components/ui/AppTextInput';
 import type { Rating } from '@/constants/jobs';
 import { Button } from '@/components/ui/Button';
 import { SectionCard } from '@/components/ui/SectionCard';
@@ -135,7 +136,7 @@ export default function RateScreen() {
       </SectionCard>
 
       <SectionCard title="Comment">
-        <TextInput
+        <AppTextInput
           accessibilityLabel="Tell us about your experience"
           testID="rating-comment-input"
           value={comment}

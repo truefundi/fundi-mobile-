@@ -1,6 +1,6 @@
 import React from 'react';
 import { Ionicons, Feather } from '@expo/vector-icons';
-import { StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { Technician } from '@/constants/jobs';
 import { useColors } from '@/hooks/useColors';
 
@@ -35,6 +35,26 @@ export function TechnicianCard({ technician, caption, compact }: Props) {
           <Text style={[styles.jobs, { color: colors.mutedForeground }]}>{technician.jobsCompleted.toLocaleString('en-US')} jobs</Text>
         </View>
       </View>
+      {(technician.phone || technician.email) && (
+        <View style={[styles.contacts, { borderTopColor: colors.border }]}>
+          {technician.phone ? (
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => void Linking.openURL(`tel:${technician.phone.replace(/\s/gu, '')}`).catch(() => undefined)}
+            >
+              <Text style={[styles.contact, { color: colors.primary }]}>{technician.phone}</Text>
+            </Pressable>
+          ) : null}
+          {technician.email ? (
+            <Pressable
+              accessibilityRole="link"
+              onPress={() => void Linking.openURL(`mailto:${technician.email}`).catch(() => undefined)}
+            >
+              <Text style={[styles.contact, { color: colors.primary }]}>{technician.email}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )}
       {!compact && (
         <View style={[styles.stats, { borderTopColor: colors.border }]}>
           <Stat icon="clock" label="ETA" value={`${technician.etaMinutes} min`} />
@@ -72,6 +92,8 @@ const styles = StyleSheet.create({
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   rating: { fontFamily: 'Inter_700Bold', fontSize: 14 },
   jobs: { fontFamily: 'Inter_400Regular', fontSize: 11, marginTop: 2 },
+  contacts: { borderTopWidth: 1, marginTop: 12, paddingTop: 10, gap: 5 },
+  contact: { fontFamily: 'Inter_500Medium', fontSize: 12 },
   stats: { flexDirection: 'row', borderTopWidth: 1, marginTop: 14, paddingTop: 13 },
   stat: { flex: 1, alignItems: 'center', gap: 3 },
   statValue: { fontFamily: 'Inter_700Bold', fontSize: 14 },

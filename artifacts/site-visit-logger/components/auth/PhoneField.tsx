@@ -1,5 +1,6 @@
 import React from 'react';
-import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { AppTextInput } from '@/components/ui/AppTextInput';
 import { DIAL_CODE, groupDigits, nationalDigits, SAMPLE_NUMBER } from '@/constants/auth';
 import { useColors } from '@/hooks/useColors';
 
@@ -28,7 +29,7 @@ export function PhoneField({ value, onChange, onSubmit, invalid, autoFocus, plac
         <Text style={styles.flag}>🇷🇼</Text>
         <Text style={[styles.dialText, { color: colors.foreground }]}>{DIAL_CODE}</Text>
       </View>
-      <TextInput
+      <AppTextInput
         accessibilityLabel="Phone number"
         testID={testID ?? 'phone-input'}
         value={groupDigits(value)}

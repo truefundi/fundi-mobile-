@@ -11,6 +11,7 @@ import { GoogleSignin } from "@react-native-google-signin/google-signin";
 export type GoogleSignInResult = {
   idToken: string;
   displayName: string | null;
+  phoneNumber: string | null;
 };
 
 export async function signInWithGoogle(): Promise<GoogleSignInResult> {
@@ -26,6 +27,7 @@ export async function signInWithGoogle(): Promise<GoogleSignInResult> {
 
   GoogleSignin.configure({ webClientId });
   await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+  if (GoogleSignin.hasPreviousSignIn()) await GoogleSignin.signOut();
   const response = await GoogleSignin.signIn();
   if (response.type !== "success") {
     throw new Error("Google sign-in was cancelled.");
@@ -42,6 +44,7 @@ export async function signInWithGoogle(): Promise<GoogleSignInResult> {
   return {
     idToken: await result.user.getIdToken(),
     displayName: result.user.displayName,
+    phoneNumber: result.user.phoneNumber,
   };
 }
 

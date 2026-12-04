@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppTextInput } from '@/components/ui/AppTextInput';
 import { formatPhone, OTP_LENGTH, RESEND_AFTER_MS } from '@/constants/auth';
 import { useAuth, type Verification } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
@@ -67,6 +68,23 @@ export function OtpStep({ verification }: { verification: Verification }) {
         {verification.intent === 'login' ? 'Confirm it is you' : 'Verify your number'}
       </Text>
       <Text style={[styles.phone, { color: colors.foreground }]}>{formatPhone(verification.phone)}</Text>
+      {verification.developmentOtp ? (
+        <View
+          accessibilityRole="text"
+          testID="development-otp"
+          style={[styles.developmentOtp, { backgroundColor: colors.warningMuted }]}
+        >
+          <Text style={[styles.developmentOtpLabel, { color: colors.foreground }]}>
+            Development OTP
+          </Text>
+          <Text selectable style={[styles.developmentOtpCode, { color: colors.foreground }]}>
+            {verification.developmentOtp}
+          </Text>
+          <Text style={[styles.developmentOtpHint, { color: colors.mutedForeground }]}>
+            This code is shown only when the API uses development console SMS.
+          </Text>
+        </View>
+      ) : null}
 
       <Pressable
         accessibilityRole="button"
@@ -92,7 +110,7 @@ export function OtpStep({ verification }: { verification: Verification }) {
             </View>
           );
         })}
-        <TextInput
+        <AppTextInput
           ref={input}
           accessibilityLabel="Verification code"
           testID="otp-input"
@@ -163,6 +181,10 @@ const styles = StyleSheet.create({
   eyebrow: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1.4, marginTop: 18, marginBottom: 7, textAlign: 'center' },
   title: { fontFamily: 'Inter_700Bold', fontSize: 29, letterSpacing: -0.8 },
   phone: { fontFamily: 'Inter_600SemiBold', fontSize: 15, marginTop: 9 },
+  developmentOtp: { alignItems: 'center', borderRadius: 14, gap: 4, marginTop: 18, padding: 14 },
+  developmentOtpLabel: { fontFamily: 'Inter_700Bold', fontSize: 12 },
+  developmentOtpCode: { fontFamily: 'Inter_700Bold', fontSize: 24, letterSpacing: 4 },
+  developmentOtpHint: { fontFamily: 'Inter_400Regular', fontSize: 11, textAlign: 'center' },
   cellRow: { flexDirection: 'row', gap: 10, marginTop: 26 },
   cell: { flex: 1, height: 66, maxWidth: 72, borderWidth: 1.5, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   cellText: { fontFamily: 'Inter_700Bold', fontSize: 26 },

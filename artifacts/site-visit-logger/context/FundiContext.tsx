@@ -1,42 +1,99 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AUTO_ADVANCE_MS,
-  AUTO_NEXT,
-  buildAdditionalWork,
-  buildQuote,
-  matchTechnician,
-  TECHNICIAN_DRIVEN,
-} from '@/constants/simulation';
-import { jobsKey, LEGACY_JOBS_KEY } from '@/constants/storage';
+import React, {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { Alert } from 'react-native';
 import { useAuth } from '@/context/AuthContext';
-import {
-  isClosed,
-  visitFeeFor,
-  type Job,
-  type JobEvent,
-  type JobStatus,
-  type PaymentMethod,
-  type Quote,
-  type Rating,
-  type SettlementMethod,
-  type Technician,
+import type {
+  Job,
+  JobEvent,
+  JobStatus,
+  Quote,
+  Rating,
+  SettlementMethod,
+  Technician,
 } from '@/constants/jobs';
 
 export type { Job, JobStatus } from '@/constants/jobs';
 
-type NewRequest = Pick<Job, 'service' | 'problem' | 'urgency' | 'locationLabel' | 'photoUri'>;
+type NewRequest = Pick<Job, 'service' | 'problem' | 'urgency' | 'locationLabel' | 'photoUri'> & {
+  latitude: number;
+  longitude: number;
+  paymentId: string;
+  requestType: 'NORMAL' | 'SOS';
+  technicianId?: string;
+  availabilityStatus?: 'ONLINE' | 'OFFLINE';
+  companyId?: string | null;
+  scheduledFor?: string;
+};
+type BackendJob = {
+  id: string;
+  reference: string;
+  service: string | null;
+  description: string;
+  location: { address: string; latitude: number; longitude: number };
+  priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+  scheduledFor?: string | null;
+  status: 'OPEN' | 'ASSIGNED' | 'PAUSED' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+  workStatus: 'PENDING' | 'HEADING_TO_LOCATION' | 'ARRIVED' | 'IN_PROGRESS' | 'ON_HOLD' | 'COMPLETED';
+  workStatusReason?: string | null;
+  cooperationStatus: 'PENDING' | 'CONFIRMED';
+  dispatchStatus: 'PENDING' | 'OFFERED' | 'EXHAUSTED' | 'STOPPED';
+  bookingPayment?: {
+    amount: number;
+    provider?: 'MTN' | 'AIRTEL' | 'CREDIT_CARD' | null;
+  } | null;
+  quote?: Quote | null;
+  quoteStatus?: 'PENDING' | 'APPROVED' | 'DECLINED' | null;
+  additionalWork?: Job['additionalWork'] | null;
+  additionalWorkStatus?: 'PENDING' | 'APPROVED' | 'DECLINED' | null;
+  additionalWorkApproved?: boolean;
+  settlementMethod?: string | null;
+  repairSettlementAmount?: number | null;
+  completionConfirmationDueAt?: string | null;
+  completedAt?: string | null;
+  cancellationReason?: string | null;
+  rating?: Rating | null;
+  createdAt: string;
+  updatedAt: string;
+  currentTechnician?: {
+    id: string;
+    fullName: string;
+    phoneNumber?: string | null;
+    email?: string | null;
+  } | null;
+  customer?: { id: string; fullName: string; phoneNumber?: string | null; email?: string | null } | null;
+  activeOffer?: { id: string } | null;
+  media?: { downloadPath: string }[];
+};
+type BackendNotification = {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  data: unknown;
+  readAt: string | null;
+  createdAt: string;
+};
 
 type FundiContextValue = {
   jobs: Job[];
   isHydrated: boolean;
   getJob: (id: string) => Job | undefined;
-  /** Every status change in reverse-chronological order, newest first. */
   events: (JobEvent & { jobId: string; service: string })[];
+  notifications: BackendNotification[];
+  markNotificationRead: (notificationId: string) => Promise<void>;
+  getBookingQuote: (
+    serviceName: string,
+    requestType: 'NORMAL' | 'SOS',
+  ) => Promise<{ customerTotal: number; currency: string }>;
   addRequest: (request: NewRequest) => Promise<string>;
-  /** Customer saw the matched technician and wants to continue. */
   acceptOffer: (id: string) => void;
-  payVisitFee: (id: string, method: PaymentMethod) => void;
   approveQuote: (id: string) => void;
   declineQuote: (id: string) => void;
   approveAdditionalWork: (id: string) => void;
@@ -45,301 +102,464 @@ type FundiContextValue = {
   recordSettlement: (id: string, method: SettlementMethod) => void;
   submitRating: (id: string, rating: Rating) => void;
   cancelJob: (id: string) => void;
-  /** A technician on this device takes the job and becomes the one on it. */
   takeJob: (id: string, technician: Technician) => void;
   markArrived: (id: string) => void;
   submitDiagnosis: (id: string, quote: Quote) => void;
   completeRepair: (id: string) => void;
+  refreshJobs: () => Promise<void>;
 };
 
 const FundiContext = createContext<FundiContextValue | undefined>(undefined);
 
-/** Customer-facing copy for the notification feed, one entry per status change. */
-const EVENT_COPY: Partial<Record<JobStatus, { title: string; text: string }>> = {
-  REQUESTED: { title: 'Request sent', text: 'We are looking for qualified technicians near you.' },
-  MATCHING: { title: 'Finding your technician', text: 'Checking who is available and close to you right now.' },
-  OFFERED: { title: 'Technician found', text: 'A qualified technician is available for your job.' },
-  ACCEPTED: { title: 'Technician accepted your request', text: 'Pay the visit fee to confirm the callout.' },
-  VISIT_PAID: { title: 'Payment successful', text: 'Your visit fee has been received.' },
-  EN_ROUTE: { title: 'Your technician is on the way', text: 'Follow the arrival time on the tracking screen.' },
-  ARRIVED: { title: 'Your technician has arrived', text: 'Diagnosis will begin shortly.' },
-  DIAGNOSING: { title: 'Diagnosis in progress', text: 'Your technician is inspecting the problem.' },
-  DIAGNOSIS_COMPLETE: { title: 'Diagnosis completed', text: 'A repair quote is being prepared for you.' },
-  QUOTE_PENDING: { title: 'Quote received', text: 'Review the repair quote and approve it to continue.' },
-  QUOTE_APPROVED: { title: 'Repair approved', text: 'Your technician is starting the repair.' },
-  REPAIR_IN_PROGRESS: { title: 'Repair in progress', text: 'We will let you know as soon as the work is done.' },
-  ADDITIONAL_APPROVAL_REQUIRED: { title: 'Extra work needs your approval', text: 'Nothing is charged until you approve it.' },
-  REPAIR_COMPLETED: { title: 'Repair completed', text: 'Review the summary and settle the balance.' },
-  PAYMENT_PENDING: { title: 'Payment pending', text: 'Tell us how the repair was paid.' },
-  PAYMENT_REPORTED: { title: 'Payment recorded', text: 'Your invoice is ready to view.' },
-  COMPLETED: { title: 'Job completed', text: 'Thanks for using Fundi. Rate your technician to help others.' },
-  CANCELLED: { title: 'Request cancelled', text: 'This job was cancelled.' },
-};
-
-function makeId(prefix: string): string {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+function mapStatus(job: BackendJob): JobStatus {
+  if (job.status === 'CANCELLED' || job.status === 'FAILED') return 'CANCELLED';
+  if (job.status === 'COMPLETED') return 'COMPLETED';
+  if (job.workStatus === 'COMPLETED') {
+    return job.settlementMethod ? 'PAYMENT_REPORTED' : 'PAYMENT_PENDING';
+  }
+  if (job.additionalWorkStatus === 'PENDING') return 'ADDITIONAL_APPROVAL_REQUIRED';
+  if (job.quoteStatus === 'PENDING') return 'QUOTE_PENDING';
+  if (job.workStatus === 'HEADING_TO_LOCATION') return 'EN_ROUTE';
+  if (job.workStatus === 'ARRIVED') {
+    return job.quoteStatus === 'DECLINED' ? 'DIAGNOSIS_COMPLETE' : 'ARRIVED';
+  }
+  if (job.workStatus === 'IN_PROGRESS' || job.workStatus === 'ON_HOLD') {
+    return 'REPAIR_IN_PROGRESS';
+  }
+  if (job.workStatus === 'PENDING' && job.status !== 'OPEN') {
+    return job.cooperationStatus === 'CONFIRMED' ? 'VISIT_PAID' : 'OFFERED';
+  }
+  return job.dispatchStatus === 'EXHAUSTED' ? 'REQUESTED' : 'MATCHING';
 }
 
-/** Short human-readable job reference shown on invoices, e.g. FND-4821. */
-function makeReference(): string {
-  return `FND-${Math.floor(1000 + Math.random() * 9000)}`;
+function mapJob(job: BackendJob): Job {
+  const technician = job.currentTechnician
+    ? {
+        id: job.currentTechnician.id,
+        name: job.currentTechnician.fullName,
+        skill: job.service ?? 'Technician',
+        rating: 0,
+        jobsCompleted: 0,
+        distanceKm: 0,
+        etaMinutes: 0,
+        initials: job.currentTechnician.fullName
+          .split(/\s+/u)
+          .map((part) => part[0] ?? '')
+          .join('')
+          .slice(0, 2)
+          .toUpperCase(),
+        phone: job.currentTechnician.phoneNumber ?? '',
+        email: job.currentTechnician.email ?? null,
+        yearsExperience: 0,
+      }
+    : undefined;
+  const priorityToUrgency: Record<BackendJob['priority'], Job['urgency']> = {
+    LOW: 'Schedule',
+    NORMAL: 'Schedule',
+    HIGH: 'Today',
+    URGENT: 'Emergency',
+  };
+  return {
+    id: job.id,
+    reference: job.reference,
+    service: job.service ?? 'Unspecified service',
+    problem: job.description,
+    urgency: job.scheduledFor
+      ? 'Schedule'
+      : priorityToUrgency[job.priority],
+    scheduledFor: job.scheduledFor ?? undefined,
+    locationLabel: job.location.address,
+    photoUri: job.media?.[0]?.downloadPath,
+    status: mapStatus(job),
+    statusSince: job.updatedAt,
+    createdAt: job.createdAt,
+    technician,
+    takenByTechnician: Boolean(technician),
+    visitFee: job.bookingPayment?.amount ?? 0,
+    visitPaymentMethod: job.bookingPayment
+      ? job.bookingPayment.provider === 'MTN'
+        ? 'MTN Mobile Money'
+        : job.bookingPayment.provider === 'AIRTEL'
+          ? 'Airtel Money'
+          : job.bookingPayment.provider === 'CREDIT_CARD'
+            ? 'Credit card'
+            : 'Booking payment'
+      : undefined,
+    quote: job.quote ?? undefined,
+    additionalWork: job.additionalWork ?? undefined,
+    additionalWorkApproved:
+      job.additionalWorkApproved ?? job.additionalWorkStatus === 'APPROVED',
+    settlementMethod: job.settlementMethod as SettlementMethod | undefined,
+    completedAt: job.completedAt ?? undefined,
+    rating: job.rating ?? undefined,
+    cancellationReason: job.cancellationReason ?? undefined,
+    events: [],
+    offerId: job.activeOffer?.id,
+    workStatusReason: job.workStatusReason ?? undefined,
+    completionConfirmationDueAt: job.completionConfirmationDueAt ?? undefined,
+  };
 }
 
-/**
- * Moves a job to `next`, attaching whatever data that stage introduces and
- * appending a notification event. Pure — callers replace the job in state.
- */
-function transition(job: Job, next: JobStatus): Job {
-  const now = new Date().toISOString();
-  const moved: Job = { ...job, status: next, statusSince: now };
-
-  if (next === 'OFFERED' && !moved.technician) {
-    moved.technician = matchTechnician(job.service);
-  }
-  if (next === 'DIAGNOSIS_COMPLETE' && !moved.quote) {
-    moved.quote = buildQuote(job.service);
-  }
-  if (next === 'ADDITIONAL_APPROVAL_REQUIRED' && !moved.additionalWork) {
-    moved.additionalWork = buildAdditionalWork(job.service);
-  }
-  if (next === 'COMPLETED') {
-    moved.completedAt = now;
-  }
-
-  const copy = EVENT_COPY[next];
-  if (copy) {
-    const event: JobEvent = { id: makeId('evt'), status: next, title: copy.title, text: copy.text, at: now };
-    moved.events = [...job.events, event];
-  }
-  return moved;
-}
-
-/**
- * Reads one account's jobs. Installs from before sign-in existed kept a single
- * unscoped list, so the first account to sign in adopts it.
- */
-async function loadJobs(key: string): Promise<Job[]> {
-  let stored = await AsyncStorage.getItem(key);
-  if (stored === null) {
-    const legacy = await AsyncStorage.getItem(LEGACY_JOBS_KEY);
-    if (legacy !== null) {
-      await AsyncStorage.setItem(key, legacy);
-      await AsyncStorage.removeItem(LEGACY_JOBS_KEY);
-      stored = legacy;
-    }
-  }
-  if (!stored) return [];
-  try {
-    const parsed = JSON.parse(stored) as Job[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : 'Please try again.';
 }
 
 export function FundiProvider({ children }: { children: ReactNode }) {
-  const { account, isHydrated: sessionReady } = useAuth();
+  const { account, isHydrated: sessionReady, apiRequest } = useAuth();
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const [activityEvents, setActivityEvents] = useState<
+    (JobEvent & { jobId: string; service: string })[]
+  >([]);
+  const [notifications, setNotifications] = useState<BackendNotification[]>([]);
+  const [loadedAccount, setLoadedAccount] = useState<string | null>(null);
 
-  // Job history belongs to the phone number that created it.
-  const storageKey = account ? jobsKey(account.phone) : null;
-  const isHydrated = sessionReady && (storageKey === null || loadedKey === storageKey);
-
-  useEffect(() => {
-    if (!storageKey) {
+  const refreshJobs = useCallback(async () => {
+    if (!account) {
       setJobs([]);
-      setLoadedKey(null);
+      setNotifications([]);
+      setLoadedAccount(null);
       return;
     }
-    let mounted = true;
-    setLoadedKey(null);
-    loadJobs(storageKey)
-      .then((stored) => {
-        if (!mounted) return;
-        setJobs(stored);
-        setLoadedKey(storageKey);
-      })
-      .catch(() => {
-        if (!mounted) return;
-        setJobs([]);
-        setLoadedKey(storageKey);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [storageKey]);
-
-  // Persist after hydration only, so an early write cannot clobber saved jobs.
-  useEffect(() => {
-    if (!storageKey || loadedKey !== storageKey) return;
-    AsyncStorage.setItem(storageKey, JSON.stringify(jobs)).catch(() => {
-      // Storage failures are non-fatal: the journey keeps working in memory.
-    });
-  }, [jobs, loadedKey, storageKey]);
-
-  const update = useCallback((id: string, change: (job: Job) => Job) => {
-    setJobs((current) => current.map((job) => (job.id === id ? change(job) : job)));
-  }, []);
-
-  const advance = useCallback(
-    (id: string, next: JobStatus) => {
-      update(id, (job) => transition(job, next));
-    },
-    [update],
-  );
-
-  /**
-   * Drives the stages that do not wait for the customer. Each pending job gets
-   * one timer keyed by `id:status`; re-running this effect reuses live timers
-   * rather than restarting them, and a deadline already in the past fires at
-   * once so a job resumed from storage catches up.
-   */
-  useEffect(() => {
-    if (!isHydrated) return;
-    const live = timers.current;
-    const wanted = new Set<string>();
-
-    for (const job of jobs) {
-      const next = AUTO_NEXT[job.status];
-      const duration = AUTO_ADVANCE_MS[job.status];
-      if (!next || duration === undefined) continue;
-      // A technician owns these stages once they have taken the job.
-      if (job.takenByTechnician && TECHNICIAN_DRIVEN.includes(job.status)) continue;
-
-      const key = `${job.id}:${job.status}`;
-      wanted.add(key);
-      if (live.has(key)) continue;
-
-      const elapsed = Date.now() - new Date(job.statusSince).getTime();
-      const remaining = Math.max(duration - elapsed, 0);
-      const timer = setTimeout(() => {
-        live.delete(key);
-        // The repair stage forks: offer the extra work once, then finish.
-        if (job.status === 'REPAIR_IN_PROGRESS') {
-          setJobs((current) =>
-            current.map((candidate) => {
-              if (candidate.id !== job.id || candidate.status !== 'REPAIR_IN_PROGRESS') return candidate;
-              const decided = candidate.additionalWork !== undefined;
-              return transition(candidate, decided ? 'REPAIR_COMPLETED' : 'ADDITIONAL_APPROVAL_REQUIRED');
-            }),
-          );
-          return;
+    const [jobResponse, notificationResponse] = await Promise.all([
+      apiRequest<BackendJob[]>(
+        account.role === 'TECHNICIAN'
+          ? '/api/v1/jobs/technician/mine'
+          : '/api/v1/jobs/mine',
+        { method: 'GET' },
+      ),
+      apiRequest<{ items: BackendNotification[] }>('/api/v1/notifications?limit=50', {
+        method: 'GET',
+      }),
+    ]);
+    const mappedJobs = jobResponse.map(mapJob);
+    setJobs(mappedJobs);
+    setNotifications(notificationResponse.items);
+    const jobsById = new Map(mappedJobs.map((job) => [job.id, job]));
+    setActivityEvents(
+      notificationResponse.items.flatMap((notification) => {
+        if (
+          typeof notification.data !== 'object' ||
+          notification.data === null ||
+          !('jobId' in notification.data) ||
+          typeof notification.data.jobId !== 'string'
+        ) {
+          return [];
         }
-        setJobs((current) =>
-          current.map((candidate) =>
-            candidate.id === job.id && candidate.status === job.status ? transition(candidate, next) : candidate,
-          ),
-        );
-      }, remaining);
-      live.set(key, timer);
-    }
-
-    // Drop timers for jobs that moved on or disappeared.
-    for (const [key, timer] of live) {
-      if (!wanted.has(key)) {
-        clearTimeout(timer);
-        live.delete(key);
-      }
-    }
-  }, [isHydrated, jobs]);
+        const job = jobsById.get(notification.data.jobId);
+        if (!job) return [];
+        return [
+          {
+            id: notification.id,
+            status: job.status,
+            title: notification.title,
+            text: notification.body,
+            at: notification.createdAt,
+            jobId: job.id,
+            service: job.service,
+          },
+        ];
+      }),
+    );
+    setLoadedAccount(account.id);
+  }, [account, apiRequest]);
 
   useEffect(() => {
-    const live = timers.current;
+    if (!sessionReady) return;
+    if (!account) {
+      setJobs([]);
+      setLoadedAccount(null);
+      return;
+    }
+    let active = true;
+    const load = async () => {
+      try {
+        await refreshJobs();
+      } catch (error) {
+        if (active) Alert.alert('Could not load your jobs', errorMessage(error));
+      }
+    };
+    void load();
+    const interval = setInterval(() => {
+      void refreshJobs().catch((error: unknown) => {
+        console.error('Could not refresh Fundi jobs.', error);
+      });
+    }, 15_000);
     return () => {
-      for (const timer of live.values()) clearTimeout(timer);
-      live.clear();
+      active = false;
+      clearInterval(interval);
     };
-  }, []);
+  }, [account, refreshJobs, sessionReady]);
 
-  const takeJob = useCallback(
-    (id: string, technician: Technician) => {
-      update(id, (job) =>
-        // Only a job still looking for someone can be taken.
-        job.status === 'MATCHING' || job.status === 'OFFERED'
-          ? transition({ ...job, technician, takenByTechnician: true }, 'OFFERED')
-          : job,
+  const runAction = useCallback(
+    async (jobId: string, path: string, options: { method?: 'GET' | 'POST' | 'PATCH'; body?: unknown } = {}) => {
+      try {
+        await apiRequest(path, options);
+        await refreshJobs();
+      } catch (error) {
+        Alert.alert('Could not update this job', errorMessage(error));
+      }
+    },
+    [apiRequest, refreshJobs],
+  );
+
+  const getBookingQuote = useCallback(
+    async (serviceName: string, requestType: 'NORMAL' | 'SOS') => {
+      const services = await apiRequest<{ id: string; name: string }[]>(
+        `/api/v1/catalog/services/search?name=${encodeURIComponent(serviceName)}`,
+        { method: 'GET' },
       );
-    },
-    [update],
-  );
-
-  const markArrived = useCallback(
-    (id: string) => {
-      update(id, (job) => (job.status === 'EN_ROUTE' ? transition(job, 'ARRIVED') : job));
-    },
-    [update],
-  );
-
-  const submitDiagnosis = useCallback(
-    (id: string, quote: Quote) => {
-      update(id, (job) =>
-        job.status === 'ARRIVED' || job.status === 'DIAGNOSING'
-          ? transition({ ...job, quote }, 'DIAGNOSIS_COMPLETE')
-          : job,
+      const service = services.find(
+        (candidate) => candidate.name.trim().toLowerCase() === serviceName.trim().toLowerCase(),
       );
+      if (!service) throw new Error('This service is not available in the Fundi catalog yet.');
+      const quote = await apiRequest<{ customerTotal: number; currency: string }>(
+        `/api/v1/payments/quote?serviceCategoryId=${encodeURIComponent(service.id)}&requestType=${requestType}`,
+        { method: 'GET' },
+      );
+      if (quote.currency !== 'RWF') {
+        throw new Error(`The mobile app cannot process booking fees in ${quote.currency}.`);
+      }
+      return quote;
     },
-    [update],
+    [apiRequest],
   );
 
-  const completeRepair = useCallback(
-    (id: string) => {
-      update(id, (job) => (job.status === 'REPAIR_IN_PROGRESS' ? transition(job, 'REPAIR_COMPLETED') : job));
+  const addRequest = useCallback(
+    async (request: NewRequest) => {
+      if (!account) throw new Error('Sign in before requesting a service.');
+      const services = await apiRequest<{ id: string; name: string }[]>(
+        `/api/v1/catalog/services/search?name=${encodeURIComponent(request.service)}`,
+        { method: 'GET' },
+      );
+      const service = services.find(
+        (candidate) => candidate.name.trim().toLowerCase() === request.service.trim().toLowerCase(),
+      );
+      if (!service) throw new Error('This service is not available in the Fundi catalog yet.');
+
+      if (
+        request.requestType === 'NORMAL' &&
+        !request.technicianId &&
+        !request.companyId
+      ) {
+        throw new Error('Choose a technician or company before sending your request.');
+      }
+      const body = new FormData();
+      body.append('paymentId', request.paymentId);
+      body.append('serviceCategoryId', service.id);
+      body.append('requestType', request.requestType);
+      body.append('description', request.problem.trim());
+      body.append('locationAddress', request.locationLabel.trim());
+      body.append('latitude', String(request.latitude));
+      body.append('longitude', String(request.longitude));
+      if (request.scheduledFor) body.append('scheduledFor', request.scheduledFor);
+      body.append(
+        'priority',
+        request.urgency === 'Emergency'
+          ? 'URGENT'
+          : request.urgency === 'Today'
+            ? 'HIGH'
+            : 'NORMAL',
+      );
+      if (request.photoUri) {
+        const photoResponse = await fetch(request.photoUri);
+        if (!photoResponse.ok) throw new Error('Could not read the selected job photo.');
+        body.append('photos', await photoResponse.blob(), 'job-photo.jpg');
+      }
+      const created = await apiRequest<BackendJob>(
+        request.requestType === 'SOS' ? '/api/v1/jobs/sos' : '/api/v1/jobs',
+        { body },
+      );
+      if (request.requestType === 'SOS') {
+        await refreshJobs();
+        return created.id;
+      }
+      if (request.companyId) {
+        await apiRequest(`/api/v1/jobs/mine/${created.id}/company-requests`, {
+          body: { companyId: request.companyId },
+        });
+      } else {
+        const requestRoute =
+          request.availabilityStatus === 'OFFLINE'
+            ? 'offline-requests'
+            : 'requests';
+        await apiRequest(
+          `/api/v1/jobs/mine/${created.id}/${requestRoute}`,
+          { body: { technicianId: request.technicianId } },
+        );
+      }
+      await refreshJobs();
+      return created.id;
     },
-    [update],
+    [account, apiRequest, refreshJobs],
   );
 
-  const addRequest = useCallback(async (request: NewRequest) => {
-    const now = new Date().toISOString();
-    const id = makeId('job');
-    const base: Job = {
-      ...request,
-      id,
-      reference: makeReference(),
-      status: 'REQUESTED',
-      statusSince: now,
-      createdAt: now,
-      visitFee: visitFeeFor(request.urgency),
-      events: [],
-    };
-    const copy = EVENT_COPY.REQUESTED!;
-    base.events = [{ id: makeId('evt'), status: 'REQUESTED', title: copy.title, text: copy.text, at: now }];
-    setJobs((current) => [base, ...current]);
-    return id;
-  }, []);
+  const respond = useCallback(
+    (id: string, route: string, approved: boolean) =>
+      runAction(id, `/api/v1/jobs/mine/${id}/${route}`, {
+        body: { approved },
+      }),
+    [runAction],
+  );
 
   const value = useMemo<FundiContextValue>(() => {
-    const events = jobs
-      .flatMap((job) => job.events.map((event) => ({ ...event, jobId: job.id, service: job.service })))
-      .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+    const statusPath = (id: string, side: 'customer' | 'technician') =>
+      `/api/v1/jobs/${side === 'customer' ? 'mine' : 'technician/mine'}/${id}/status`;
 
     return {
       jobs,
-      isHydrated,
-      events,
+      isHydrated: sessionReady && (!account || loadedAccount === account.id),
       getJob: (id) => jobs.find((job) => job.id === id),
+      events: activityEvents,
+      notifications,
+      markNotificationRead: async (notificationId) => {
+        await apiRequest(`/api/v1/notifications/${notificationId}/read`, {
+          method: 'PATCH',
+        });
+        setNotifications((current) =>
+          current.map((notification) =>
+            notification.id === notificationId
+              ? { ...notification, readAt: new Date().toISOString() }
+              : notification,
+          ),
+        );
+      },
+      getBookingQuote,
+      refreshJobs,
       addRequest,
-      acceptOffer: (id) => advance(id, 'ACCEPTED'),
-      payVisitFee: (id, method) =>
-        update(id, (job) => transition({ ...job, visitPaymentMethod: method }, 'VISIT_PAID')),
-      approveQuote: (id) => advance(id, 'QUOTE_APPROVED'),
-      declineQuote: (id) => advance(id, 'CANCELLED'),
-      approveAdditionalWork: (id) =>
-        update(id, (job) => transition({ ...job, additionalWorkApproved: true }, 'REPAIR_IN_PROGRESS')),
-      declineAdditionalWork: (id) =>
-        update(id, (job) => transition({ ...job, additionalWorkApproved: false }, 'REPAIR_IN_PROGRESS')),
-      startSettlement: (id) => advance(id, 'PAYMENT_PENDING'),
-      recordSettlement: (id, method) =>
-        update(id, (job) => transition({ ...job, settlementMethod: method }, 'PAYMENT_REPORTED')),
-      submitRating: (id, rating) => update(id, (job) => ({ ...job, rating })),
-      cancelJob: (id) => advance(id, 'CANCELLED'),
-      takeJob,
-      markArrived,
-      submitDiagnosis,
-      completeRepair,
+      acceptOffer: (id) => runAction(id, `/api/v1/jobs/mine/${id}/confirm-cooperation`),
+      approveQuote: (id) => respond(id, 'repair-quote/respond', true),
+      declineQuote: (id) => respond(id, 'repair-quote/respond', false),
+      approveAdditionalWork: (id) => respond(id, 'additional-work/respond', true),
+      declineAdditionalWork: (id) => respond(id, 'additional-work/respond', false),
+      startSettlement: () => undefined,
+      recordSettlement: async (id, method) => {
+        const job = jobs.find((candidate) => candidate.id === id);
+        if (!job) return;
+        const settlementMethods: Record<SettlementMethod, string> = {
+          Fundi: 'FUNDI',
+          Cash: 'CASH',
+          'Mobile Money': 'MOBILE_MONEY',
+          Other: 'OTHER',
+        };
+        try {
+          await apiRequest(`/api/v1/jobs/mine/${id}/settlement`, {
+            body: {
+              method: settlementMethods[method],
+              amount: Math.max(
+                0,
+                Math.round(
+                  (job.quote
+                    ? job.quote.labour +
+                      job.quote.parts.reduce(
+                        (sum, part) => sum + part.quantity * part.unitPrice,
+                        0,
+                      )
+                    : 0) +
+                    (job.additionalWork && job.additionalWorkApproved
+                      ? job.additionalWork.labour +
+                        job.additionalWork.parts.reduce(
+                          (sum, part) => sum + part.quantity * part.unitPrice,
+                          0,
+                        )
+                      : 0) -
+                    job.visitFee,
+                ),
+              ),
+            },
+          });
+          const current = await apiRequest<BackendJob>(`/api/v1/jobs/mine/${id}`, { method: 'GET' });
+          if (current.status !== 'COMPLETED') {
+            await apiRequest(statusPath(id, 'customer'), {
+              method: 'PATCH',
+              body: { status: 'COMPLETED' },
+            });
+          }
+          await refreshJobs();
+        } catch (error) {
+          Alert.alert('Could not record settlement', errorMessage(error));
+        }
+      },
+      submitRating: async (id, rating) => {
+        try {
+          const ratingItemsResponse = await apiRequest<{
+            items: { id: string; name: string }[];
+          }>(
+            `/api/v1/jobs/mine/${id}/rating-items`,
+            { method: 'GET' },
+          );
+          const items = ratingItemsResponse?.items;
+          if (!Array.isArray(items)) {
+            throw new Error('The rating criteria response is invalid.');
+          }
+          const scores = [
+            { names: ['quality'], score: rating.quality },
+            { names: ['professional'], score: rating.professionalism },
+            { names: ['arrival', 'punctual'], score: rating.arrival },
+            { names: ['communication'], score: rating.communication },
+            { names: ['value'], score: rating.value },
+          ] as const;
+          const responses = scores.map(({ names, score }) => {
+            const item = items.find((candidate) =>
+              names.some((name) =>
+                candidate.name.toLowerCase().includes(name),
+              ),
+            );
+            if (!item) {
+              throw new Error(
+                `The rating category "${names[0]}" is not configured.`,
+              );
+            }
+            return { itemId: item.id, score };
+          });
+          await apiRequest(`/api/v1/jobs/mine/${id}/rating`, {
+            body: { responses, comment: rating.comment },
+          });
+          await refreshJobs();
+        } catch (error) {
+          Alert.alert('Could not submit your rating', errorMessage(error));
+        }
+      },
+      cancelJob: (id) =>
+        runAction(id, `/api/v1/jobs/mine/${id}/cancel`, {
+          body: { reason: 'Cancelled by customer.' },
+        }),
+      takeJob: (id) => {
+        const job = jobs.find((candidate) => candidate.id === id);
+        if (!job?.offerId) {
+          Alert.alert('Offer unavailable', 'Refresh the technician offers and try again.');
+          return;
+        }
+        void runAction(id, `/api/v1/jobs/technician/offers/${job.offerId}/accept`);
+      },
+      markArrived: (id) =>
+        runAction(id, statusPath(id, 'technician'), {
+          method: 'PATCH',
+          body: { status: 'ARRIVED' },
+        }),
+      submitDiagnosis: (id, quote) =>
+        runAction(id, `/api/v1/jobs/technician/mine/${id}/repair-quote`, {
+          body: quote,
+        }),
+      completeRepair: (id) =>
+        runAction(id, statusPath(id, 'technician'), {
+          method: 'PATCH',
+          body: { status: 'COMPLETED' },
+        }),
     };
-  }, [addRequest, advance, completeRepair, isHydrated, jobs, markArrived, submitDiagnosis, takeJob, update]);
+  }, [
+    account,
+    addRequest,
+    activityEvents,
+    getBookingQuote,
+    jobs,
+    apiRequest,
+    loadedAccount,
+    notifications,
+    refreshJobs,
+    respond,
+    runAction,
+    sessionReady,
+  ]);
 
   return <FundiContext.Provider value={value}>{children}</FundiContext.Provider>;
 }
@@ -350,10 +570,11 @@ export function useFundi() {
   return context;
 }
 
-/** Convenience hook for the job screens, which all key off a route param. */
 export function useJob(id: string | undefined) {
   const { getJob, isHydrated } = useFundi();
   return { job: id ? getJob(id) : undefined, isHydrated };
 }
 
-export { isClosed };
+export function isClosed(status: JobStatus): boolean {
+  return status === 'COMPLETED' || status === 'CANCELLED';
+}

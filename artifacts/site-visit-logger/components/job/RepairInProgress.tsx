@@ -45,6 +45,11 @@ export function RepairInProgress({ job }: { job: Job }) {
           </View>
         </SectionCard>
       )}
+      {job.workStatusReason ? (
+        <SectionCard title="Work on hold">
+          <Text style={[styles.diagnosis, { color: colors.foreground }]}>{job.workStatusReason}</Text>
+        </SectionCard>
+      ) : null}
 
       <SectionCard title="Job progress">
         <Timeline steps={steps} />

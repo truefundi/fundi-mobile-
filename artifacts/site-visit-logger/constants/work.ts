@@ -1,9 +1,4 @@
-/**
- * Stand-in work for the technician side.
- *
- * The rules a technician registers under and the work they agree to take.
- * Jobs themselves are real records from FundiContext, not seed data.
- */
+/** Technician profile and work-preference types shared by the work screens. */
 
 import { initialsOf } from './auth';
 import { type Technician } from './jobs';
@@ -31,20 +26,11 @@ export type Trade = (typeof TRADES)[number];
 export type WorkStatus = 'none' | 'pending' | 'verified';
 
 export type WorkProfile = {
-  trade: Trade;
+  trade: string;
   yearsExperience: number;
-  /** Photographed national ID. */
-  idPhotoUri: string;
-  /** Photographed trade certificates — at least one. */
-  certificateUris: string[];
+  certificateCount: number;
   submittedAt: string;
 };
-
-/**
- * How long the simulated review takes. Real verification is a person reading
- * documents, so this stands in for a queue that takes hours or days.
- */
-export const REVIEW_MS = 8000;
 
 /** What a technician controls about the work they are sent. */
 export type WorkSettings = {
@@ -71,18 +57,6 @@ export const MAX_JOBS_OPTIONS = [2, 4, 6, 8];
 export const DEFAULT_SETTINGS: WorkSettings = { trades: [], radiusKm: 10, maxJobsPerDay: 4, hours: 'days' };
 
 /**
- * Accounts that are already verified technicians.
- *
- * Stands in for a reviewer having read someone's documents and approved them,
- * so a demo account can go online without walking the application first. Keyed
- * by E.164 number. Delete this the moment real verification exists.
- */
-export const PRE_VERIFIED: Record<string, { trade: Trade; yearsExperience: number }> = {
-  // Ganza — 0788587421
-  '+250788587421': { trade: 'Electrical', yearsExperience: 6 },
-};
-
-/**
  * The signed-in worker, in the shape the customer's screens already render.
  *
  * Rating and jobs-completed start from nothing because this person has no
@@ -92,7 +66,7 @@ export const PRE_VERIFIED: Record<string, { trade: Trade; yearsExperience: numbe
 export function technicianFromAccount(
   name: string,
   phone: string,
-  profile: { trade: Trade; yearsExperience: number } | null,
+  profile: { trade: string; yearsExperience: number } | null,
   radiusKm: number,
   jobsCompleted: number,
 ): Technician {

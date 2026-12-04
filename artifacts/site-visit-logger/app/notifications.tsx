@@ -1,7 +1,7 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { JobStatus } from '@/constants/jobs';
 import { WorkAlerts } from '@/components/work/WorkAlerts';
@@ -15,7 +15,6 @@ const STATUS_ICON: Partial<Record<JobStatus, keyof typeof Ionicons.glyphMap>> = 
   REQUESTED: 'paper-plane-outline',
   MATCHING: 'search-outline',
   OFFERED: 'person-add-outline',
-  ACCEPTED: 'checkmark-circle-outline',
   VISIT_PAID: 'card-outline',
   EN_ROUTE: 'navigate-outline',
   ARRIVED: 'location-outline',
@@ -33,13 +32,18 @@ const STATUS_ICON: Partial<Record<JobStatus, keyof typeof Ionicons.glyphMap>> = 
 };
 
 /** Stages still waiting on the customer, highlighted at the top of the feed. */
-const NEEDS_ACTION: JobStatus[] = ['OFFERED', 'ACCEPTED', 'QUOTE_PENDING', 'ADDITIONAL_APPROVAL_REQUIRED', 'REPAIR_COMPLETED', 'PAYMENT_PENDING'];
+const NEEDS_ACTION: JobStatus[] = ['OFFERED', 'QUOTE_PENDING', 'ADDITIONAL_APPROVAL_REQUIRED', 'REPAIR_COMPLETED', 'PAYMENT_PENDING'];
 
 export default function NotificationsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { events, jobs, isHydrated } = useFundi();
+  const { events, jobs, isHydrated, notifications, markNotificationRead } = useFundi();
+  const documentNotifications = notifications.filter(
+    (notification) =>
+      notification.type === 'DOCUMENT_APPROVED' ||
+      notification.type === 'DOCUMENT_REJECTED',
+  );
 
   const { mode, status } = useWork();
   const working = mode === 'working' && status === 'verified';
@@ -72,6 +76,77 @@ export default function NotificationsScreen() {
         </View>
         <Feather name="bell" size={20} color={colors.mutedForeground} />
       </View>
+
+      {documentNotifications.map((notification) => {
+        const data =
+          typeof notification.data === 'object' && notification.data !== null
+            ? notification.data
+            : {};
+        const documentTitle =
+          'title' in data && typeof data.title === 'string' ? data.title : 'Technician document';
+        const reviewNote =
+          'reviewNote' in data && typeof data.reviewNote === 'string'
+            ? data.reviewNote
+            : null;
+        const approved = notification.type === 'DOCUMENT_APPROVED';
+        return (
+          <Pressable
+            key={notification.id}
+            accessibilityRole="button"
+            accessibilityLabel={`${notification.title}: ${documentTitle}`}
+            testID={`document-notification-${notification.id}`}
+            onPress={() => {
+              if (!notification.readAt) {
+                void markNotificationRead(notification.id).catch((error: unknown) => {
+                  Alert.alert(
+                    'Could not update notification',
+                    error instanceof Error ? error.message : 'Try again.',
+                  );
+                });
+              }
+            }}
+            style={({ pressed }) => [
+              styles.alertCard,
+              {
+                backgroundColor: colors.card,
+                borderColor: notification.readAt ? colors.border : colors.primary,
+                opacity: pressed ? 0.78 : 1,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.alertIcon,
+                { backgroundColor: approved ? colors.successMuted : colors.muted },
+              ]}
+            >
+              <Ionicons
+                name={approved ? 'checkmark-circle-outline' : 'close-circle-outline'}
+                size={20}
+                color={approved ? colors.success : colors.destructive}
+              />
+            </View>
+            <View style={styles.alertCopy}>
+              <View style={styles.alertTitleRow}>
+                <Text style={[styles.alertTitle, { color: colors.foreground }]} numberOfLines={1}>
+                  {notification.title}
+                </Text>
+                <Text style={[styles.alertTime, { color: colors.mutedForeground }]}>
+                  {relativeTime(notification.createdAt)}
+                </Text>
+              </View>
+              <Text style={[styles.alertText, { color: colors.mutedForeground }]}>
+                {documentTitle} · {notification.body}
+              </Text>
+              {reviewNote ? (
+                <Text style={[styles.alertText, { color: colors.destructive }]}>
+                  Review note: {reviewNote}
+                </Text>
+              ) : null}
+            </View>
+          </Pressable>
+        );
+      })}
 
       {working ? (
         <WorkAlerts />

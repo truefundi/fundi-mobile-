@@ -1,9 +1,16 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { NATIONAL_DIGITS, NATIONAL_PREFIX } from '@/constants/auth';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppTextInput } from '@/components/ui/AppTextInput';
+import {
+  NATIONAL_DIGITS,
+  NATIONAL_PREFIX,
+  nationalDigits,
+  normaliseName,
+  normalisePhone,
+} from '@/constants/auth';
 import { PhoneField } from '@/components/auth/PhoneField';
-import { useAuth } from '@/context/AuthContext';
+import { useAuth, type GoogleRegistrationDraft } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
 
 type Props = {
@@ -11,12 +18,13 @@ type Props = {
   onLogin: () => void;
 };
 
-/** Registration: full name and a Rwandan mobile number, nothing else. */
+/** Phone-based registration requires a number; Google registration may defer it. */
 export function RegisterStep({ onBack, onLogin }: Props) {
   const colors = useColors();
-  const { register, googleRegister } = useAuth();
+  const { register, startGoogleRegistration, completeGoogleRegistration } = useAuth();
   const [name, setName] = useState('');
   const [digits, setDigits] = useState('');
+  const [googleDraft, setGoogleDraft] = useState<GoogleRegistrationDraft | null>(null);
   const [error, setError] = useState('');
   const [isSending, setIsSending] = useState(false);
 
@@ -39,11 +47,38 @@ export function RegisterStep({ onBack, onLogin }: Props) {
   };
 
   const submitWithGoogle = async () => {
-    if (!phoneReady || isSending) return;
+    if (isSending) return;
     setIsSending(true);
     setError('');
     try {
-      await googleRegister(name, digits);
+      if (googleDraft) {
+        await completeGoogleRegistration(
+          googleDraft,
+          name.trim() || googleDraft.displayName || '',
+          digits || nationalDigits(googleDraft.phoneNumber ?? '') || undefined,
+        );
+        return;
+      }
+
+      const draft = await startGoogleRegistration();
+      if (!draft) return;
+      setGoogleDraft(draft);
+      const suggestedName = normaliseName(draft.displayName ?? '');
+      const suggestedDigits = nationalDigits(draft.phoneNumber ?? '');
+      const registrationName = name.trim() || suggestedName || '';
+      const registrationDigits = digits || suggestedDigits;
+      if (suggestedName && !name.trim()) setName(suggestedName);
+      if (suggestedDigits && !digits) setDigits(suggestedDigits);
+      if (normaliseName(registrationName)) {
+        await completeGoogleRegistration(
+          draft,
+          registrationName,
+          registrationDigits || undefined,
+        );
+        setGoogleDraft(null);
+      } else {
+        setError('Google sign-in succeeded. Add your full name, then tap Finish Google registration.');
+      }
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'Google registration failed. Try again.');
     } finally {
@@ -63,7 +98,7 @@ export function RegisterStep({ onBack, onLogin }: Props) {
       <Text style={[styles.label, { color: colors.foreground }]}>Full name</Text>
       <View style={[styles.nameField, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Ionicons name="person-outline" size={20} color={colors.primary} />
-        <TextInput
+        <AppTextInput
           accessibilityLabel="Full name"
           testID="name-input"
           value={name}
@@ -92,7 +127,7 @@ export function RegisterStep({ onBack, onLogin }: Props) {
         invalid={!!error || (phoneStarted && !digits.startsWith(NATIONAL_PREFIX))}
       />
       <Text style={[styles.googleHint, { color: colors.mutedForeground }]}>
-        To register with Google, enter your phone number. We can use your Google profile name if you leave Full name blank.
+        A phone number is required for standard registration. With Google, you can add and verify it later when you create your first job or apply as a technician.
       </Text>
 
       {error ? <Text testID="register-error" style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
@@ -119,21 +154,27 @@ export function RegisterStep({ onBack, onLogin }: Props) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Continue with Google"
-        accessibilityState={{ disabled: !phoneReady || isSending, busy: isSending }}
+        accessibilityState={{ disabled: isSending, busy: isSending }}
         testID="register-google-button"
         onPress={submitWithGoogle}
-        disabled={!phoneReady || isSending}
+        disabled={isSending}
         style={({ pressed }) => [
           styles.googleButton,
           {
             backgroundColor: colors.card,
             borderColor: colors.border,
-            opacity: !phoneReady || isSending ? 0.55 : pressed ? 0.78 : 1,
+            opacity: isSending ? 0.55 : pressed ? 0.78 : 1,
           },
         ]}
       >
         <Ionicons name="logo-google" size={18} color={colors.foreground} />
-        <Text style={[styles.googleText, { color: colors.foreground }]}>Continue with Google</Text>
+        <Text style={[styles.googleText, { color: colors.foreground }]}>
+          {isSending
+            ? 'Connecting…'
+            : googleDraft
+              ? 'Finish Google registration'
+              : 'Continue with Google'}
+        </Text>
       </Pressable>
 
       <Pressable accessibilityRole="button" testID="go-to-login-button" onPress={onLogin} style={styles.switchRow}>
