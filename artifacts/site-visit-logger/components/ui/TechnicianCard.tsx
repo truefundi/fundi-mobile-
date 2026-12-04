@@ -1,38 +1,101 @@
 import React from 'react';
-import { Ionicons, Feather } from '@expo/vector-icons';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import type { Technician } from '@/constants/jobs';
 import { useColors } from '@/hooks/useColors';
+import { getServiceIcon } from '@/lib/categories-api';
+import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 
 type Props = {
   technician: Technician;
   /** Line under the name, e.g. "Accepted your request". */
   caption?: string;
   compact?: boolean;
+  onPress?: () => void;
+  showProfileLink?: boolean;
+  /** The request this card belongs to; booking from the profile then continues it. */
+  requestId?: string;
 };
 
-export function TechnicianCard({ technician, caption, compact }: Props) {
+export function TechnicianCard({ technician, caption, compact, onPress, showProfileLink = true, requestId }: Props) {
   const colors = useColors();
+  const router = useRouter();
+
+  const handleOpenProfile = () => {
+    if (onPress) {
+      onPress();
+      return;
+    }
+    if (technician.id) {
+      router.push({
+        pathname: `/technician/${technician.id}` as any,
+        params: {
+          ...(requestId ? { requestId } : {}),
+          techName: technician.name,
+          techService: technician.skill,
+          techRating: technician.rating === null ? '' : String(technician.rating),
+          techReviewsCount: technician.reviewsCount === undefined ? '' : String(technician.reviewsCount),
+          techJobsCompleted: technician.jobsCompleted === null ? '' : String(technician.jobsCompleted),
+          techYearsExperience: String(technician.yearsExperience),
+          techAvatarUrl: technician.avatarUrl || technician.photoUri || '',
+        },
+      });
+    }
+  };
+
   return (
-    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }, compact && styles.compact]}>
+    <Pressable
+      onPress={handleOpenProfile}
+      style={({ pressed }) => [
+        styles.card,
+        { backgroundColor: colors.card, borderColor: colors.border },
+        compact && styles.compact,
+        pressed && { opacity: 0.88 },
+      ]}
+    >
       <View style={styles.header}>
-        <View style={[styles.avatar, { backgroundColor: colors.secondary }]}>
-          <Text style={[styles.initials, { color: colors.primary }]}>{technician.initials}</Text>
-        </View>
+        <ProfileAvatar
+          uri={technician.avatarUrl || technician.photoUri}
+          name={technician.name}
+          knownInitials={technician.initials}
+          size={compact ? 42 : 50}
+        />
         <View style={styles.identity}>
           <View style={styles.nameRow}>
-            <Text style={[styles.name, { color: colors.foreground }]}>{technician.name}</Text>
+            <Text numberOfLines={1} style={[styles.name, { color: colors.foreground }]}>{technician.name}</Text>
             <Ionicons name="shield-checkmark" size={15} color={colors.success} />
           </View>
-          <Text style={[styles.skill, { color: colors.mutedForeground }]}>{technician.skill}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 }}>
+            <MaterialCommunityIcons
+              name={getServiceIcon(technician.skill) as any}
+              size={13}
+              color={colors.primary}
+            />
+            <Text style={[styles.skill, { color: colors.mutedForeground }]}>{technician.skill}</Text>
+          </View>
           {caption ? <Text style={[styles.caption, { color: colors.success }]}>{caption}</Text> : null}
         </View>
         <View style={styles.ratingBlock}>
-          <View style={styles.ratingRow}>
-            <Ionicons name="star" size={13} color={colors.warning} />
-            <Text style={[styles.rating, { color: colors.foreground }]}>{technician.rating.toFixed(1)}</Text>
-          </View>
-          <Text style={[styles.jobs, { color: colors.mutedForeground }]}>{technician.jobsCompleted.toLocaleString('en-US')} jobs</Text>
+          {technician.rating !== null ? (
+            <View style={styles.ratingRow}>
+              <Ionicons name="star" size={13} color={colors.warning} />
+              <Text style={[styles.rating, { color: colors.foreground }]}>{technician.rating.toFixed(1)}</Text>
+            </View>
+          ) : null}
+          {technician.jobsCompleted !== null ? (
+            <Text style={[styles.jobs, { color: colors.mutedForeground }]}>
+              {technician.jobsCompleted.toLocaleString('en-US')} {technician.jobsCompleted === 1 ? 'job' : 'jobs'}
+            </Text>
+          ) : null}
+          {showProfileLink && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, marginTop: 4 }}>
+              <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.primary }}>
+                View Profile
+              </Text>
+              <Feather name="arrow-right" size={11} color={colors.primary} />
+            </View>
+          )}
         </View>
       </View>
       {(technician.phone || technician.email) && (
@@ -58,11 +121,15 @@ export function TechnicianCard({ technician, caption, compact }: Props) {
       {!compact && (
         <View style={[styles.stats, { borderTopColor: colors.border }]}>
           <Stat icon="clock" label="ETA" value={`${technician.etaMinutes} min`} />
-          <Stat icon="map-pin" label="Distance" value={`${technician.distanceKm} km`} />
+          <Stat
+            icon="map-pin"
+            label="Distance"
+            value={technician.distanceKm === undefined ? 'Unavailable' : `${technician.distanceKm} km`}
+          />
           <Stat icon="award" label="Experience" value={`${technician.yearsExperience} yrs`} />
         </View>
       )}
-    </View>
+    </Pressable>
   );
 }
 
@@ -85,17 +152,15 @@ const styles = StyleSheet.create({
   initials: { fontFamily: 'Inter_700Bold', fontSize: 17 },
   identity: { flex: 1 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  name: { fontFamily: 'Inter_700Bold', fontSize: 16 },
+  name: { fontFamily: 'Inter_700Bold', fontSize: 16, flexShrink: 1 },
   skill: { fontFamily: 'Inter_400Regular', fontSize: 13, marginTop: 2 },
   caption: { fontFamily: 'Inter_600SemiBold', fontSize: 12, marginTop: 6 },
   ratingBlock: { alignItems: 'flex-end' },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   rating: { fontFamily: 'Inter_700Bold', fontSize: 14 },
-  jobs: { fontFamily: 'Inter_400Regular', fontSize: 11, marginTop: 2 },
-  contacts: { borderTopWidth: 1, marginTop: 12, paddingTop: 10, gap: 5 },
-  contact: { fontFamily: 'Inter_500Medium', fontSize: 12 },
+  jobs: { fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 2 },
   stats: { flexDirection: 'row', borderTopWidth: 1, marginTop: 14, paddingTop: 13 },
   stat: { flex: 1, alignItems: 'center', gap: 3 },
   statValue: { fontFamily: 'Inter_700Bold', fontSize: 14 },
-  statLabel: { fontFamily: 'Inter_400Regular', fontSize: 11 },
+  statLabel: { fontFamily: 'Inter_400Regular', fontSize: 12 },
 });
