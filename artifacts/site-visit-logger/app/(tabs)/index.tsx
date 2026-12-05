@@ -101,6 +101,8 @@ export default function HomeScreen({
       recent: jobs.filter((job) => job.status === 'COMPLETED').slice(0, 3),
     };
   }, [jobs]);
+  const featuredServices = services.slice(0, 6);
+  const useTwoServiceColumns = featuredServices.length > 4;
 
   const isSearching = search.isFiltering;
   const hasQuery = search.query.trim().length > 0;
@@ -138,7 +140,7 @@ export default function HomeScreen({
         {searchingJobs ? (
           <View style={[styles.searchBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Feather name="search" size={19} color={colors.mutedForeground} />
-            <TextInput
+            <AppTextInput
               accessibilityLabel="Search jobs"
               testID="home-job-search-input"
               value={jobQuery}

@@ -153,6 +153,7 @@ export type Technician = {
   etaMinutes: number;
   initials: string;
   phone: string;
+  email?: string | null;
   yearsExperience: number;
   location?: Coordinates;
   avatarUrl?: string;
@@ -189,8 +190,6 @@ export type Rating = {
 
 export type SettlementMethod = 'Fundi' | 'Cash' | 'Mobile Money' | 'Other';
 
-export type PaymentMethod = 'Card' | 'Mobile Money' | 'Fundi Wallet';
-
 export type JobEvent = {
   id: string;
   status: JobStatus;
@@ -205,6 +204,7 @@ export interface ServiceRequest {
   service: string;
   problem: string;
   urgency: 'Emergency' | 'Today' | 'Schedule';
+  scheduledFor?: string;
   locationLabel: string;
   locationLatitude?: number;
   locationLongitude?: number;

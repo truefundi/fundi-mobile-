@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { BackHandler, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { LoginStep } from '@/components/auth/LoginStep';
@@ -20,7 +20,7 @@ type Step = 'welcome' | 'register' | 'login' | 'reset';
 export default function SignInScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { verification } = useAuth();
+  const { verification, cancelVerification } = useAuth();
   const [step, setStep] = useState<Step>('welcome');
 
   // If a phone verification is underway, display the OTP confirmation step
