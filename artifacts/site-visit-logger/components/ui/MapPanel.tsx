@@ -67,7 +67,7 @@ export function MapPanel({ progress = 0, searching, caption, height = 210 }: Pro
 
 const styles = StyleSheet.create({
   map: { borderRadius: 16, borderWidth: 1, overflow: 'hidden', justifyContent: 'center' },
-  grid: { ...StyleSheet.absoluteFillObject },
+  grid: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   gridLine: { position: 'absolute' },
   route: { position: 'absolute', left: '10%', right: '14%', height: 3, borderRadius: 2, top: '50%' },
   routeDone: { right: undefined },
@@ -76,5 +76,5 @@ const styles = StyleSheet.create({
   homeMarker: { right: '10%' },
   ghostMarker: { position: 'absolute', width: 24, height: 24, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   caption: { position: 'absolute', bottom: 10, alignSelf: 'center', borderRadius: 9, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 6 },
-  captionText: { fontFamily: 'Inter_500Medium', fontSize: 11 },
+  captionText: { fontFamily: 'Inter_500Medium', fontSize: 12 },
 });
