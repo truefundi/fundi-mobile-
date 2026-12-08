@@ -57,6 +57,19 @@ export function LoginStep({ onBack, onRegister, onForgotPin }: Props) {
     }
   };
 
+  const submitWithGoogle = async () => {
+    if (isSending) return;
+    setIsSending(true);
+    setError('');
+    try {
+      await googleLogin();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Google sign-in failed. Try again.');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
   return (
     <View style={styles.step}>
       <BackButton onPress={onBack} testID="login-back-button" />

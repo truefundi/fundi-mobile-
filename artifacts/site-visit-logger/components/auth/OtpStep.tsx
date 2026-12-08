@@ -9,7 +9,7 @@ import { useAuth, type Verification } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
 import { useCountdown } from '@/hooks/useCountdown';
 
-/** The last step of registration: the code created when the number was sent. */
+/** The last step of registration: the OTP sent by the API to the account phone. */
 export function OtpStep({ verification }: { verification: Verification }) {
   const colors = useColors();
   const { verifyCode, resendCode, cancelVerification } = useAuth();
@@ -63,6 +63,23 @@ export function OtpStep({ verification }: { verification: Verification }) {
         style={styles.heading}
       />
       <Text style={[styles.phone, { color: colors.foreground }]}>{formatPhone(verification.phone)}</Text>
+      {verification.developmentOtp ? (
+        <View
+          accessibilityRole="text"
+          testID="development-otp"
+          style={[styles.developmentOtp, { backgroundColor: colors.warningMuted }]}
+        >
+          <Text style={[styles.developmentOtpLabel, { color: colors.foreground }]}>
+            Development OTP
+          </Text>
+          <Text selectable style={[styles.developmentOtpCode, { color: colors.foreground }]}>
+            {verification.developmentOtp}
+          </Text>
+          <Text style={[styles.developmentOtpHint, { color: colors.mutedForeground }]}>
+            This code is shown only when the API uses development console SMS.
+          </Text>
+        </View>
+      ) : null}
 
       <Pressable
         accessibilityRole="button"
@@ -88,7 +105,7 @@ export function OtpStep({ verification }: { verification: Verification }) {
             </View>
           );
         })}
-        <TextInput
+        <AppTextInput
           ref={input}
           accessibilityLabel="Verification code"
           testID="otp-input"
