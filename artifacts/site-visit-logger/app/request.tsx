@@ -19,12 +19,31 @@ import { useCategories } from '@/lib/categories-api';
 import { useAuth } from '@/context/AuthContext';
 import { useProfile } from '@/context/ProfileContext';
 import { useFundi } from '@/context/FundiContext';
-import { inferUploadMimeType, MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_LABEL } from '@/constants/uploads';
+import {
+  inferUploadMimeType,
+  isRequestVideoMimeType,
+  MAX_UPLOAD_SIZE_BYTES,
+  MAX_UPLOAD_SIZE_LABEL,
+  MAX_VIDEO_SECONDS,
+  MAX_VIDEO_SIZE_BYTES,
+  MAX_VIDEO_SIZE_LABEL,
+} from '@/constants/uploads';
 import { normalizeLocationSelection, canOpenMapNavigation, openMapNavigation } from '@/lib/location';
 import { persistRequestMedia } from '@/lib/requestMedia';
 import { LocationPicker, type LocationSelection } from '@/components/ui/LocationPicker';
 
-const MAX_VIDEO_SECONDS = 120;
+
+/** Length of a picked video in the browser, where the picker may not report it. */
+function readWebVideoSeconds(uri: string): Promise<number | undefined> {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const element = document.createElement('video');
+    element.preload = 'metadata';
+    element.onloadedmetadata = () => resolve(Number.isFinite(element.duration) ? element.duration : undefined);
+    element.onerror = () => resolve(undefined);
+    element.src = uri;
+  });
+}
 const MAX_PHOTOS = 5;
 
 const STEP_NAMES = ['Details', 'Review'] as const;
@@ -257,13 +276,18 @@ export default function RequestScreen() {
         setVidErr('We could not verify this video type.');
         return;
       }
-      if (asset.fileSize && asset.fileSize > MAX_UPLOAD_SIZE_BYTES) {
-        setVidErr(`Video must be under ${MAX_UPLOAD_SIZE_LABEL}.`);
+      if (!isRequestVideoMimeType(mimeType)) {
+        setVidErr('Choose an MP4 or MOV video. Other video types cannot be attached.');
         return;
       }
-      const seconds = asset.duration ? asset.duration / 1000 : undefined;
-      if (seconds && seconds > MAX_VIDEO_SECONDS) {
-        setVidErr(`Video is too long. Max duration is ${MAX_VIDEO_SECONDS / 60} minutes.`);
+      if (asset.fileSize && asset.fileSize > MAX_VIDEO_SIZE_BYTES) {
+        setVidErr(`Video must be under ${MAX_VIDEO_SIZE_LABEL}.`);
+        return;
+      }
+      const seconds = asset.duration ? asset.duration / 1000 : await readWebVideoSeconds(asset.uri);
+      // Half a second of slack: pickers round, and a 30 s clip can report 30.02.
+      if (seconds && seconds > MAX_VIDEO_SECONDS + 0.5) {
+        setVidErr(`Video is too long. It can be up to ${MAX_VIDEO_SECONDS} seconds.`);
         return;
       }
       setVid({
@@ -467,7 +491,7 @@ export default function RequestScreen() {
             style={[styles.addVideoBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
           >
             <Ionicons name="videocam-outline" size={18} color={colors.primary} />
-            <Text style={[styles.addVideoText, { color: colors.primary }]}>Add Video (max 2 mins)</Text>
+            <Text style={[styles.addVideoText, { color: colors.primary }]}>Add Video (max {MAX_VIDEO_SECONDS} sec)</Text>
           </Pressable>
         )}
       </View>

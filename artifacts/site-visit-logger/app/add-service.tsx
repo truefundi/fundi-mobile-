@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { Notice } from '@/components/ui/Notice';
 import { StageScreen } from '@/components/ui/StageScreen';
@@ -25,6 +25,7 @@ import {
   type PickedFile,
   type TechnicianService,
 } from '@/lib/technician-services-api';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 
 const OTHER = 'other';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -198,7 +199,9 @@ export default function AddServiceScreen() {
         </Text>
         {resubmitting ? null : (
         <>
-        {(catalogLoading && !categories.length) || mine === null ? <ActivityIndicator color={colors.primary} /> : null}
+        {(catalogLoading && !categories.length) || mine === null ? (
+          <SkeletonRows count={4} label="Loading services" testID="add-service-loading" />
+        ) : null}
         {catalogError && !categories.length ? (
           <Pressable accessibilityRole="button" onPress={() => void refreshCatalog()}>
             <Text style={[styles.hint, { color: colors.destructive }]}>Could not load the services. Tap to try again.</Text>

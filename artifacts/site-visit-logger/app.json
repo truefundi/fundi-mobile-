@@ -39,6 +39,7 @@
     "plugins": [
       "@react-native-firebase/app",
       "@react-native-firebase/auth",
+      "@react-native-google-signin/google-signin",
       [
         "expo-router",
         {
@@ -49,6 +50,13 @@
       "expo-web-browser",
       "expo-image-picker",
       "expo-location",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Truefundi to use the microphone to record voice notes in chat.",
+          "enableBackgroundPlayback": false
+        }
+      ],
       [
         "expo-notifications",
         {

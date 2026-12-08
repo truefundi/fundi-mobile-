@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   Easing,
   KeyboardAvoidingView,
@@ -18,6 +17,7 @@ import { Button } from '@/components/ui/Button';
 import { useColors } from '@/hooks/useColors';
 import { notify, vibrate } from '@/lib/haptics';
 import type { JobRating, JobRatingState, RatingInput, RatingItem } from '@/lib/ratings-api';
+import { SkeletonLines } from '@/components/ui/Skeleton';
 
 const NATIVE_DRIVER = Platform.OS !== 'web';
 const SCORE_LABEL = ['Tap a star', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
@@ -119,7 +119,7 @@ export function RatingBar({
       testID="rating-bar"
     >
       {loading && !state ? (
-        <ActivityIndicator color={colors.primary} style={{ paddingVertical: 14 }} />
+        <SkeletonLines count={2} label="Loading rating" />
       ) : rating ? (
         <View style={styles.barRow}>
           <View style={[styles.barIcon, { backgroundColor: colors.warning + '22' }]}>
