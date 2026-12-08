@@ -10,6 +10,8 @@ export type SavedPlace = {
   /** "Home", "Work", "School", or the customer's own name for an "Other" place. */
   label: string;
   address: string;
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 export const PLACE_KINDS: PlaceKind[] = ['Home', 'Work', 'School', 'Other'];

@@ -8,7 +8,12 @@ import { BackButton } from '@/components/ui/BackButton';
 import { PageHeading } from '@/components/ui/PageHeading';
 import { reviewsLabel, type MarketplaceTechnician } from '@/constants/technicians';
 import { fetchPublicTechnicians } from '@/lib/technicians-api';
-import { previewMatchingTechnicians, rememberRequestRoute, type MatchingTechnicianItem } from '@/lib/jobs-api';
+import {
+  previewMatchingTechnicians,
+  previewMatchingTechniciansByLocationName,
+  rememberRequestRoute,
+  type MatchingTechnicianItem,
+} from '@/lib/jobs-api';
 import { useFundi } from '@/context/FundiContext';
 import { useBookTechnician } from '@/hooks/useBookTechnician';
 import { Notice } from '@/components/ui/Notice';
@@ -92,7 +97,12 @@ export default function SelectTechnicianScreen() {
   // Technicians who work as an approved company: the request goes to the company.
   const [companies, setCompanies] = useState<Map<string, { id: string; name: string }>>(new Map());
   useEffect(() => {
-    if (!service || locationLatitude === undefined || locationLongitude === undefined) {
+    if (
+      !service ||
+      (locationLatitude === undefined &&
+        locationLongitude === undefined &&
+        !locationLabel?.trim())
+    ) {
       setEligibleIds(null);
       setOfflineMatches([]);
       return;
@@ -100,7 +110,17 @@ export default function SelectTechnicianScreen() {
     let mounted = true;
     resolveServiceCategoryId(service, categoryHint)
       .then((serviceCategoryId) =>
-        previewMatchingTechnicians(serviceCategoryId, locationLatitude, locationLongitude, { includeOffline: true }),
+        locationLatitude !== undefined && locationLongitude !== undefined
+          ? previewMatchingTechnicians(
+              serviceCategoryId,
+              locationLatitude,
+              locationLongitude,
+              { includeOffline: true },
+            )
+          : previewMatchingTechniciansByLocationName(
+              serviceCategoryId,
+              locationLabel!,
+            ),
       )
       .then((matches) => {
         if (!mounted) return;
@@ -124,7 +144,7 @@ export default function SelectTechnicianScreen() {
     return () => {
       mounted = false;
     };
-  }, [service, categoryHint, locationLatitude, locationLongitude]);
+  }, [service, categoryHint, locationLatitude, locationLongitude, locationLabel]);
 
   useEffect(() => {
     let mounted = true;
@@ -234,7 +254,7 @@ export default function SelectTechnicianScreen() {
             jobsCompleted: 0,
             etaMinutes: 0,
             yearsExperience: match.yearsOfExperience,
-            location: undefined as unknown as MarketplaceTechnician['location'],
+            location: undefined,
             isAvailable: true,
             phoneNumber: '',
             avatarUrl: match.profilePictureUrl ?? undefined,

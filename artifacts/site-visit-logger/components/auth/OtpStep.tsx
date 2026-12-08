@@ -1,7 +1,8 @@
 import { notify } from '@/lib/haptics';
 import React, { useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, type TextInputInstance, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, type TextInputInstance, View } from 'react-native';
 import { formatPhone, OTP_LENGTH, RESEND_AFTER_MS } from '@/constants/auth';
+import { AppTextInput } from '@/components/ui/AppTextInput';
 import { BackButton } from '@/components/ui/BackButton';
 import { Button } from '@/components/ui/Button';
 import { PageHeading } from '@/components/ui/PageHeading';
@@ -67,17 +68,14 @@ export function OtpStep({ verification }: { verification: Verification }) {
         <View
           accessibilityRole="text"
           testID="development-otp"
-          style={[styles.developmentOtp, { backgroundColor: colors.warningMuted }]}
+          style={[
+            styles.developmentOtp,
+            { backgroundColor: colors.warningMuted, borderColor: colors.warning },
+          ]}
         >
-          <Text style={[styles.developmentOtpLabel, { color: colors.foreground }]}>
-            Development OTP
-          </Text>
-          <Text selectable style={[styles.developmentOtpCode, { color: colors.foreground }]}>
-            {verification.developmentOtp}
-          </Text>
-          <Text style={[styles.developmentOtpHint, { color: colors.mutedForeground }]}>
-            This code is shown only when the API uses development console SMS.
-          </Text>
+          <Text style={[styles.developmentOtpLabel, { color: colors.mutedForeground }]}>DEVELOPMENT CODE</Text>
+          <Text selectable style={[styles.developmentOtpCode, { color: colors.foreground }]}>{verification.developmentOtp}</Text>
+          <Text style={[styles.developmentOtpHint, { color: colors.mutedForeground }]}>Use this code to complete verification. It is only returned by the development API.</Text>
         </View>
       ) : null}
 
@@ -152,21 +150,18 @@ export function OtpStep({ verification }: { verification: Verification }) {
         <Text style={[styles.changeAction, { color: colors.primary }]}>Use another one</Text>
       </Pressable>
 
-      {__DEV__ && (
-        <View style={styles.devBox}>
-          <Text style={[styles.devText, { color: colors.mutedForeground }]}>
-            DEV MODE: Check your backend terminal for the 6-digit OTP code (SMS mode: console).
-          </Text>
-        </View>
-      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   step: { flex: 1 },
-  heading: { marginTop: 14 },
+  heading: { marginTop: 14, marginBottom: 8 },
   phone: { fontFamily: 'Inter_700Bold', fontSize: 16, marginTop: 4 },
+  developmentOtp: { marginTop: 16, padding: 16, borderRadius: 16, borderWidth: 1, alignItems: 'center', gap: 5 },
+  developmentOtpLabel: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1 },
+  developmentOtpCode: { fontFamily: 'Inter_700Bold', fontSize: 30, letterSpacing: 8 },
+  developmentOtpHint: { fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 17, textAlign: 'center' },
   cellRow: { flexDirection: 'row', gap: 10, marginTop: 26 },
   // Cells share the row width, so a 320pt phone still fits all of them.
   cell: { flex: 1, height: 62, maxWidth: 72, borderWidth: 1.5, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
@@ -181,6 +176,4 @@ const styles = StyleSheet.create({
   changeRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 14, paddingVertical: 6 },
   changeText: { fontFamily: 'Inter_400Regular', fontSize: 14 },
   changeAction: { fontFamily: 'Inter_700Bold', fontSize: 14 },
-  devBox: { marginTop: 24, padding: 12, borderRadius: 10, backgroundColor: 'rgba(249, 115, 22, 0.08)', alignItems: 'center' },
-  devText: { fontFamily: 'Inter_500Medium', fontSize: 12, textAlign: 'center', lineHeight: 16 },
 });

@@ -12,7 +12,8 @@ export type MarketplaceTechnician = {
   jobsCompleted: number;
   etaMinutes: number;
   yearsExperience: number;
-  location: Coordinates;
+  location?: Coordinates;
+  publicLocationLabel?: string;
   isAvailable: boolean;
   phoneNumber: string;
   avatarUrl?: string;
@@ -44,7 +45,7 @@ export function toJobTechnician(tech: MarketplaceTechnician, distanceKm?: number
     rating: tech.rating,
     reviewsCount: tech.reviewsCount,
     jobsCompleted: tech.jobsCompleted,
-    distanceKm: distanceKm ?? 1.8,
+    ...(distanceKm !== undefined ? { distanceKm } : {}),
     etaMinutes: tech.etaMinutes,
     initials,
     phone: tech.phoneNumber,

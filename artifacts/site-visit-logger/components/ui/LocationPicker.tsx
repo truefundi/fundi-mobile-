@@ -17,14 +17,15 @@ import {
 } from '@/components/ui/LocationPickerMap';
 import { useAuth } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
+import { PLACE_ICON, type SavedPlace } from '@/constants/places';
 import {
   addSavedLocation,
   parseSavedLocations,
-  SAVED_LOCATIONS_KEY,
+  savedLocationsStorageKey,
   type SavedLocation,
 } from '@/services/saved-locations';
 
-type LocationSelection = {
+export type LocationSelection = {
   address: string;
   latitude: number | null;
   longitude: number | null;
@@ -37,6 +38,9 @@ type LocationSuggestion = MapCoordinates & {
 type Props = {
   value: LocationSelection;
   onChange: (selection: LocationSelection) => void;
+  purpose: 'technician' | 'job';
+  hasError?: boolean;
+  savedPlaces?: SavedPlace[];
 };
 
 function normalizeCoordinates(coordinates: MapCoordinates): MapCoordinates {
@@ -68,9 +72,16 @@ async function describeCoordinates(position: MapCoordinates) {
   }
 }
 
-export function TechnicianLocationPicker({ value, onChange }: Props) {
+export function LocationPicker({
+  value,
+  onChange,
+  purpose,
+  hasError = false,
+  savedPlaces = [],
+}: Props) {
   const colors = useColors();
-  const { apiRequest } = useAuth();
+  const { apiRequest, account } = useAuth();
+  const storageKey = savedLocationsStorageKey(account?.id);
   const [query, setQuery] = useState(value.address);
   const [suggestions, setSuggestions] = useState<LocationSuggestion[]>([]);
   const [savedLocations, setSavedLocations] = useState<SavedLocation[]>([]);
@@ -96,7 +107,7 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
 
   useEffect(() => {
     let active = true;
-    void AsyncStorage.getItem(SAVED_LOCATIONS_KEY)
+    void AsyncStorage.getItem(storageKey)
       .then((raw) => {
         if (active) setSavedLocations(parseSavedLocations(raw));
       })
@@ -106,7 +117,13 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [storageKey]);
+
+  useEffect(() => {
+    setQuery(value.address);
+    selectedSearchValue.current =
+      value.latitude !== null && value.longitude !== null ? value.address : null;
+  }, [value.address, value.latitude, value.longitude]);
 
   useEffect(() => {
     if (
@@ -148,13 +165,20 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
     setIsLoadingSuggestions(true);
     setSuggestionError('');
     const timer = setTimeout(() => {
-      void apiRequest<LocationSuggestion[]>('/api/v1/jobs/location-suggestions', {
-        body: {
-          query: search,
-          latitude: coordinates?.latitude ?? -1.9441,
-          longitude: coordinates?.longitude ?? 30.0619,
+      void apiRequest<LocationSuggestion[]>(
+        '/api/v1/jobs/location-suggestions',
+        {
+          body: {
+            query: search,
+            ...(coordinates
+              ? {
+                  latitude: coordinates.latitude,
+                  longitude: coordinates.longitude,
+                }
+              : {}),
+          },
         },
-      })
+      )
         .then((results) => {
           if (requestId === suggestionRequestId.current) setSuggestions(results);
         })
@@ -251,7 +275,26 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
   };
 
   const selectSavedLocation = (location: SavedLocation) => {
-    selectLocation(location.address, location);
+    if (
+      typeof location.latitude === 'number' &&
+      typeof location.longitude === 'number'
+    ) {
+      selectLocation(location.address, {
+        latitude: location.latitude,
+        longitude: location.longitude,
+      });
+      return;
+    }
+    selectedSearchValue.current = location.address;
+    setQuery(location.address);
+    setSuggestions([]);
+    setSuggestionError('');
+    setError('');
+    onChange({
+      address: location.address,
+      latitude: null,
+      longitude: null,
+    });
   };
 
   const locateEnteredAddress = async () => {
@@ -275,8 +318,8 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
     } catch (failure) {
       setError(
         failure instanceof Error
-          ? `This address could not be located. ${failure.message}`
-          : 'This address could not be located. Choose a search result or map pin.',
+          ? `No map point found. This address can still be saved and used. ${failure.message}`
+          : 'No map point found. This address can still be saved and used.',
       );
     } finally {
       setIsResolvingAddress(false);
@@ -285,13 +328,13 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
 
   const saveCurrentLocation = async () => {
     const address = value.address.trim();
-    if (!address || !coordinates) {
-      setError('Choose a place or map pin before saving this location.');
+    if (!address) {
+      setError('Enter an address before saving this location.');
       return;
     }
     try {
       const next = addSavedLocation(savedLocations, address, coordinates);
-      await AsyncStorage.setItem(SAVED_LOCATIONS_KEY, JSON.stringify(next));
+      await AsyncStorage.setItem(storageKey, JSON.stringify(next));
       setSavedLocations(next);
       setError('');
     } catch (failure) {
@@ -305,8 +348,70 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
 
   return (
     <View style={styles.container}>
+      {savedPlaces.length > 0 ? (
+        <View style={styles.savedPlaceChips}>
+          {savedPlaces.map((place) => {
+            const selected = value.address === place.address;
+            return (
+              <Pressable
+                key={place.id}
+                accessibilityRole="button"
+                onPress={() => {
+                  const hasCoordinates =
+                    typeof place.latitude === 'number' &&
+                    typeof place.longitude === 'number';
+                  if (hasCoordinates) {
+                    selectLocation(place.address, {
+                      latitude: place.latitude!,
+                      longitude: place.longitude!,
+                    });
+                    return;
+                  }
+                  selectedSearchValue.current = place.address;
+                  setQuery(place.address);
+                  setSuggestions([]);
+                  setError('');
+                  onChange({
+                    address: place.address,
+                    latitude: null,
+                    longitude: null,
+                  });
+                }}
+                style={[
+                  styles.savedPlaceChip,
+                  {
+                    borderColor: selected ? colors.primary : colors.border,
+                    backgroundColor: selected ? colors.primary : colors.card,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={PLACE_ICON[place.kind]}
+                  size={15}
+                  color={selected ? colors.primaryForeground : colors.primary}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.buttonText,
+                    {
+                      color: selected
+                        ? colors.primaryForeground
+                        : colors.foreground,
+                    },
+                  ]}
+                >
+                  {place.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
       <Text style={[styles.label, { color: colors.foreground }]}>
-        Search for your base location
+        {purpose === 'technician'
+          ? 'Search for your base location'
+          : 'Search for the service location'}
       </Text>
       <View
         style={[
@@ -316,8 +421,8 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
       >
         <Ionicons name="search-outline" size={19} color={colors.primary} />
         <AppTextInput
-          accessibilityLabel="Search technician base location"
-          testID="technician-location-search"
+          accessibilityLabel={`Search ${purpose} location`}
+          testID={`${purpose}-location-search`}
           value={query}
           onChangeText={(text) => {
             selectedSearchValue.current = null;
@@ -346,7 +451,7 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
             <Pressable
               key={`${suggestion.latitude}-${suggestion.longitude}-${suggestion.displayName}`}
               accessibilityRole="button"
-              testID={`technician-location-suggestion-${index}`}
+              testID={`${purpose}-location-suggestion-${index}`}
               onPress={() => selectSuggestion(suggestion)}
               style={[
                 styles.suggestion,
@@ -379,7 +484,7 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ disabled: isLocating, busy: isLocating }}
-        testID="technician-use-current-location"
+        testID={`${purpose}-use-current-location`}
         onPress={() => void useCurrentLocation()}
         disabled={isLocating}
         style={[
@@ -423,14 +528,23 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
       </Text>
 
       <Text style={[styles.label, { color: colors.foreground }]}>
-        Base address and directions
+        {purpose === 'technician'
+          ? 'Base address and directions'
+          : 'Address and directions'}
       </Text>
       <AppTextInput
-        accessibilityLabel="Technician base address"
-        testID="technician-base-address"
+        accessibilityLabel={
+          purpose === 'technician'
+            ? 'Technician base address'
+            : 'Service address'
+        }
+        testID={`${purpose}-location-address`}
         value={value.address}
         onChangeText={(address) => {
           selectedSearchValue.current = null;
+          setQuery(address);
+          setSuggestions([]);
+          setSuggestionError('');
           setError('');
           onChange({ address, latitude: null, longitude: null });
         }}
@@ -441,7 +555,7 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
           styles.addressInput,
           {
             backgroundColor: colors.card,
-            borderColor: colors.border,
+            borderColor: hasError ? colors.destructive : colors.border,
             color: colors.foreground,
           },
         ]}
@@ -450,7 +564,7 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ disabled: isResolvingAddress, busy: isResolvingAddress }}
-          testID="technician-locate-address"
+          testID={`${purpose}-locate-address`}
           onPress={() => void locateEnteredAddress()}
           disabled={isResolvingAddress}
           style={[
@@ -467,7 +581,7 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          testID="technician-save-location"
+          testID={`${purpose}-save-location`}
           onPress={() => void saveCurrentLocation()}
           style={[
             styles.actionButton,
@@ -480,8 +594,8 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
         </Pressable>
       </View>
       <Text style={[styles.helper, { color: colors.mutedForeground }]}>
-        This adds the location to this device's saved list. Tap Save changes or
-        Submit for review to save it to your technician profile.
+        Saved locations stay on this device for future technician applications
+        and job requests.
       </Text>
 
       {savedLocations.length > 0 ? (
@@ -493,7 +607,7 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
             <Pressable
               key={`${location.address}-${index}`}
               accessibilityRole="button"
-              testID={`technician-saved-location-${index}`}
+              testID={`${purpose}-saved-location-${index}`}
               onPress={() => selectSavedLocation(location)}
               style={[
                 styles.savedLocation,
@@ -522,6 +636,17 @@ export function TechnicianLocationPicker({ value, onChange }: Props) {
 
 const styles = StyleSheet.create({
   container: { gap: 9 },
+  savedPlaceChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  savedPlaceChip: {
+    minHeight: 36,
+    maxWidth: '100%',
+    borderWidth: 1,
+    borderRadius: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+  },
   label: { fontFamily: 'Inter_600SemiBold', fontSize: 13, marginTop: 5 },
   searchCard: {
     minHeight: 50,

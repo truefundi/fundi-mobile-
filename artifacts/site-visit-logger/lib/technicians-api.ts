@@ -63,10 +63,15 @@ export function mapBackendTechnicianToMarketplace(tech: BackendPublicTechnician)
     jobsCompleted: tech.stats?.jobsCompleted ?? 0,
     etaMinutes: 15,
     yearsExperience: tech.yearsOfExperience || 1,
-    location: {
-      latitude: tech.location?.latitude ?? -1.9448,
-      longitude: tech.location?.longitude ?? 30.0619,
-    },
+    ...(tech.location?.latitude != null &&
+      tech.location.longitude != null && {
+        location: {
+          latitude: tech.location.latitude,
+          longitude: tech.location.longitude,
+        },
+      }),
+    publicLocationLabel:
+      tech.location?.publicLocationLabel ?? tech.location?.address ?? undefined,
     isAvailable: tech.availabilityStatus === 'ONLINE',
     phoneNumber: tech.user.phoneNumber || '',
     avatarUrl: tech.profilePictureUrl || undefined,

@@ -189,6 +189,7 @@ export type Rating = {
 };
 
 export type SettlementMethod = 'Fundi' | 'Cash' | 'Mobile Money' | 'Other';
+export type PaymentMethod = 'Card' | 'Mobile Money' | 'Fundi Wallet';
 
 export type JobEvent = {
   id: string;
@@ -217,8 +218,6 @@ export interface ServiceRequest {
    */
   videoUri?: string;
   videoUris?: string[];
-  /** When a Schedule request should be visited, as an ISO date-time. Only set when urgency is Schedule. */
-  scheduledFor?: string;
   status: JobStatus;
   /** ISO timestamp of the last status change. */
   statusSince: string;

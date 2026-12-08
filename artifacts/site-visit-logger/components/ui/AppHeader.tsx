@@ -85,7 +85,7 @@ export function AppHeader() {
         <View style={[styles.colRight, styles.locationRow]}>
           <Ionicons name="location-sharp" size={13} color={colors.primary} />
           <Text numberOfLines={1} style={[styles.location, small && styles.smallLocation, { color: colors.mutedForeground }]}>
-            {account?.location ?? DEFAULT_LOCATION}
+            {account?.location?.trim() || DEFAULT_LOCATION || 'Set your location'}
           </Text>
         </View>
       </View>

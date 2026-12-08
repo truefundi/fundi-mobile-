@@ -1,6 +1,6 @@
 import React from 'react';
 import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { Technician } from '@/constants/jobs';
 import { useColors } from '@/hooks/useColors';
@@ -159,6 +159,8 @@ const styles = StyleSheet.create({
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   rating: { fontFamily: 'Inter_700Bold', fontSize: 14 },
   jobs: { fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 2 },
+  contacts: { borderTopWidth: 1, marginTop: 14, paddingTop: 12, gap: 8 },
+  contact: { fontFamily: 'Inter_500Medium', fontSize: 12 },
   stats: { flexDirection: 'row', borderTopWidth: 1, marginTop: 14, paddingTop: 13 },
   stat: { flex: 1, alignItems: 'center', gap: 3 },
   statValue: { fontFamily: 'Inter_700Bold', fontSize: 14 },

@@ -71,10 +71,9 @@ export function openPaidChat(router: Router, params: Record<string, string>): vo
 }
 
 /**
- * Opens the booking-fee payment for a request. A client whose account phone
- * is already verified goes straight to payment; only an unverified phone gets
- * the code screen first. Deciding before navigating keeps the code screen
- * from flashing up and disappearing for verified accounts.
+ * Opens booking-fee payment after checking account phone status. Verified
+ * accounts skip OTP; unverified accounts verify first. If status cannot be
+ * loaded, checkout surfaces the error instead of assuming another OTP is needed.
  */
 export async function continueToCheckout(router: Router, params: CheckoutParams, options: NavOptions = {}): Promise<void> {
   const go = navigator(router, options);
@@ -93,7 +92,15 @@ export async function continueToCheckout(router: Router, params: CheckoutParams,
       return;
     }
   } catch {
-    // Status unavailable: verify with a code instead.
+    // Continue to checkout; its verification check will surface the API error.
+    go({
+      pathname: '/checkout/payment',
+      params: {
+        ...params,
+        ...(params.categoryId ? { categoryId: params.categoryId } : {}),
+      },
+    });
+    return;
   }
   go({ pathname: '/checkout/verify-phone' as any, params });
 }

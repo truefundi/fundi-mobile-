@@ -12,9 +12,6 @@ type Props = {
   onChange: (coordinates: MapCoordinates) => void;
 };
 
-const INITIAL_LATITUDE = -1.9441;
-const INITIAL_LONGITUDE = 30.0619;
-
 const MAP_HTML = `<!doctype html>
 <html>
 <head>
@@ -29,7 +26,7 @@ const MAP_HTML = `<!doctype html>
   <div id="map"></div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    const map = L.map('map').setView([${INITIAL_LATITUDE}, ${INITIAL_LONGITUDE}], 13);
+    const map = L.map('map').setView([0, 0], 2);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors'
@@ -53,7 +50,7 @@ const MAP_HTML = `<!doctype html>
 </html>`;
 
 export function LocationPickerMap({ value, onChange }: Props) {
-  const webView = useRef<WebView>(null);
+  const webView = useRef<WebView<object>>(null);
   const [isLoaded, setIsLoaded] = React.useState(false);
   const lastApplied = useRef<MapCoordinates | null>(null);
 
@@ -80,7 +77,7 @@ export function LocationPickerMap({ value, onChange }: Props) {
 
   return (
     <View style={styles.container}>
-      <WebView
+      <WebView<object>
         ref={webView}
         originWhitelist={['*']}
         source={{ html: MAP_HTML }}

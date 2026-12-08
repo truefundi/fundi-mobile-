@@ -83,8 +83,8 @@ export interface BackendJob {
   description: string;
   location: {
     address: string;
-    latitude: number;
-    longitude: number;
+    latitude: number | null;
+    longitude: number | null;
   };
   offeredAmount: number;
   currency: string;
@@ -151,7 +151,7 @@ export interface GeocodedLocation {
 export interface TechnicianOfferItem {
   id: string;
   matchScore: number;
-  distanceMeters: number;
+  distanceMeters: number | null;
   round: number;
   status: 'OFFERED' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED' | 'DROPPED' | 'CANCELLED';
   expiresAt?: string;
@@ -165,8 +165,8 @@ export interface TechnicianOfferItem {
     service: string;
     description: string;
     locationAddress: string;
-    latitude: number;
-    longitude: number;
+    latitude: number | null;
+    longitude: number | null;
     offeredAmount: number;
     currency: string;
     priority: string;
@@ -183,6 +183,7 @@ export interface PhoneVerificationRequestResponse {
   verificationId: string;
   expiresAt: string;
   message: string;
+  developmentOtp?: string;
 }
 
 export interface VerifyPhoneResponse {
@@ -216,8 +217,8 @@ export interface CreateJobInput {
   serviceCategoryId: string;
   description: string;
   locationAddress: string;
-  latitude: number;
-  longitude: number;
+  latitude?: number;
+  longitude?: number;
   /** Optional budget. The price is normally agreed later in the chat. */
   offeredAmount?: number;
   requestType?: 'NORMAL' | 'SOS';
@@ -312,8 +313,10 @@ export async function createCustomerJob(input: CreateJobInput): Promise<BackendJ
   formData.append('description', input.description);
   formData.append('locationAddress', input.locationAddress);
   // The API takes at most six decimal places (about 10 cm); geocoders return more.
-  formData.append('latitude', String(roundCoordinate(input.latitude)));
-  formData.append('longitude', String(roundCoordinate(input.longitude)));
+  if (input.latitude !== undefined && input.longitude !== undefined) {
+    formData.append('latitude', String(roundCoordinate(input.latitude)));
+    formData.append('longitude', String(roundCoordinate(input.longitude)));
+  }
   if (input.offeredAmount !== undefined) {
     formData.append('offeredAmount', String(input.offeredAmount));
   }
@@ -368,6 +371,20 @@ export async function previewMatchingTechnicians(
   return apiRequest<MatchingTechnicianItem[]>(`/api/v1/jobs/matching-technicians?${query.toString()}`, {
     authenticated: true,
   });
+}
+
+export async function previewMatchingTechniciansByLocationName(
+  serviceCategoryId: string,
+  location: string,
+): Promise<MatchingTechnicianItem[]> {
+  return apiRequest<MatchingTechnicianItem[]>(
+    '/api/v1/jobs/matching-technicians/by-location-name',
+    {
+      method: 'POST',
+      authenticated: true,
+      body: { serviceCategoryId, locations: [location] },
+    },
+  );
 }
 
 export async function geocodeLocation(location: string): Promise<GeocodedLocation> {

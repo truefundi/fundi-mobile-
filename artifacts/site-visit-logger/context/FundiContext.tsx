@@ -109,10 +109,6 @@ export function mapBackendJobToFrontendJob(backendJob: BackendJob): Job {
       etaMinutes: 15,
       initials: backendJob.currentTechnician.fullName.slice(0, 2).toUpperCase(),
       yearsExperience: prof?.yearsOfExperience || 3,
-      location: {
-        latitude: backendJob.location?.latitude ?? -1.9441,
-        longitude: backendJob.location?.longitude ?? 30.0619,
-      },
       avatarUrl: prof?.profilePictureUrl ?? undefined,
       photoUri: prof?.profilePictureUrl ?? undefined,
     };
@@ -127,9 +123,9 @@ export function mapBackendJobToFrontendJob(backendJob: BackendJob): Job {
     serviceCategoryId: backendJob.serviceCategory?.id,
     problem: backendJob.description,
     urgency: backendJob.requestType === 'SOS' || backendJob.priority === 'URGENT' ? 'Emergency' : 'Today',
-    locationLabel: backendJob.location?.address || 'Kigali, Rwanda',
-    locationLatitude: backendJob.location?.latitude,
-    locationLongitude: backendJob.location?.longitude,
+    locationLabel: backendJob.location?.address ?? '',
+    locationLatitude: backendJob.location?.latitude ?? undefined,
+    locationLongitude: backendJob.location?.longitude ?? undefined,
     photoUri: photoUris[0],
     photoUris,
     videoUri: videoUris[0],
@@ -249,72 +245,8 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function mapJob(job: BackendJob): Job {
-  const technician = job.currentTechnician
-    ? {
-        id: job.currentTechnician.id,
-        name: job.currentTechnician.fullName,
-        skill: job.service ?? 'Technician',
-        rating: 0,
-        jobsCompleted: 0,
-        distanceKm: 0,
-        etaMinutes: 0,
-        initials: job.currentTechnician.fullName
-          .split(/\s+/u)
-          .map((part) => part[0] ?? '')
-          .join('')
-          .slice(0, 2)
-          .toUpperCase(),
-        phone: job.currentTechnician.phoneNumber ?? '',
-        email: job.currentTechnician.email ?? null,
-        yearsExperience: 0,
-      }
-    : undefined;
-  const priorityToUrgency: Record<BackendJob['priority'], Job['urgency']> = {
-    LOW: 'Schedule',
-    NORMAL: 'Schedule',
-    HIGH: 'Today',
-    URGENT: 'Emergency',
-  };
-  return {
-    id: job.id,
-    reference: job.reference,
-    service: job.service ?? 'Unspecified service',
-    problem: job.description,
-    urgency: job.scheduledFor
-      ? 'Schedule'
-      : priorityToUrgency[job.priority],
-    scheduledFor: job.scheduledFor ?? undefined,
-    locationLabel: job.location.address,
-    photoUri: job.media?.[0]?.downloadPath,
-    status: mapStatus(job),
-    statusSince: job.updatedAt,
-    createdAt: job.createdAt,
-    technician,
-    takenByTechnician: Boolean(technician),
-    visitFee: job.bookingPayment?.amount ?? 0,
-    visitPaymentMethod: job.bookingPayment
-      ? job.bookingPayment.provider === 'MTN'
-        ? 'MTN Mobile Money'
-        : job.bookingPayment.provider === 'AIRTEL'
-          ? 'Airtel Money'
-          : job.bookingPayment.provider === 'CREDIT_CARD'
-            ? 'Credit card'
-            : 'Booking payment'
-      : undefined,
-    quote: job.quote ?? undefined,
-    additionalWork: job.additionalWork ?? undefined,
-    additionalWorkApproved:
-      job.additionalWorkApproved ?? job.additionalWorkStatus === 'APPROVED',
-    settlementMethod: job.settlementMethod as SettlementMethod | undefined,
-    completedAt: job.completedAt ?? undefined,
-    rating: job.rating ?? undefined,
-    cancellationReason: job.cancellationReason ?? undefined,
-    events: [],
-    offerId: job.activeOffer?.id,
-    workStatusReason: job.workStatusReason ?? undefined,
-    completionConfirmationDueAt: job.completionConfirmationDueAt ?? undefined,
-  };
+function makeReference(id: string): string {
+  return `FND-${id.slice(-4).toUpperCase()}`;
 }
 
 /**
@@ -375,7 +307,7 @@ async function loadJobs(key: string): Promise<Job[]> {
 }
 
 export function FundiProvider({ children }: { children: ReactNode }) {
-  const { account, isHydrated: sessionReady, apiRequest } = useAuth();
+  const { account, isHydrated: sessionReady } = useAuth();
   const [jobs, setJobs] = useState<Job[]>([]);
   const jobsRef = useRef<Job[]>([]);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
@@ -410,8 +342,7 @@ export function FundiProvider({ children }: { children: ReactNode }) {
     if (!storageKey) {
       jobsRef.current = [];
       setJobs([]);
-      setNotifications([]);
-      setLoadedAccount(null);
+      setLoadedKey(null);
       return;
     }
     let mounted = true;
@@ -544,7 +475,7 @@ export function FundiProvider({ children }: { children: ReactNode }) {
 
       const draft: Job = {
         id,
-        reference: data.reference ?? makeReference(),
+        reference: data.reference ?? makeReference(id),
         service: data.service ?? (data.type === 'SOS' ? 'Emergency SOS' : 'General Maintenance'),
         serviceCategoryId: data.serviceCategoryId,
         problem: data.problem ?? '',
@@ -662,86 +593,17 @@ export function FundiProvider({ children }: { children: ReactNode }) {
           ? transition({ ...job, quote }, 'DIAGNOSIS_COMPLETE')
           : job,
       );
-      if (!service) throw new Error('This service is not available in the Fundi catalog yet.');
-      const quote = await apiRequest<{ customerTotal: number; currency: string }>(
-        `/api/v1/payments/quote?serviceCategoryId=${encodeURIComponent(service.id)}&requestType=${requestType}`,
-        { method: 'GET' },
-      );
-      if (quote.currency !== 'RWF') {
-        throw new Error(`The mobile app cannot process booking fees in ${quote.currency}.`);
-      }
-      return quote;
     },
-    [apiRequest],
+    [update],
   );
 
-  const addRequest = useCallback(
-    async (request: NewRequest) => {
-      if (!account) throw new Error('Sign in before requesting a service.');
-      const services = await apiRequest<{ id: string; name: string }[]>(
-        `/api/v1/catalog/services/search?name=${encodeURIComponent(request.service)}`,
-        { method: 'GET' },
+  const completeRepair = useCallback(
+    (id: string) => {
+      update(id, (job) =>
+        job.status === 'REPAIR_IN_PROGRESS' ? transition(job, 'REPAIR_COMPLETED') : job,
       );
-      const service = services.find(
-        (candidate) => candidate.name.trim().toLowerCase() === request.service.trim().toLowerCase(),
-      );
-      if (!service) throw new Error('This service is not available in the Fundi catalog yet.');
-
-      if (
-        request.requestType === 'NORMAL' &&
-        !request.technicianId &&
-        !request.companyId
-      ) {
-        throw new Error('Choose a technician or company before sending your request.');
-      }
-      const body = new FormData();
-      body.append('paymentId', request.paymentId);
-      body.append('serviceCategoryId', service.id);
-      body.append('requestType', request.requestType);
-      body.append('description', request.problem.trim());
-      body.append('locationAddress', request.locationLabel.trim());
-      body.append('latitude', String(request.latitude));
-      body.append('longitude', String(request.longitude));
-      if (request.scheduledFor) body.append('scheduledFor', request.scheduledFor);
-      body.append(
-        'priority',
-        request.urgency === 'Emergency'
-          ? 'URGENT'
-          : request.urgency === 'Today'
-            ? 'HIGH'
-            : 'NORMAL',
-      );
-      if (request.photoUri) {
-        const photoResponse = await fetch(request.photoUri);
-        if (!photoResponse.ok) throw new Error('Could not read the selected job photo.');
-        body.append('photos', await photoResponse.blob(), 'job-photo.jpg');
-      }
-      const created = await apiRequest<BackendJob>(
-        request.requestType === 'SOS' ? '/api/v1/jobs/sos' : '/api/v1/jobs',
-        { body },
-      );
-      if (request.requestType === 'SOS') {
-        await refreshJobs();
-        return created.id;
-      }
-      if (request.companyId) {
-        await apiRequest(`/api/v1/jobs/mine/${created.id}/company-requests`, {
-          body: { companyId: request.companyId },
-        });
-      } else {
-        const requestRoute =
-          request.availabilityStatus === 'OFFLINE'
-            ? 'offline-requests'
-            : 'requests';
-        await apiRequest(
-          `/api/v1/jobs/mine/${created.id}/${requestRoute}`,
-          { body: { technicianId: request.technicianId } },
-        );
-      }
-      await refreshJobs();
-      return created.id;
     },
-    [account, apiRequest, refreshJobs],
+    [update],
   );
 
   const addRequest = useCallback(async (request: NewRequest, replaceId?: string) => {
@@ -793,7 +655,7 @@ export function FundiProvider({ children }: { children: ReactNode }) {
       videoUri: videos[0]?.uri,
       videoUris: videos.map((video) => video.uri),
       id,
-      reference: makeReference(),
+      reference: makeReference(id),
       status: 'REQUESTED',
       statusSince: now,
       createdAt: now,
@@ -916,9 +778,12 @@ export function FundiProvider({ children }: { children: ReactNode }) {
 
     return {
       jobs,
-      isHydrated: sessionReady && (!account || loadedAccount === account.id),
+      isHydrated,
       getJob: (id) => jobs.find((job) => job.id === id),
       refreshJobs,
+      events: jobs
+        .flatMap((job) => job.events.map((event) => ({ ...event, jobId: job.id, service: job.service })))
+        .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
       addRequest,
       createDraftRequest,
       markBookingFeePaid,
@@ -1009,8 +874,4 @@ export function useFundi() {
 export function useJob(id: string | undefined) {
   const { getJob, isHydrated } = useFundi();
   return { job: id ? getJob(id) : undefined, isHydrated };
-}
-
-export function isClosed(status: JobStatus): boolean {
-  return status === 'COMPLETED' || status === 'CANCELLED';
 }

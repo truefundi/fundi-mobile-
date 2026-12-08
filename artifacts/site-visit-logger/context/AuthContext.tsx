@@ -1,9 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { unregisterPushNotifications } from '@/lib/push-notifications';
-import React, { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { normaliseName, PHONE_RULE } from '@/constants/auth';
+import React, { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { formatPhone, normaliseName, normalisePhone, PHONE_RULE } from '@/constants/auth';
 import { DEFAULT_LOCATION } from '@/constants/profile';
 import { jobsKey, PENDING_KEY, phoneScopedKeys, workKey } from '@/constants/storage';
+import { ApiRequestError } from '@/lib/api';
+import { clearTokens, getAccessToken, getRefreshToken, storeTokens } from '@/lib/auth-session';
+import { FundiApiError, fundiApi, type RequestOptions } from '@/services/fundi-api';
+import { signInWithGoogle, signOutGoogle, type GoogleSignInResult } from '@/services/google-auth';
 import {
   cleanAndNormalizePhone,
   deleteCurrentAccount,
@@ -20,6 +24,7 @@ import {
   setCachedUser,
   switchUserRole,
   verifyOtp,
+  type AuthTokensResponse,
   type ApiUser,
 } from '@/lib/auth-api';
 
@@ -32,33 +37,21 @@ export type Account = {
   role?: "CUSTOMER" | "TECHNICIAN";
   location: string;
   createdAt: string;
-  role: string;
 };
 
 export type Verification = {
   phone: string;
   intent: 'register' | 'login';
   sentAt: string;
+  developmentOtp?: string;
 };
 
 export type GoogleRegistrationDraft = GoogleSignInResult;
 
-type ApiUser = {
-  id: string;
-  fullName: string;
-  phoneNumber: string | null;
-  email?: string | null;
-  role?: "CUSTOMER" | "TECHNICIAN";
-};
+type TokenPair = AuthTokensResponse;
 
-type TokenPair = {
-  user: ApiUser;
-  accessToken: string;
-  refreshToken: string;
-};
-
-type StoredSession = { account: Account };
 type StoredTokens = Pick<TokenPair, "accessToken" | "refreshToken">;
+type AuthRequestOptions = Omit<RequestOptions, "accessToken">;
 
 type AuthContextValue = {
   account: Account | null;
@@ -66,6 +59,7 @@ type AuthContextValue = {
   verification: Verification | null;
   /** False until stored session has been checked. */
   isHydrated: boolean;
+  apiRequest: <T>(path: string, options?: AuthRequestOptions) => Promise<T>;
   /** Creates an account with Full Name, Phone, and optional role/email, then dispatches verification OTP. */
   register: (
     name: string,
@@ -79,6 +73,19 @@ type AuthContextValue = {
   loginWithOtp: (phone: string) => Promise<void>;
   /** Updates the active account role (e.g. promoting to TECHNICIAN). */
   updateRole: (role: 'CUSTOMER' | 'TECHNICIAN') => Promise<void>;
+  startGoogleRegistration: () => Promise<GoogleRegistrationDraft | null>;
+  completeGoogleRegistration: (
+    draft: GoogleRegistrationDraft,
+    name: string,
+    phone?: string,
+  ) => Promise<void>;
+  googleLogin: () => Promise<void>;
+  linkGoogleAccount: () => Promise<void>;
+  updateAccount: (input: {
+    fullName: string;
+    phoneNumber?: string;
+    email: string | null;
+  }) => Promise<void>;
   /** Resends the pending 6-digit OTP code. */
   resendCode: () => Promise<void>;
   /** Verifies the 6-digit code with the backend. */
@@ -103,23 +110,12 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 function accountFromApi(user: ApiUser): Account {
   return {
     id: user.id,
-    phone: user.phoneNumber,
-    name: user.fullName,
-    location: DEFAULT_LOCATION,
-    createdAt: user.createdAt ?? new Date().toISOString(),
-    role: user.role,
-  };
-}
-
-function toAccount(user: ApiUser): Account {
-  return {
-    id: user.id,
-    phone: user.phoneNumber,
+    phone: user.phoneNumber ?? '',
     name: user.fullName,
     email: user.email ?? null,
-    role: user.role,
     location: DEFAULT_LOCATION,
-    createdAt: new Date().toISOString(),
+    createdAt: user.createdAt ?? new Date().toISOString(),
+    role: user.role === 'ADMIN' ? undefined : user.role,
   };
 }
 
@@ -145,6 +141,7 @@ async function moveAccountStorage(previousKey: string, nextKey: string) {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<Account | null>(null);
+  const [tokens, setTokens] = useState<StoredTokens | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
   const [isHydrated, setIsHydrated] = useState(false);
   const tokensRef = useRef<StoredTokens | null>(null);
@@ -154,6 +151,71 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     tokensRef.current = nextTokens;
     setTokens(nextTokens);
   }, []);
+
+  const persistSession = useCallback(async (result: TokenPair) => {
+    const nextAccount = accountFromApi(result.user);
+    const nextTokens = {
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+    };
+    await storeTokens(nextTokens.accessToken, nextTokens.refreshToken);
+    await setCachedUser(result.user);
+    await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
+    updateTokens(nextTokens);
+    setAccount(nextAccount);
+    setVerification(null);
+  }, [updateTokens]);
+
+  const clearLocalSession = useCallback(async () => {
+    await clearTokens();
+    await setCachedUser(null);
+    await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
+    updateTokens(null);
+    setAccount(null);
+    setVerification(null);
+  }, [updateTokens]);
+
+  const authenticatedRequest = useCallback(
+    async <T,>(path: string, options: AuthRequestOptions = {}): Promise<T> => {
+      const requestTokens = tokensRef.current;
+      if (!requestTokens) throw new Error('Sign in to continue.');
+      try {
+        return await fundiApi<T>(path, { ...options, accessToken: requestTokens.accessToken });
+      } catch (error) {
+        if (!(error instanceof FundiApiError) || error.status !== 401) throw error;
+
+        let currentTokens = tokensRef.current;
+        if (!currentTokens) throw new Error('Your session has ended. Please sign in again.');
+        if (currentTokens.accessToken === requestTokens.accessToken) {
+          if (!refreshPromiseRef.current) {
+            const refreshRequest = (async () => {
+              try {
+                const refreshed = await refreshTokens();
+                const refreshedTokens = {
+                  accessToken: refreshed.accessToken,
+                  refreshToken: refreshed.refreshToken,
+                };
+                updateTokens(refreshedTokens);
+                return refreshedTokens;
+              } catch (refreshError) {
+                if (refreshError instanceof ApiRequestError && refreshError.status === 401) {
+                  await clearLocalSession();
+                  throw new Error('Your session has ended. Please sign in again.');
+                }
+                throw refreshError;
+              } finally {
+                refreshPromiseRef.current = null;
+              }
+            })();
+            refreshPromiseRef.current = refreshRequest;
+          }
+          currentTokens = await refreshPromiseRef.current;
+        }
+        return fundiApi<T>(path, { ...options, accessToken: currentTokens.accessToken });
+      }
+    },
+    [clearLocalSession, updateTokens],
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -170,8 +232,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         const user = await restoreSession();
+        const [accessToken, refreshToken] = user
+          ? await Promise.all([getAccessToken(), getRefreshToken()])
+          : [null, null];
         if (mounted) {
           setAccount(user ? accountFromApi(user) : null);
+          updateTokens(
+            accessToken && refreshToken ? { accessToken, refreshToken } : null,
+          );
           if (user) {
             setVerification(null);
             await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
@@ -204,9 +272,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const isPin = emailOrPin && /^\d{4,6}$/.test(emailOrPin.trim());
       if (isPin && role === 'CUSTOMER') {
         const session = await registerWithPin(name, cleanPhone, emailOrPin.trim());
-        setAccount(accountFromApi(session.user));
-        setVerification(null);
-        await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
+        await persistSession(session);
         return;
       }
 
@@ -217,11 +283,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         phone: res.phoneNumber,
         intent: 'register',
         sentAt: new Date().toISOString(),
+        developmentOtp: res.developmentOtp,
       };
       setVerification(pending);
       await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pending)).catch(() => undefined);
     },
-    [],
+    [persistSession],
   );
 
   const login = useCallback(async (phoneInput: string, optionalPin?: string) => {
@@ -230,33 +297,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (optionalPin && /^\d{4,6}$/.test(optionalPin.trim())) {
       const session = await loginWithPin(cleanPhone, optionalPin.trim());
-      setAccount(accountFromApi(session.user));
-      setVerification(null);
-      await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
+      await persistSession(session);
       return;
     }
 
-    await requestLoginOtp(cleanPhone);
+    const response = await requestLoginOtp(cleanPhone);
     const normalized = cleanAndNormalizePhone(cleanPhone);
     const pending: Verification = {
       phone: normalized,
       intent: 'login',
       sentAt: new Date().toISOString(),
+      developmentOtp: response.developmentOtp,
     };
     setVerification(pending);
     await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pending)).catch(() => undefined);
-  }, []);
+  }, [persistSession]);
 
   const loginWithOtp = useCallback(async (phoneInput: string) => {
     const cleanPhone = phoneInput.trim();
     if (!cleanPhone || cleanPhone.length < 7) throw new Error(PHONE_RULE);
 
-    await requestLoginOtp(cleanPhone);
+    const response = await requestLoginOtp(cleanPhone);
     const normalized = cleanAndNormalizePhone(cleanPhone);
     const pending: Verification = {
       phone: normalized,
       intent: 'login',
       sentAt: new Date().toISOString(),
+      developmentOtp: response.developmentOtp,
     };
     setVerification(pending);
     await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(pending)).catch(() => undefined);
@@ -267,6 +334,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!account) return;
       await switchUserRole(newRole);
       setAccount((prev) => (prev ? { ...prev, role: newRole } : null));
+      const cached = await getCachedUser();
+      if (cached) await setCachedUser({ ...cached, role: newRole });
     },
     [account],
   );
@@ -363,12 +432,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [account, authenticatedRequest]);
 
+  const updateAccount = useCallback(
+    async (input: { fullName: string; phoneNumber?: string; email: string | null }) => {
+      if (!account) throw new Error('Sign in before updating your profile.');
+      const updated = await authenticatedRequest<ApiUser>('/api/v1/users/me', {
+        method: 'PATCH',
+        body: input,
+      });
+      const nextPhone = updated.phoneNumber || account.phone;
+      if (nextPhone !== account.phone) {
+        await moveAccountStorage(account.phone || account.id, nextPhone);
+      }
+      const nextAccount: Account = {
+        ...account,
+        name: updated.fullName || input.fullName,
+        phone: nextPhone,
+        email: updated.email ?? input.email,
+        role: updated.role === 'ADMIN' ? undefined : updated.role ?? account.role,
+      };
+      setAccount(nextAccount);
+      await setCachedUser({
+        ...updated,
+        fullName: nextAccount.name,
+        phoneNumber: nextPhone,
+        email: nextAccount.email,
+      });
+    },
+    [account, authenticatedRequest],
+  );
+
   const resendCode = useCallback(async () => {
     if (!verification) throw new Error('No pending verification found.');
-    await resendOtp(verification.phone);
+    const response = await resendOtp(verification.phone);
     const updated: Verification = {
       ...verification,
       sentAt: new Date().toISOString(),
+      developmentOtp: response.developmentOtp,
     };
     setVerification(updated);
     await AsyncStorage.setItem(PENDING_KEY, JSON.stringify(updated)).catch(() => undefined);
@@ -385,19 +484,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       const session = await verifyOtp(verification.phone, cleanCode);
-      setAccount(accountFromApi(session.user));
-      setVerification(null);
-      await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
+      await persistSession(session);
     },
-    [verification],
+    [persistSession, verification],
   );
 
   const resetPin = useCallback(async (phone: string, code: string, newPin: string) => {
     const session = await resetPinApi(phone, code, newPin);
-    setAccount(accountFromApi(session.user));
-    setVerification(null);
-    await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
-  }, []);
+    await persistSession(session);
+  }, [persistSession]);
 
   const adoptVerifiedPhone = useCallback(
     async (phoneInput: string) => {
@@ -433,12 +528,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Stop push alerts to this device while the session can still authenticate.
       await unregisterPushNotifications();
       await logoutApi();
+      await signOutGoogle();
     } finally {
+      updateTokens(null);
       setAccount(null);
       setVerification(null);
       await AsyncStorage.removeItem(PENDING_KEY).catch(() => undefined);
     }
-  }, []);
+  }, [updateTokens]);
 
   const deleteAccount = useCallback(async () => {
     if (!account) return;
@@ -447,10 +544,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       const phone = account.phone;
       setAccount(null);
+      updateTokens(null);
       setVerification(null);
       await AsyncStorage.multiRemove([PENDING_KEY, jobsKey(phone), workKey(phone)]).catch(() => undefined);
+      await signOutGoogle();
     }
-  }, [account]);
+  }, [account, updateTokens]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -462,6 +561,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       loginWithOtp,
       updateRole,
+      startGoogleRegistration,
+      completeGoogleRegistration,
+      googleLogin,
+      linkGoogleAccount,
+      updateAccount,
       resendCode,
       verifyCode,
       cancelVerification,
@@ -469,21 +573,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resetPin,
       signOut,
       deleteAccount,
-      switchRole,
     }),
     [
       account,
       adoptVerifiedPhone,
+      authenticatedRequest,
       cancelVerification,
+      completeGoogleRegistration,
       deleteAccount,
+      googleLogin,
       isHydrated,
+      linkGoogleAccount,
       login,
       loginWithOtp,
       register,
       resendCode,
       resetPin,
       signOut,
+      startGoogleRegistration,
       updateRole,
+      updateAccount,
       verification,
       verifyCode,
     ],

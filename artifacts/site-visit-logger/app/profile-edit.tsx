@@ -16,7 +16,7 @@ import { AppTextInput } from '@/components/ui/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { PhoneField } from '@/components/auth/PhoneField';
-import { TechnicianLocationPicker } from '@/components/work/TechnicianLocationPicker';
+import { LocationPicker } from '@/components/ui/LocationPicker';
 import type { MapCoordinates } from '@/components/ui/LocationPickerMap';
 import { nationalDigits, normaliseName, normalisePhone } from '@/constants/auth';
 import { useAuth } from '@/context/AuthContext';
@@ -36,8 +36,7 @@ export default function ProfileEditScreen() {
   const router = useRouter();
   const { account, apiRequest, updateAccount, linkGoogleAccount } = useAuth();
   const {
-    mode,
-    technicianProfile,
+    profile: technicianProfile,
     updateTechnicianProfile,
     uploadProfilePicture,
   } = useWork();
@@ -84,10 +83,10 @@ export default function ProfileEditScreen() {
     if (knownPaymentMethods.includes(technicianProfile.paymentMethod as PaymentMethod)) {
       setPaymentMethod(technicianProfile.paymentMethod as PaymentMethod);
     }
-    setBaseAddress(technicianProfile.location.address);
-    setBaseLatitude(technicianProfile.location.latitude);
-    setBaseLongitude(technicianProfile.location.longitude);
-    setPublicLocationLabel(technicianProfile.location.publicLocationLabel ?? '');
+    setBaseAddress(technicianProfile.baseAddress ?? '');
+    setBaseLatitude(technicianProfile.baseLatitude ?? null);
+    setBaseLongitude(technicianProfile.baseLongitude ?? null);
+    setPublicLocationLabel(technicianProfile.publicLocationLabel ?? '');
     setPaymentNumber(technicianProfile.paymentNumber ?? '');
   }, [technicianProfile]);
 
@@ -164,13 +163,13 @@ export default function ProfileEditScreen() {
         ...(phoneNumber ? { phoneNumber } : {}),
         email: email.trim() || null,
       });
-      if (mode === 'working' && technicianProfile) {
+      if (technicianProfile) {
         let nextLatitude = baseLatitude;
         let nextLongitude = baseLongitude;
         const locationChanged =
-          baseAddress.trim() !== technicianProfile.location.address ||
-          baseLatitude !== technicianProfile.location.latitude ||
-          baseLongitude !== technicianProfile.location.longitude;
+          baseAddress.trim() !== technicianProfile.baseAddress ||
+          baseLatitude !== technicianProfile.baseLatitude ||
+          baseLongitude !== technicianProfile.baseLongitude;
         if (
           locationChanged &&
           (nextLatitude === null || nextLongitude === null)
@@ -311,7 +310,7 @@ export default function ProfileEditScreen() {
           </Text>
         ) : null}
 
-        {mode === 'working' && technicianProfile ? (
+        {technicianProfile ? (
           <>
             <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
               Technician profile
@@ -370,7 +369,8 @@ export default function ProfileEditScreen() {
               })}
             </View>
 
-            <TechnicianLocationPicker
+            <LocationPicker
+              purpose="technician"
               value={{
                 address: baseAddress,
                 latitude: baseLatitude,

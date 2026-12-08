@@ -37,7 +37,6 @@ export async function registerForPushNotifications(): Promise<string | null> {
       await Notifications.setNotificationChannelAsync('default', {
         name: 'Job requests and messages',
         importance: Notifications.AndroidImportance.MAX,
-        sound: 'default',
         vibrationPattern: [0, 250, 250, 250],
       });
     }

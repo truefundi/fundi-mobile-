@@ -42,7 +42,7 @@ export async function signInWithGoogle(): Promise<GoogleSignInResult> {
   const credential = GoogleAuthProvider.credential(googleIdToken);
   const result = await signInWithCredential(getAuth(), credential);
   return {
-    idToken: await result.user.getIdToken(),
+    idToken: googleIdToken,
     displayName: result.user.displayName,
     phoneNumber: result.user.phoneNumber,
   };

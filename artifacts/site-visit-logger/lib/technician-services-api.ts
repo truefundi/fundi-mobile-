@@ -107,10 +107,25 @@ export type MyCertificate = {
 
 /** The technician's own certificates (not the national ID). */
 export async function fetchMyCertificates(): Promise<MyCertificate[]> {
-  const documents = await apiRequest<Array<MyCertificate & { type: string }>>('/api/v1/technicians/profile/documents', {
-    authenticated: true,
-  });
-  return documents.filter((document) => document.type === 'CERTIFICATE');
+  type CertificateResponse = Omit<MyCertificate, 'serviceCategories'> & {
+    type: string;
+    category?: { id: string; name: string } | null;
+    serviceCategories?: Array<{ id: string; name: string }> | null;
+  };
+  const documents = await apiRequest<CertificateResponse[]>(
+    '/api/v1/technicians/profile/documents',
+    { authenticated: true },
+  );
+  return documents
+    .filter((document) => document.type === 'CERTIFICATE')
+    .map((document) => ({
+      ...document,
+      serviceCategories: Array.isArray(document.serviceCategories)
+        ? document.serviceCategories
+        : document.category
+          ? [{ id: document.category.id, name: document.category.name }]
+          : [],
+    }));
 }
 
 /** Links a certificate already on file to another catalog service, instead of uploading it again. */

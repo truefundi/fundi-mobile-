@@ -1,12 +1,13 @@
 import React from 'react';
 import {
   TextInput as NativeTextInput,
+  type TextInputInstance,
   type TextInputProps,
 } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 
 export const AppTextInput = React.forwardRef<
-  NativeTextInput,
+  TextInputInstance,
   TextInputProps
 >(function AppTextInput({ style, ...props }, ref) {
   const colors = useColors();

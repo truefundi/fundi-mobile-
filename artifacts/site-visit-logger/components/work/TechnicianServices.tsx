@@ -4,16 +4,25 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppTextInput } from '@/components/ui/AppTextInput';
 import { useAuth } from '@/context/AuthContext';
-import { useWork } from '@/context/WorkContext';
 import { useColors } from '@/hooks/useColors';
+import {
+  addMyService,
+  fetchMyCertificates,
+  fetchMyServices,
+  reuseCertificate,
+  uploadServiceCertificate,
+  type MyCertificate,
+  type TechnicianService,
+} from '@/lib/technician-services-api';
 
 type CatalogService = { id: string; name: string };
 
 export function TechnicianServices() {
   const colors = useColors();
   const { apiRequest } = useAuth();
-  const { services, documents, addService } = useWork();
   const [catalog, setCatalog] = useState<CatalogService[]>([]);
+  const [services, setServices] = useState<TechnicianService[]>([]);
+  const [documents, setDocuments] = useState<MyCertificate[]>([]);
   const [serviceId, setServiceId] = useState('');
   const [search, setSearch] = useState('');
   const [years, setYears] = useState('');
@@ -25,9 +34,16 @@ export function TechnicianServices() {
 
   useEffect(() => {
     let active = true;
-    void apiRequest<CatalogService[]>('/api/v1/catalog/services', { method: 'GET' })
-      .then((result) => {
-        if (active) setCatalog(result);
+    void Promise.all([
+      apiRequest<CatalogService[]>('/api/v1/catalog/services', { method: 'GET' }),
+      fetchMyServices(),
+      fetchMyCertificates(),
+    ])
+      .then(([serviceCatalog, technicianServices, certificates]) => {
+        if (!active) return;
+        setCatalog(serviceCatalog);
+        setServices(technicianServices);
+        setDocuments(certificates);
       })
       .catch((failure: unknown) => {
         if (active) setError(failure instanceof Error ? failure.message : 'Could not load available services.');
@@ -50,7 +66,7 @@ export function TechnicianServices() {
       service.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
   const reusableCertificates = documents.filter(
-    (document) => document.type === 'CERTIFICATE' && document.status !== 'DENIED',
+    (document) => document.status !== 'DENIED',
   );
 
   const addCertificate = async () => {
@@ -78,11 +94,21 @@ export function TechnicianServices() {
     setError('');
     setSubmitting(true);
     try {
-      await addService({
+      const service = await addMyService({
         categoryId: serviceId,
         yearsOfExperience: Number(years) || 0,
-        ...(documentId ? { reuseDocumentId: documentId } : { certificateUri }),
       });
+      if (documentId) {
+        await reuseCertificate(documentId, serviceId);
+      } else if (certificateUri) {
+        await uploadServiceCertificate(service, { uri: certificateUri }, 'OTHER');
+      }
+      const [technicianServices, certificates] = await Promise.all([
+        fetchMyServices(),
+        fetchMyCertificates(),
+      ]);
+      setServices(technicianServices);
+      setDocuments(certificates);
       setServiceId('');
       setSearch('');
       setYears('');
@@ -176,7 +202,7 @@ export function TechnicianServices() {
         Use a certificate already on your profile or upload a new one for this service.
       </Text>
       {reusableCertificates.map((document) => {
-        const linked = document.categoryId === serviceId || document.serviceCategories.some((category) => category.id === serviceId);
+        const linked = document.serviceCategories.some((category) => category.id === serviceId);
         const selected = document.id === documentId;
         return (
           <Pressable
