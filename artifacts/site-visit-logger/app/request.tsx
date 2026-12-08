@@ -1,7 +1,6 @@
 import { vibrate, notify } from '@/lib/haptics';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
@@ -782,7 +781,6 @@ export default function RequestScreen() {
               }}
               placeholder={isEmergency ? "Describe emergency details (e.g., flooding in kitchen, main switch tripped)..." : "For example: the kitchen tap has been leaking..."}
               placeholderTextColor={colors.mutedForeground}
-              maxLength={5000}
               multiline
               maxLength={PROBLEM_MAX_LENGTH}
               textAlignVertical="top"

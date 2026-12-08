@@ -15,12 +15,10 @@
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.truefundi.app",
-      "googleServicesFile": "./GoogleService-Info.plist"
+      "bundleIdentifier": "com.truefundi.app"
     },
     "android": {
-      "package": "com.truefundi.app",
-      "googleServicesFile": "./google-services.json"
+      "package": "com.truefundi.app"
     },
     "web": {
       "favicon": "./assets/images/icon.png"

@@ -44,22 +44,10 @@ export default function ServicesScreen() {
   // pushes the second card onto its own row.
   const cardWidth = Math.floor((width - SCREEN_GUTTER * 2 - GRID_GAP) / 2);
   const { mode, status } = useWork();
+  const working = mode === 'working' && status === 'verified';
+  // In working mode but not cleared yet: say so rather than showing customer screens.
+  const locked = mode === 'working' && status !== 'verified';
   const inWork = mode === 'working';
-  const working = inWork && status === 'verified';
-  const locked = inWork && status !== 'verified';
-  const emergencyRequest = emergency === 'true';
-  const { services, isLoading, error, refresh } = useServiceCatalog(!inWork);
-  const [search, setSearch] = useState('');
-  const filteredServices = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return services;
-    return services.filter((service) =>
-      `${service.name} ${service.description} ${service.category.name}`
-        .toLowerCase()
-        .includes(query),
-    );
-  }, [search, services]);
-  const useTwoColumns = filteredServices.length > 4;
 
   const search = useServiceSearch();
   const { isLoading, refresh } = search;

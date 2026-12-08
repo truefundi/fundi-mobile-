@@ -1,9 +1,9 @@
 /**
- * Registration and sign-in input formatting.
+ * Registration and sign-in rules.
  *
- * Phone-based registration and sign-in use a Rwanda mobile number. Google
- * registration may defer adding one until the account starts a phone-gated
- * action. Fundi API sends and verifies OTPs; this module formats user input.
+ * An account is a phone number. Registration asks for a full name and that
+ * number; signing back in asks for the number alone. Both are then confirmed
+ * by a code, so possession of the number is what proves the account is yours.
  */
 
 /** Rwanda is the default launch market, but multiple countries are supported. */

@@ -21,7 +21,7 @@ export default function InvoiceScreen() {
   const { getJob } = useFundi();
   const { profile: account } = useProfile();
   const customer = account?.name ?? '—';
-  const customerPhone = account?.phone ? formatPhone(account.phone) : undefined;
+  const customerPhone = account ? formatPhone(account.phone) : undefined;
   const job = id ? getJob(id) : undefined;
 
   if (!job) {

@@ -28,8 +28,6 @@ export type Account = {
   id: string;
   phone: string;
   name: string;
-  email?: string | null;
-  role?: "CUSTOMER" | "TECHNICIAN";
   location: string;
   createdAt: string;
   role: string;
@@ -41,26 +39,8 @@ export type Verification = {
   sentAt: string;
 };
 
-export type GoogleRegistrationDraft = GoogleSignInResult;
-
-type ApiUser = {
-  id: string;
-  fullName: string;
-  phoneNumber: string | null;
-  email?: string | null;
-  role?: "CUSTOMER" | "TECHNICIAN";
-};
-
-type TokenPair = {
-  user: ApiUser;
-  accessToken: string;
-  refreshToken: string;
-};
-
-type StoredSession = { account: Account };
-type StoredTokens = Pick<TokenPair, "accessToken" | "refreshToken">;
-
 type AuthContextValue = {
+  /** The signed-in account, or null when nobody is signed in. */
   account: Account | null;
   /** Verification state for 6-digit OTP confirmation. */
   verification: Verification | null;
@@ -111,49 +91,10 @@ function accountFromApi(user: ApiUser): Account {
   };
 }
 
-function toAccount(user: ApiUser): Account {
-  return {
-    id: user.id,
-    phone: user.phoneNumber,
-    name: user.fullName,
-    email: user.email ?? null,
-    role: user.role,
-    location: DEFAULT_LOCATION,
-    createdAt: new Date().toISOString(),
-  };
-}
-
-async function moveAccountStorage(previousKey: string, nextKey: string) {
-  if (previousKey === nextKey) return;
-  const previous = [jobsKey(previousKey), workKey(previousKey)] as const;
-  const next = [jobsKey(nextKey), workKey(nextKey)] as const;
-  const values = await AsyncStorage.multiGet([...previous, ...next]);
-  const stored = new Map(values);
-  const moves = previous.flatMap((key, index) => {
-    const value = stored.get(key);
-    return value !== null && value !== undefined && stored.get(next[index]) == null
-      ? [[next[index], value] as [string, string]]
-      : [];
-  });
-  if (moves.length) {
-    await AsyncStorage.multiSet(moves);
-    await AsyncStorage.multiRemove(
-      previous.filter((key, index) => moves.some(([nextKey]) => nextKey === next[index])),
-    );
-  }
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<Account | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
   const [isHydrated, setIsHydrated] = useState(false);
-  const tokensRef = useRef<StoredTokens | null>(null);
-  const refreshPromiseRef = useRef<Promise<StoredTokens> | null>(null);
-
-  const updateTokens = useCallback((nextTokens: StoredTokens | null) => {
-    tokensRef.current = nextTokens;
-    setTokens(nextTokens);
-  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -187,7 +128,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       mounted = false;
     };
-  }, [updateTokens]);
+  }, []);
 
   const register = useCallback(
     async (
@@ -270,98 +211,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [account],
   );
-
-  const startGoogleRegistration = useCallback(async () => {
-    const googleAccount = await signInWithGoogle();
-    try {
-      const result = await fundiApi<TokenPair>("/api/v1/auth/google/login", {
-        body: { idToken: googleAccount.idToken },
-      });
-      await persistSession(result);
-      return null;
-    } catch (error) {
-      if (error instanceof FundiApiError && error.status === 404) {
-        return googleAccount;
-      }
-      try {
-        await signOutGoogle();
-      } catch (signOutError) {
-        console.error(
-          "Could not clear the Firebase client session.",
-          signOutError,
-        );
-      }
-      throw error;
-    }
-  }, [persistSession]);
-
-  const completeGoogleRegistration = useCallback(
-    async (
-      draft: GoogleRegistrationDraft,
-      nameInput: string,
-      phoneInput?: string,
-    ) => {
-      const name = normaliseName(nameInput);
-      if (!name) throw new Error("Enter your first and last name.");
-      const trimmedPhone = phoneInput?.trim();
-      const phone = trimmedPhone ? normalisePhone(trimmedPhone) : undefined;
-      if (trimmedPhone && !phone) throw new Error(PHONE_RULE);
-
-      try {
-        const result = await fundiApi<TokenPair>(
-          "/api/v1/auth/google/register",
-          {
-            body: {
-              idToken: draft.idToken,
-              fullName: name,
-              ...(phone ? { phoneNumber: phone } : {}),
-            },
-          },
-        );
-        await persistSession(result);
-      } catch (error) {
-        try {
-          await signOutGoogle();
-        } catch (signOutError) {
-          console.error(
-            "Could not clear the Firebase client session.",
-            signOutError,
-          );
-        }
-        throw error;
-      }
-    },
-    [persistSession],
-  );
-
-  const googleLogin = useCallback(async () => {
-    const { idToken } = await signInWithGoogle();
-    const result = await fundiApi<TokenPair>("/api/v1/auth/google/login", {
-      body: { idToken },
-    });
-    await persistSession(result);
-  }, [persistSession]);
-
-  const linkGoogleAccount = useCallback(async () => {
-    if (!account) throw new Error("Sign in before linking a Google account.");
-    const { idToken } = await signInWithGoogle();
-    try {
-      await authenticatedRequest("/api/v1/users/me/google-account", {
-        method: "POST",
-        body: { idToken },
-      });
-    } catch (error) {
-      try {
-        await signOutGoogle();
-      } catch (signOutError) {
-        console.error(
-          "Could not clear the Firebase client session after Google linking failed.",
-          signOutError,
-        );
-      }
-      throw error;
-    }
-  }, [account, authenticatedRequest]);
 
   const resendCode = useCallback(async () => {
     if (!verification) throw new Error('No pending verification found.');
@@ -457,7 +306,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       account,
       verification,
       isHydrated,
-      apiRequest: authenticatedRequest,
       register,
       login,
       loginWithOtp,
@@ -469,7 +317,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       resetPin,
       signOut,
       deleteAccount,
-      switchRole,
     }),
     [
       account,
@@ -494,6 +341,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth() {
   const context = useContext(AuthContext);
-  if (!context) throw new Error("useAuth must be used inside AuthProvider");
+  if (!context) throw new Error('useAuth must be used inside AuthProvider');
   return context;
 }

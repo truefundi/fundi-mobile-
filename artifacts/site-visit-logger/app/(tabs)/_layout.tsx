@@ -27,7 +27,6 @@ type TabSpec = {
 
 function useTabSpecs(): TabSpec[] {
   const { mode } = useWork();
-  const unreadCount = useUnreadChatCount();
   const working = mode === 'working';
   return [
     { name: 'index', title: 'Home', sf: 'house', sfSelected: 'house.fill', feather: 'home' },

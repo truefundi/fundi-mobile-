@@ -98,26 +98,6 @@ export function TechnicianCard({ technician, caption, compact, onPress, showProf
           )}
         </View>
       </View>
-      {(technician.phone || technician.email) && (
-        <View style={[styles.contacts, { borderTopColor: colors.border }]}>
-          {technician.phone ? (
-            <Pressable
-              accessibilityRole="link"
-              onPress={() => void Linking.openURL(`tel:${technician.phone.replace(/\s/gu, '')}`).catch(() => undefined)}
-            >
-              <Text style={[styles.contact, { color: colors.primary }]}>{technician.phone}</Text>
-            </Pressable>
-          ) : null}
-          {technician.email ? (
-            <Pressable
-              accessibilityRole="link"
-              onPress={() => void Linking.openURL(`mailto:${technician.email}`).catch(() => undefined)}
-            >
-              <Text style={[styles.contact, { color: colors.primary }]}>{technician.email}</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      )}
       {!compact && (
         <View style={[styles.stats, { borderTopColor: colors.border }]}>
           <Stat icon="clock" label="ETA" value={`${technician.etaMinutes} min`} />

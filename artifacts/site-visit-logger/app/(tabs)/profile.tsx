@@ -33,7 +33,6 @@ type Link = {
 };
 
 const LINKS: Link[] = [
-  { icon: 'person-outline', label: 'Edit profile', href: '/profile-edit' },
   { icon: 'briefcase-outline', label: 'My services', href: '/activity' },
   { icon: 'shield-checkmark-outline', label: 'Disputes & Disagreements', href: '/disputes' as any },
   { icon: 'card-outline', label: 'Payments', href: '/payments' },
@@ -136,7 +135,6 @@ export default function ProfileScreen() {
   const confirm = async () => {
     if (!pendingAction) return;
     setIsBusy(true);
-    setActionError('');
     try {
       // Both paths clear the session, so the router drops back to sign-in.
       if (pendingAction === 'delete') {
@@ -147,133 +145,7 @@ export default function ProfileScreen() {
       } else await signOut();
     } finally {
       setIsBusy(false);
-    }
-  };
-
-  const submitReplacement = async (
-    documentId: string,
-    file: ReturnType<typeof technicianUploadFile>,
-  ) => {
-    setUpdatingDocumentId(documentId);
-    try {
-      await replaceDeniedDocument(documentId, file);
-      Alert.alert('Document resubmitted', 'Your replacement has been sent for review.');
-    } catch (problem) {
-      Alert.alert(
-        'Could not replace document',
-        problem instanceof Error ? problem.message : 'Try again.',
-      );
-    } finally {
-      setUpdatingDocumentId(null);
-    }
-  };
-
-  const submitNationalId = async (file: ReturnType<typeof technicianUploadFile>) => {
-    setUpdatingDocumentId('national-id');
-    try {
-      await uploadNationalIdDocument(file);
-      Alert.alert('National ID submitted', 'Your document has been sent for review.');
-    } catch (problem) {
-      Alert.alert(
-        'Could not upload National ID',
-        problem instanceof Error ? problem.message : 'Try again.',
-      );
-    } finally {
-      setUpdatingDocumentId(null);
-    }
-  };
-
-  const uploadNationalId = async () => {
-    try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
-        copyToCacheDirectory: true,
-        multiple: false,
-        base64: false,
-      });
-      if (result.canceled || !result.assets[0]) return;
-      await submitNationalId(
-        technicianUploadFile(result.assets[0], 'national-id.jpg'),
-      );
-    } catch (problem) {
-      Alert.alert(
-        'Could not upload National ID',
-        problem instanceof Error ? problem.message : 'Try again.',
-      );
-    }
-  };
-
-  const takeNationalIdPhoto = async () => {
-    try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert('Camera access needed', 'Allow camera access to photograph your National ID.');
-        return;
-      }
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        cameraType: CameraType.back,
-        quality: 0.78,
-      });
-      if (result.canceled) return;
-      const asset = result.assets[0];
-      if (!asset?.uri) return;
-      await submitNationalId(technicianUploadFile(asset, 'national-id.jpg'));
-    } catch (problem) {
-      Alert.alert(
-        'Could not upload National ID',
-        problem instanceof Error ? problem.message : 'Try again.',
-      );
-    }
-  };
-
-  const uploadReplacement = async (documentId: string) => {
-    try {
-      const result = await DocumentPicker.getDocumentAsync({
-        type: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
-        copyToCacheDirectory: true,
-        multiple: false,
-        base64: false,
-      });
-      if (result.canceled || !result.assets[0]) return;
-      const asset = result.assets[0];
-      if (asset.size !== undefined && asset.size > MAX_TECHNICIAN_DOCUMENT_BYTES) {
-        throw new Error('The selected document must be 5 MB or smaller.');
-      }
-      const file = technicianUploadFile(asset, 'replacement-document.jpg');
-      await submitReplacement(documentId, file);
-    } catch (problem) {
-      Alert.alert(
-        'Could not replace document',
-        problem instanceof Error ? problem.message : 'Try again.',
-      );
-    }
-  };
-
-  const takeReplacementPhoto = async (documentId: string) => {
-    try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert('Camera access needed', 'Allow camera access to photograph a replacement.');
-        return;
-      }
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        cameraType: CameraType.back,
-        quality: 0.78,
-      });
-      if (result.canceled) return;
-      const asset = result.assets[0];
-      if (!asset?.uri) return;
-      await submitReplacement(
-        documentId,
-        technicianUploadFile(asset, 'replacement-document.jpg'),
-      );
-    } catch (problem) {
-      Alert.alert(
-        'Could not replace document',
-        problem instanceof Error ? problem.message : 'Try again.',
-      );
+      setPendingAction(null);
     }
   };
 
@@ -689,10 +561,7 @@ export default function ProfileScreen() {
           accessibilityRole="button"
           accessibilityLabel="Log out"
           testID="profile-logout-button"
-          onPress={() => {
-            setActionError('');
-            setPendingAction('signOut');
-          }}
+          onPress={() => setPendingAction('signOut')}
           style={({ pressed }) => [styles.linkRow, { borderBottomColor: colors.border, borderBottomWidth: 1, opacity: pressed ? 0.65 : 1 }]}
         >
           <Feather name="log-out" size={19} color={colors.foreground} />
@@ -703,10 +572,7 @@ export default function ProfileScreen() {
           accessibilityRole="button"
           accessibilityLabel="Delete account"
           testID="profile-delete-button"
-          onPress={() => {
-            setActionError('');
-            setPendingAction('delete');
-          }}
+          onPress={() => setPendingAction('delete')}
           style={({ pressed }) => [styles.linkRow, { opacity: pressed ? 0.65 : 1 }]}
         >
           <Feather name="trash-2" size={19} color={colors.destructive} />
@@ -745,7 +611,7 @@ export default function ProfileScreen() {
       <ConfirmDialog
         visible={pendingAction === 'delete'}
         title="Delete your account?"
-        message={actionError || 'This permanently deletes your Fundi account and local requests, invoices and ratings. It cannot be undone.'}
+        message="This removes your Fundi account and every request, invoice and rating stored on this device. It cannot be undone."
         confirmLabel="Delete account"
         destructive
         busy={isBusy}
@@ -764,16 +630,6 @@ function Stat({ value, label }: { value: string; label: string }) {
     <View style={[styles.stat, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <Text style={[styles.statValue, { color: colors.foreground }]}>{value}</Text>
       <Text style={[styles.statLabel, { color: colors.mutedForeground }]}>{label}</Text>
-    </View>
-  );
-}
-
-function ProfileDetail({ label, value }: { label: string; value: string }) {
-  const colors = useColors();
-  return (
-    <View style={styles.detailRow}>
-      <Text style={[styles.detailLabel, { color: colors.mutedForeground }]}>{label}</Text>
-      <Text style={[styles.detailValue, { color: colors.foreground }]}>{value}</Text>
     </View>
   );
 }

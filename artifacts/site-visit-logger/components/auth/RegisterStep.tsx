@@ -65,46 +65,6 @@ export function RegisterStep({ onBack, onLogin }: Props) {
     }
   };
 
-  const submitWithGoogle = async () => {
-    if (isSending) return;
-    setIsSending(true);
-    setError('');
-    try {
-      if (googleDraft) {
-        await completeGoogleRegistration(
-          googleDraft,
-          name.trim() || googleDraft.displayName || '',
-          digits || nationalDigits(googleDraft.phoneNumber ?? '') || undefined,
-        );
-        return;
-      }
-
-      const draft = await startGoogleRegistration();
-      if (!draft) return;
-      setGoogleDraft(draft);
-      const suggestedName = normaliseName(draft.displayName ?? '');
-      const suggestedDigits = nationalDigits(draft.phoneNumber ?? '');
-      const registrationName = name.trim() || suggestedName || '';
-      const registrationDigits = digits || suggestedDigits;
-      if (suggestedName && !name.trim()) setName(suggestedName);
-      if (suggestedDigits && !digits) setDigits(suggestedDigits);
-      if (normaliseName(registrationName)) {
-        await completeGoogleRegistration(
-          draft,
-          registrationName,
-          registrationDigits || undefined,
-        );
-        setGoogleDraft(null);
-      } else {
-        setError('Google sign-in succeeded. Add your full name, then tap Finish Google registration.');
-      }
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Google registration failed. Try again.');
-    } finally {
-      setIsSending(false);
-    }
-  };
-
   return (
     <View style={styles.step}>
       <BackButton onPress={onBack} testID="register-back-button" />
@@ -120,7 +80,7 @@ export function RegisterStep({ onBack, onLogin }: Props) {
       <Text style={[styles.label, { color: colors.foreground }]}>Full name</Text>
       <View style={[styles.nameField, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Ionicons name="person-outline" size={20} color={colors.primary} />
-        <AppTextInput
+        <TextInput
           accessibilityLabel="Full name"
           testID="name-input"
           value={name}
@@ -155,9 +115,6 @@ export function RegisterStep({ onBack, onLogin }: Props) {
         placeholder={selectedCountry.sampleNumber ?? '7XX XXX XXX'}
         testID="register-phone-input"
       />
-      <Text style={[styles.googleHint, { color: colors.mutedForeground }]}>
-        A phone number is required for standard registration. With Google, you can add and verify it later when you create your first job or apply as a technician.
-      </Text>
 
       {/* 5-Digit Create PIN */}
       <View style={styles.pinSection}>
