@@ -44,11 +44,9 @@ export default function ServicesScreen() {
   // pushes the second card onto its own row.
   const cardWidth = Math.floor((width - SCREEN_GUTTER * 2 - GRID_GAP) / 2);
   const { mode, status } = useWork();
-  const working = mode === 'working' && status === 'verified';
-  // In working mode but not cleared yet: say so rather than showing customer screens.
-  const locked = mode === 'working' && status !== 'verified';
   const inWork = mode === 'working';
-
+  const working = inWork && status === 'verified';
+  const locked = inWork && status !== 'verified';
   const search = useServiceSearch();
   const { isLoading, refresh } = search;
   const [refreshing, setRefreshing] = useState(false);

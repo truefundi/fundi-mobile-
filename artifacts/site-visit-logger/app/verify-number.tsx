@@ -31,6 +31,7 @@ export default function VerifyNumberScreen() {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [sentAt, setSentAt] = useState(() => new Date(0).toISOString());
   const [code, setCode] = useState('');
+  const [developmentOtp, setDevelopmentOtp] = useState<string | undefined>();
   const [busy, setBusy] = useState<'send' | 'verify' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -72,6 +73,7 @@ export default function VerifyNumberScreen() {
         return;
       }
       setVerificationId(res.verificationId);
+      setDevelopmentOtp(res.developmentOtp);
       setSentTo(target);
       setSentAt(new Date().toISOString());
       setCode('');
@@ -156,7 +158,9 @@ export default function VerifyNumberScreen() {
               color={status.verified ? colors.success : colors.warningForeground}
             />
             <View style={{ flex: 1 }}>
-              <Text style={[styles.statusTitle, { color: colors.foreground }]}>{formatPhone(status.phoneNumber)}</Text>
+              <Text style={[styles.statusTitle, { color: colors.foreground }]}>
+                {status.phoneNumber ? formatPhone(status.phoneNumber) : 'No phone number added'}
+              </Text>
               <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
                 {status.verified ? 'Verified' : 'Not verified yet: requests ask for a code until it is.'}
               </Text>
@@ -177,6 +181,7 @@ export default function VerifyNumberScreen() {
                   setVerificationId(null);
                   setSentTo(null);
                   setError(null);
+                  setDevelopmentOtp(undefined);
                 }}
                 editable={busy === null}
                 keyboardType="phone-pad"
@@ -212,6 +217,17 @@ export default function VerifyNumberScreen() {
                   { backgroundColor: colors.card, borderColor: colors.primary, color: colors.foreground },
                 ]}
               />
+              {developmentOtp ? (
+                <View
+                  accessibilityRole="text"
+                  testID="verify-number-development-otp"
+                  style={[styles.developmentOtp, { backgroundColor: colors.warningMuted, borderColor: colors.warning }]}
+                >
+                  <Text style={[styles.developmentOtpLabel, { color: colors.mutedForeground }]}>DEVELOPMENT CODE</Text>
+                  <Text selectable style={[styles.developmentOtpCode, { color: colors.foreground }]}>{developmentOtp}</Text>
+                  <Text style={[styles.hint, { color: colors.mutedForeground }]}>Shown only by the development API.</Text>
+                </View>
+              ) : null}
               <Pressable
                 accessibilityRole="button"
                 onPress={() => void sendCode()}
@@ -245,6 +261,9 @@ const styles = StyleSheet.create({
   statusText: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18, marginTop: 2 },
   input: { minHeight: 54, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, fontFamily: 'Inter_500Medium', fontSize: 15 },
   codeInput: { fontFamily: 'Inter_700Bold', fontSize: 22, letterSpacing: 8, textAlign: 'center' },
+  developmentOtp: { alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 16, padding: 16, marginTop: 16 },
+  developmentOtpLabel: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1 },
+  developmentOtpCode: { fontFamily: 'Inter_700Bold', fontSize: 30, letterSpacing: 8 },
   hint: { fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 17, marginTop: 6 },
   resend: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
 });

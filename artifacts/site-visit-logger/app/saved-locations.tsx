@@ -49,7 +49,14 @@ export default function SavedLocationsScreen() {
         }
       }
 
-      setEditingPlace({ id: 'new-' + Date.now(), label: 'Current Spot', address: streetAddress, kind: 'Home' });
+      setEditingPlace({
+        id: 'new-' + Date.now(),
+        label: 'Current Spot',
+        address: streetAddress,
+        kind: 'Home',
+        latitude: lat,
+        longitude: lng,
+      });
       setLabelInput('Current Spot');
       setAddressInput(streetAddress);
       await vibrate();
@@ -70,11 +77,22 @@ export default function SavedLocationsScreen() {
         label: labelInput.trim(),
         address: addressInput.trim(),
         kind: 'Other',
+        latitude:
+          addressInput.trim() === editingPlace.address
+            ? editingPlace.latitude ?? null
+            : null,
+        longitude:
+          addressInput.trim() === editingPlace.address
+            ? editingPlace.longitude ?? null
+            : null,
       });
     } else if (editingPlace) {
       await updateSavedPlace(editingPlace.id, {
         label: labelInput.trim(),
         address: addressInput.trim(),
+        ...(addressInput.trim() !== editingPlace.address
+          ? { latitude: null, longitude: null }
+          : {}),
       });
     }
     setEditingPlace(null);

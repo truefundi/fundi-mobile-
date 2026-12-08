@@ -76,7 +76,6 @@ export default function TechnicianProfileScreen() {
       jobsCompleted: params.techJobsCompleted ? parseInt(params.techJobsCompleted, 10) : 0,
       etaMinutes: 15,
       yearsExperience: params.techYearsExperience ? parseInt(params.techYearsExperience, 10) : 3,
-      location: { latitude: -1.9448, longitude: 30.0619 },
       isAvailable: params.techAvailable === 'true',
       phoneNumber: '',
       avatarUrl: params.techAvatarUrl || undefined,
@@ -243,7 +242,7 @@ export default function TechnicianProfileScreen() {
               <Text style={[styles.techTrade, { color: colors.foreground }]}>{tech.service}</Text>
             </View>
             <Text style={[styles.locationLabel, { color: colors.mutedForeground }]}>
-              📍 Kigali, Rwanda
+              📍 {tech.publicLocationLabel || 'Location not provided'}
             </Text>
           </View>
 

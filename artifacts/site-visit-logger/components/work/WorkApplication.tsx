@@ -2,7 +2,6 @@ import { Feather, Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import * as Location from 'expo-location';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
@@ -28,6 +27,7 @@ import { useColors } from '@/hooks/useColors';
 import { cleanAndNormalizePhone } from '@/lib/auth-api';
 import { fetchJobPhoneStatus, requestJobPhoneVerification, verifyJobPhone } from '@/lib/jobs-api';
 import { BusinessTypeChoice, CompanyFields } from '@/components/work/CompanyFields';
+import { LocationPicker } from '@/components/ui/LocationPicker';
 import {
   companyIssues,
   draftFromCompany,
@@ -100,9 +100,11 @@ export function WorkApplication() {
   // ── Step 1: Personal Details, Location & Trades ───────────────────────────
   const [fullName, setFullName] = useState(account?.name ?? '');
   const [phoneNumber, setPhoneNumber] = useState(account?.phone ?? '');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(account?.email ?? '');
   const [gender, setGender] = useState<'FEMALE' | 'MALE' | 'NON_BINARY' | 'PREFER_NOT_TO_SAY' | undefined>(undefined);
   const [baseAddress, setBaseAddress] = useState('');
+  const [baseLatitude, setBaseLatitude] = useState<number | null>(null);
+  const [baseLongitude, setBaseLongitude] = useState<number | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'MOMO' | 'BANK_TRANSFER' | 'CASH' | 'OTHER'>('MOMO');
   const [paymentNumber, setPaymentNumber] = useState(account?.phone ?? '');
   const [profilePicture, setProfilePicture] = useState<FileData | null>(null);
@@ -142,6 +144,7 @@ export function WorkApplication() {
   const [verificationId, setVerificationId] = useState<string | null>(null);
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
+  const [developmentOtp, setDevelopmentOtp] = useState<string | undefined>();
   const [otpSending, setOtpSending] = useState(false);
   const [otpVerifying, setOtpVerifying] = useState(false);
   const [otpError, setOtpError] = useState('');
@@ -163,6 +166,7 @@ export function WorkApplication() {
   useEffect(() => {
     if (account) {
       if (account.name && !fullName) setFullName(account.name);
+      if (account.email) setEmail(account.email);
       if (account.phone) {
         setPhoneNumber(account.phone);
         if (!paymentNumber) setPaymentNumber(account.phone);
@@ -215,6 +219,8 @@ export function WorkApplication() {
       else setNationalIdNumber(profile.nationalIdNumber);
     }
     if (profile.baseAddress) setBaseAddress(profile.baseAddress);
+    setBaseLatitude(profile.baseLatitude ?? null);
+    setBaseLongitude(profile.baseLongitude ?? null);
     if (profile.businessType) setBusinessType(profile.businessType);
     if (profile.company) setCompany(profile.company);
     if (profile.paymentMethod) setPaymentMethod(profile.paymentMethod);
@@ -465,6 +471,7 @@ export function WorkApplication() {
     setOtpSent(false);
     setOtpCode('');
     setOtpError('');
+    setDevelopmentOtp(undefined);
     setVerificationId(null);
     setIsPhoneVerified(Boolean(verifiedNumber) && cleanAndNormalizePhone(value) === verifiedNumber);
   };
@@ -487,6 +494,7 @@ export function WorkApplication() {
         return;
       }
       setVerificationId(result.verificationId);
+      setDevelopmentOtp(result.developmentOtp);
       setOtpSent(true);
       setResendCooldown(30);
       setTimeout(() => otpInputRef.current?.focus(), 300);
@@ -532,6 +540,13 @@ export function WorkApplication() {
       setGeneralError('Please verify your phone number with the SMS code.');
       return;
     }
+    const cleanPhone = cleanAndNormalizePhone(
+      verifiedNumber || account?.phone || phoneNumber.trim(),
+    );
+    if (!cleanPhone) {
+      setGeneralError('Please verify a valid phone number before continuing.');
+      return;
+    }
     if ((!nationalIdNumber.trim() && !idOnFileLast4) || idError) {
       setGeneralError('Please enter a valid 16-digit National ID number.');
       return;
@@ -545,18 +560,6 @@ export function WorkApplication() {
     setSubmitting(true);
 
     try {
-      let baseLatitude = -1.9441;
-      let baseLongitude = 30.0619;
-      try {
-        const permission = await Location.requestForegroundPermissionsAsync();
-        if (permission.granted) {
-          const position = await Location.getCurrentPositionAsync({});
-          baseLatitude = position.coords.latitude;
-          baseLongitude = position.coords.longitude;
-        }
-      } catch {}
-
-      const cleanPhone = cleanAndNormalizePhone(account?.phone || phoneNumber.trim());
       const activePayment = cleanAndNormalizePhone(paymentNumber.trim() || cleanPhone);
 
       await apply({
@@ -576,7 +579,7 @@ export function WorkApplication() {
         email: email.trim() || undefined,
         gender: gender || 'PREFER_NOT_TO_SAY',
         // Empty keeps the number already on file (only allowed when there is one).
-        nationalIdNumber: nationalIdNumber.trim() || undefined,
+        nationalIdNumber: nationalIdNumber.trim(),
         baseAddress: baseAddress.trim(),
         paymentMethod,
         paymentNumber: activePayment,
@@ -906,22 +909,22 @@ export function WorkApplication() {
             <Text style={[styles.label, { color: colors.foreground }]}>
               Base Address / City <Text style={{ color: colors.destructive }}>*</Text>
             </Text>
-            <TextInput
-              value={baseAddress}
-              onChangeText={(val) => {
-                setBaseAddress(val);
-                if (step1Errors.baseAddress) setStep1Errors({ ...step1Errors, baseAddress: '' });
+            <LocationPicker
+              purpose="technician"
+              value={{
+                address: baseAddress,
+                latitude: baseLatitude,
+                longitude: baseLongitude,
               }}
-              placeholder="e.g. Kigali, Nyarugenge"
-              placeholderTextColor={colors.mutedForeground}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.background,
-                  borderColor: step1Errors.baseAddress ? colors.destructive : colors.border,
-                  color: colors.foreground,
-                },
-              ]}
+              hasError={Boolean(step1Errors.baseAddress)}
+              onChange={(selection) => {
+                setBaseAddress(selection.address);
+                setBaseLatitude(selection.latitude);
+                setBaseLongitude(selection.longitude);
+                if (step1Errors.baseAddress) {
+                  setStep1Errors({ ...step1Errors, baseAddress: '' });
+                }
+              }}
             />
             {step1Errors.baseAddress ? (
               <Text style={[styles.fieldError, { color: colors.destructive }]}>
@@ -1312,6 +1315,18 @@ export function WorkApplication() {
                         caretHidden
                       />
                     </Pressable>
+
+                    {developmentOtp ? (
+                      <View
+                        accessibilityRole="text"
+                        testID="technician-development-otp"
+                        style={[styles.developmentOtp, { backgroundColor: colors.warningMuted, borderColor: colors.warning }]}
+                      >
+                        <Text style={[styles.developmentOtpLabel, { color: colors.mutedForeground }]}>DEVELOPMENT CODE</Text>
+                        <Text selectable style={[styles.developmentOtpCode, { color: colors.foreground }]}>{developmentOtp}</Text>
+                        <Text style={[styles.cardHint, { color: colors.mutedForeground }]}>Shown only by the development API.</Text>
+                      </View>
+                    ) : null}
 
                     {otpVerifying ? (
                       <View style={styles.verifyingRow}>
@@ -1886,6 +1901,9 @@ const styles = StyleSheet.create({
   otpEntrySection: {
     gap: 8,
   },
+  developmentOtp: { alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 16, padding: 14, marginTop: 8 },
+  developmentOtpLabel: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1 },
+  developmentOtpCode: { fontFamily: 'Inter_700Bold', fontSize: 28, letterSpacing: 8 },
   cellRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

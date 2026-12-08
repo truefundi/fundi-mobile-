@@ -1,8 +1,11 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
+import { CameraType } from 'expo-image-picker';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { ModeSlider } from '@/components/ui/ModeSlider';
@@ -18,12 +21,17 @@ import { useAuth } from '@/context/AuthContext';
 import { useProfile } from '@/context/ProfileContext';
 import { useFundi } from '@/context/FundiContext';
 import { useWork } from '@/context/WorkContext';
+import { DocumentReviewList } from '@/components/work/DocumentReviewList';
 import { isServiceRejected, isWorkPending, isWorkRejected, isWorkVerified } from '@/constants/work';
 import { withdrawMyService } from '@/lib/technician-services-api';
 import { pickProfilePhoto } from '@/lib/profilePhoto';
 import { fetchMyCompany, type MyCompany } from '@/lib/companies-api';
 import { fetchJobPhoneStatus } from '@/lib/jobs-api';
 import { COMPANY_STATUS } from '@/components/work/CompanyFields';
+import {
+  MAX_TECHNICIAN_DOCUMENT_BYTES,
+  technicianUploadFile,
+} from '@/services/technician-document-file';
 
 type Link = {
   icon: keyof typeof Ionicons.glyphMap;
@@ -33,6 +41,7 @@ type Link = {
 };
 
 const LINKS: Link[] = [
+  { icon: 'person-outline', label: 'Edit profile', href: '/profile-edit' },
   { icon: 'briefcase-outline', label: 'My services', href: '/activity' },
   { icon: 'shield-checkmark-outline', label: 'Disputes & Disagreements', href: '/disputes' as any },
   { icon: 'card-outline', label: 'Payments', href: '/payments' },
@@ -55,13 +64,29 @@ export default function ProfileScreen() {
   const topInset = Platform.OS === 'web' ? 0 : insets.top;
   const router = useRouter();
   const { jobs } = useFundi();
-  const { mode, setMode, status, profile, mine, done, earnings, refreshApplication } = useWork();
+  const {
+    mode,
+    setMode,
+    status,
+    profile,
+    verificationChecklist,
+    applicationError,
+    resubmitDocument,
+    uploadVerificationDocument,
+    mine,
+    done,
+    earnings,
+    refreshApplication,
+  } = useWork();
+  const missingApprovalItems = verificationChecklist?.items.filter((item) => !item.satisfied) ?? [];
+  const hasTechnicianProfile = Boolean(profile);
   // Only approved services get jobs.
   const approvedTrades = (profile?.serviceExperiences ?? []).filter((exp) => exp.status === 'APPROVED').length;
   // Approved technicians add services one at a time; each is reviewed on its own.
   const [serviceBusy, setServiceBusy] = useState<string | null>(null);
   const [serviceError, setServiceError] = useState<string | null>(null);
   const [withdrawing, setWithdrawing] = useState<{ id: string; name: string } | null>(null);
+  const [updatingDocumentId, setUpdatingDocumentId] = useState<string | null>(null);
   const runServiceAction = async (id: string, action: () => Promise<unknown>) => {
     setServiceBusy(id);
     setServiceError(null);
@@ -77,8 +102,8 @@ export default function ProfileScreen() {
   // Opening Profile re-reads the application, so an admin's latest decision shows here.
   useFocusEffect(
     useCallback(() => {
-      if (mode === 'working') void refreshApplication().catch(() => undefined);
-    }, [mode, refreshApplication]),
+      if (hasTechnicianProfile || status !== 'none') void refreshApplication().catch(() => undefined);
+    }, [hasTechnicianProfile, status, refreshApplication]),
   );
   // Whether the number is verified: requests skip the code step when it is.
   const [phoneVerified, setPhoneVerified] = useState<boolean | null>(null);
@@ -101,7 +126,7 @@ export default function ProfileScreen() {
     useCallback(() => {
       // Asked straight away (no company answers 404 -> null) rather than after
       // the application reloads, so the card shows as soon as Profile opens.
-      if (mode !== 'working') {
+      if (profile?.businessType !== 'COMPANY') {
         setCompany(null);
         return;
       }
@@ -114,12 +139,13 @@ export default function ProfileScreen() {
       return () => {
         cancelled = true;
       };
-    }, [mode]),
+    }, [profile?.businessType]),
   );
   const { signOut, deleteAccount } = useAuth();
   const { profile: account, updateProfile } = useProfile();
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
   const [isSavingPhoto, setIsSavingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState('');
   const [imageError, setImageError] = useState(false);
@@ -135,6 +161,7 @@ export default function ProfileScreen() {
   const confirm = async () => {
     if (!pendingAction) return;
     setIsBusy(true);
+    setActionError('');
     try {
       // Both paths clear the session, so the router drops back to sign-in.
       if (pendingAction === 'delete') {
@@ -143,9 +170,141 @@ export default function ProfileScreen() {
         // The server account is gone, so this device's picture, places and settings go with it.
         await AsyncStorage.removeItem(profileKey(phone)).catch(() => undefined);
       } else await signOut();
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Could not complete that action. Please try again.',
+      );
     } finally {
       setIsBusy(false);
-      setPendingAction(null);
+    }
+  };
+
+  const submitReplacement = async (
+    documentId: string,
+    file: ReturnType<typeof technicianUploadFile>,
+  ) => {
+    if (updatingDocumentId) return;
+    setUpdatingDocumentId(documentId);
+    try {
+      await resubmitDocument(documentId, file);
+      Alert.alert('Document resubmitted', 'Your replacement has been sent for review.');
+    } catch (problem) {
+      Alert.alert(
+        'Could not replace document',
+        problem instanceof Error ? problem.message : 'Try again.',
+      );
+    } finally {
+      setUpdatingDocumentId(null);
+    }
+  };
+
+  const submitNationalId = async (file: ReturnType<typeof technicianUploadFile>) => {
+    if (updatingDocumentId) return;
+    setUpdatingDocumentId('national-id');
+    try {
+      await uploadVerificationDocument(file);
+      Alert.alert('National ID submitted', 'Your document has been sent for review.');
+    } catch (problem) {
+      Alert.alert(
+        'Could not upload National ID',
+        problem instanceof Error ? problem.message : 'Try again.',
+      );
+    } finally {
+      setUpdatingDocumentId(null);
+    }
+  };
+
+  const uploadNationalId = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+        copyToCacheDirectory: true,
+        multiple: false,
+        base64: false,
+      });
+      if (result.canceled || !result.assets[0]) return;
+      await submitNationalId(
+        technicianUploadFile(result.assets[0], 'national-id.jpg'),
+      );
+    } catch (problem) {
+      Alert.alert(
+        'Could not upload National ID',
+        problem instanceof Error ? problem.message : 'Try again.',
+      );
+    }
+  };
+
+  const takeNationalIdPhoto = async () => {
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Camera access needed', 'Allow camera access to photograph your National ID.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        cameraType: CameraType.back,
+        quality: 0.78,
+      });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      if (!asset?.uri) return;
+      await submitNationalId(technicianUploadFile(asset, 'national-id.jpg'));
+    } catch (problem) {
+      Alert.alert(
+        'Could not upload National ID',
+        problem instanceof Error ? problem.message : 'Try again.',
+      );
+    }
+  };
+
+  const uploadReplacement = async (documentId: string) => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
+        copyToCacheDirectory: true,
+        multiple: false,
+        base64: false,
+      });
+      if (result.canceled || !result.assets[0]) return;
+      const asset = result.assets[0];
+      if (asset.size !== undefined && asset.size > MAX_TECHNICIAN_DOCUMENT_BYTES) {
+        throw new Error('The selected document must be 5 MB or smaller.');
+      }
+      const file = technicianUploadFile(asset, 'replacement-document.jpg');
+      await submitReplacement(documentId, file);
+    } catch (problem) {
+      Alert.alert(
+        'Could not replace document',
+        problem instanceof Error ? problem.message : 'Try again.',
+      );
+    }
+  };
+
+  const takeReplacementPhoto = async (documentId: string) => {
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Camera access needed', 'Allow camera access to photograph a replacement.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        cameraType: CameraType.back,
+        quality: 0.78,
+      });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      if (!asset?.uri) return;
+      await submitReplacement(
+        documentId,
+        technicianUploadFile(asset, 'replacement-document.jpg'),
+      );
+    } catch (problem) {
+      Alert.alert(
+        'Could not replace document',
+        problem instanceof Error ? problem.message : 'Try again.',
+      );
     }
   };
 
@@ -271,15 +430,30 @@ export default function ProfileScreen() {
               </View>
             ) : null}
           </Pressable>
-          <View style={styles.verifiedRow}>
+          {account.email ? (
+            <View style={styles.verifiedRow}>
+              <Ionicons name="mail-outline" size={13} color={isDark ? colors.primary : colors.primaryForeground} />
+              <Text testID="profile-email" numberOfLines={1} style={[styles.contact, styles.contactFlex, { color: isDark ? colors.mutedForeground : colors.secondary }]}>
+                {account.email}
+              </Text>
+            </View>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Edit your usual service area"
+            testID="profile-location-edit"
+            onPress={() => router.push('/edit-profile')}
+            style={styles.verifiedRow}
+          >
             <Ionicons name="location-outline" size={13} color={isDark ? colors.primary : colors.primaryForeground} />
             <Text numberOfLines={1} style={[styles.contact, styles.contactFlex, { color: isDark ? colors.mutedForeground : colors.secondary }]}>{account.location}</Text>
-          </View>
+            <Feather name="edit-2" size={12} color={isDark ? colors.primary : colors.primaryForeground} />
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Update profile"
             testID="profile-edit-button"
-            onPress={() => router.push('/edit-profile')}
+            onPress={() => router.push('/profile-edit')}
             hitSlop={6}
             style={({ pressed }) => [
               styles.editButton,
@@ -300,6 +474,47 @@ export default function ProfileScreen() {
         <View style={styles.photoErrorRow} accessibilityLiveRegion="polite">
           <Feather name="alert-circle" size={15} color={colors.destructive} />
           <Text testID="profile-photo-error" style={[styles.photoError, { color: colors.destructive }]}>{photoError}</Text>
+        </View>
+      ) : null}
+
+      {profile ? (
+        <View style={[styles.technicianProfileCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.technicianProfileHeader}>
+            <View style={styles.technicianProfileCopy}>
+              <Text style={[styles.technicianProfileTitle, { color: colors.foreground }]}>Technician profile</Text>
+              <Text style={[styles.tradeMeta, { color: colors.mutedForeground }]}>{workStatusLabel}</Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Edit technician profile"
+              onPress={() => router.push('/profile-edit')}
+              style={[styles.technicianEditButton, { borderColor: colors.primary }]}
+              testID="edit-technician-profile"
+            >
+              <Feather name="edit-2" size={13} color={colors.primary} />
+              <Text style={[styles.editText, { color: colors.primary }]}>Edit details</Text>
+            </Pressable>
+          </View>
+          {missingApprovalItems.length ? (
+            <View style={[styles.approvalNeeds, { backgroundColor: colors.warningMuted }]}>
+              <Text style={[styles.approvalNeedsTitle, { color: colors.foreground }]}>
+                Still needed for approval
+              </Text>
+              {missingApprovalItems.map((item) => (
+                <Text key={item.key} style={[styles.tradeMeta, { color: colors.foreground }]}>
+                  • {item.label} — {item.detail}
+                </Text>
+              ))}
+            </View>
+          ) : verificationChecklist?.complete ? (
+            <Text style={[styles.tradeMeta, { color: colors.success }]}>
+              Required approval documents are complete.
+            </Text>
+          ) : null}
+          {applicationError ? (
+            <Text style={[styles.tradeMeta, { color: colors.destructive }]}>{applicationError}</Text>
+          ) : null}
+          <DocumentReviewList documents={profile.documents ?? []} />
         </View>
       ) : null}
 
@@ -335,7 +550,7 @@ export default function ProfileScreen() {
         </View>
       )}
 
-      {working ? (
+      {profile ? (
         <>
           <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Your trades</Text>
           {profile?.serviceExperiences && profile.serviceExperiences.length > 0 ? (
@@ -561,7 +776,10 @@ export default function ProfileScreen() {
           accessibilityRole="button"
           accessibilityLabel="Log out"
           testID="profile-logout-button"
-          onPress={() => setPendingAction('signOut')}
+          onPress={() => {
+            setActionError('');
+            setPendingAction('signOut');
+          }}
           style={({ pressed }) => [styles.linkRow, { borderBottomColor: colors.border, borderBottomWidth: 1, opacity: pressed ? 0.65 : 1 }]}
         >
           <Feather name="log-out" size={19} color={colors.foreground} />
@@ -572,7 +790,10 @@ export default function ProfileScreen() {
           accessibilityRole="button"
           accessibilityLabel="Delete account"
           testID="profile-delete-button"
-          onPress={() => setPendingAction('delete')}
+          onPress={() => {
+            setActionError('');
+            setPendingAction('delete');
+          }}
           style={({ pressed }) => [styles.linkRow, { opacity: pressed ? 0.65 : 1 }]}
         >
           <Feather name="trash-2" size={19} color={colors.destructive} />
@@ -602,7 +823,7 @@ export default function ProfileScreen() {
       <ConfirmDialog
         visible={pendingAction === 'signOut'}
         title="Log out?"
-        message={`To log back in, use ${formatPhone(account.phone)} and the code we send to it.`}
+        message={actionError || `To log back in, use ${formatPhone(account.phone)} and the code we send to it.`}
         confirmLabel="Log out"
         busy={isBusy}
         onConfirm={confirm}
@@ -611,7 +832,7 @@ export default function ProfileScreen() {
       <ConfirmDialog
         visible={pendingAction === 'delete'}
         title="Delete your account?"
-        message="This removes your Fundi account and every request, invoice and rating stored on this device. It cannot be undone."
+        message={actionError || 'This permanently deletes your Fundi account and local requests, invoices and ratings. It cannot be undone.'}
         confirmLabel="Delete account"
         destructive
         busy={isBusy}
@@ -634,6 +855,16 @@ function Stat({ value, label }: { value: string; label: string }) {
   );
 }
 
+function ProfileDetail({ label, value }: { label: string; value: string }) {
+  const colors = useColors();
+  return (
+    <View style={styles.detailRow}>
+      <Text style={[styles.detailLabel, { color: colors.mutedForeground }]}>{label}</Text>
+      <Text style={[styles.detailValue, { color: colors.foreground }]}>{value}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   profileCard: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 18, padding: 18, marginTop: 20 },
@@ -648,9 +879,19 @@ const styles = StyleSheet.create({
   photoErrorRow: { flexDirection: 'row', gap: 7, alignItems: 'flex-start', marginTop: 10 },
   photoError: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 13, lineHeight: 18 },
   profileCopy: { flex: 1 },
+  technicianProfileCard: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 12, marginTop: 14 },
+  technicianProfileHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  technicianProfileCopy: { flex: 1, gap: 3 },
+  technicianProfileTitle: { fontFamily: 'Inter_700Bold', fontSize: 16 },
+  technicianEditButton: { minHeight: 34, borderWidth: 1, borderRadius: 16, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  approvalNeeds: { borderRadius: 12, padding: 11, gap: 4 },
+  approvalNeedsTitle: { fontFamily: 'Inter_700Bold', fontSize: 12 },
   name: { fontFamily: 'Inter_700Bold', fontSize: 19 },
   verifiedRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
   contact: { fontFamily: 'Inter_400Regular', fontSize: 13 },
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 6 },
+  detailLabel: { fontFamily: 'Inter_400Regular', fontSize: 12 },
+  detailValue: { fontFamily: 'Inter_600SemiBold', fontSize: 13, textAlign: 'right', flexShrink: 1 },
   verifyChip: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, marginLeft: 2 },
   verifyChipText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
   contactFlex: { flexShrink: 1 },

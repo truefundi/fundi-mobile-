@@ -1,10 +1,9 @@
 import { vibrate, notify } from '@/lib/haptics';
 import * as ImagePicker from 'expo-image-picker';
-import * as Location from 'expo-location';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Image, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View, ScrollView } from 'react-native';
+import { Alert, BackHandler, Image, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { BackButton } from '@/components/ui/BackButton';
@@ -16,14 +15,13 @@ import { PageHeading } from '@/components/ui/PageHeading';
 import { useColors } from '@/hooks/useColors';
 import { SERVICES } from '@/constants/services';
 import { useCategories } from '@/lib/categories-api';
-import { PLACE_ICON, type SavedPlace } from '@/constants/places';
 import { useAuth } from '@/context/AuthContext';
 import { useProfile } from '@/context/ProfileContext';
 import { useFundi } from '@/context/FundiContext';
 import { inferUploadMimeType, MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_LABEL } from '@/constants/uploads';
 import { normalizeLocationSelection, canOpenMapNavigation, openMapNavigation } from '@/lib/location';
 import { persistRequestMedia } from '@/lib/requestMedia';
-import { geocodeLocation } from '@/lib/jobs-api';
+import { LocationPicker, type LocationSelection } from '@/components/ui/LocationPicker';
 
 const MAX_VIDEO_SECONDS = 120;
 const MAX_PHOTOS = 5;
@@ -55,33 +53,6 @@ function addressIssue(text: string): string {
   if (trimmed.length < ADDRESS_MIN_LENGTH) return ADDRESS_TOO_SHORT;
   return '';
 }
-const LOCATION_NOT_FOUND =
-  "We couldn't find this address on the map. Use your current location or choose a saved place so nearby technicians can be matched.";
-
-/** Looks up coordinates for a typed address. Returns null when it cannot be placed. */
-async function geocodeTypedAddress(address: string): Promise<{ latitude: number; longitude: number } | null> {
-  if (!address) return null;
-  if (Platform.OS !== 'web') {
-    try {
-      const results = await Location.geocodeAsync(address);
-      const first = results?.[0];
-      if (first && Number.isFinite(first.latitude) && Number.isFinite(first.longitude)) {
-        return { latitude: first.latitude, longitude: first.longitude };
-      }
-    } catch {
-      // Use the backend geocoder when the device provider is unavailable.
-    }
-  }
-  try {
-    const result = await geocodeLocation(address);
-    return Number.isFinite(result.latitude) && Number.isFinite(result.longitude)
-      ? { latitude: result.latitude, longitude: result.longitude }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 type Editing = 'service' | 'problem' | 'attached' | 'location' | null;
 
 function formatDuration(seconds: number): string {
@@ -121,7 +92,7 @@ export default function RequestScreen() {
   const { addRequest } = useFundi();
   const { account } = useAuth();
   const { profile, savedPlaces, preferences } = useProfile();
-  const defaultAddress = savedPlaces.find((place) => place.id === preferences.defaultPlaceId)?.address;
+  const defaultPlace = savedPlaces.find((place) => place.id === preferences.defaultPlaceId);
 
   // Emergency contact info auto-fill
   const defaultContactName = profile?.name || account?.name || '';
@@ -144,10 +115,12 @@ export default function RequestScreen() {
   const [videoSeconds, setVideoSeconds] = useState<number>();
   const [isPickingVideo, setIsPickingVideo] = useState(false);
 
-  const [address, setAddress] = useState(defaultAddress ?? '');
-  const [currentAddressCoords, setCurrentAddressCoords] = useState<string>('');
-  const [isUsingCurrentLocation, setIsUsingCurrentLocation] = useState(false);
-  const [isLocating, setIsLocating] = useState(false);
+  const [locationSelection, setLocationSelection] = useState<LocationSelection>({
+    address: defaultPlace?.address ?? '',
+    latitude: defaultPlace?.latitude ?? null,
+    longitude: defaultPlace?.longitude ?? null,
+  });
+  const address = locationSelection.address;
   
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [problemError, setProblemError] = useState('');
@@ -158,85 +131,34 @@ export default function RequestScreen() {
   const [editing, setEditing] = useState<Editing>(null);
   const [draftService, setDraftService] = useState(service);
   const [draftProblem, setDraftProblem] = useState('');
-  const [draftAddress, setDraftAddress] = useState('');
-  const [draftCoords, setDraftCoords] = useState('');
+  const [draftLocation, setDraftLocation] = useState<LocationSelection>({
+    address: '',
+    latitude: null,
+    longitude: null,
+  });
   const [draftPhotos, setDraftPhotos] = useState<FileData[]>([]);
   const [draftVideo, setDraftVideo] = useState<FileData | null>(null);
   const [draftError, setDraftError] = useState('');
 
   useEffect(() => {
-    if (defaultAddress && !isEmergency) setAddress((current) => (current.trim() ? current : defaultAddress));
-  }, [defaultAddress, isEmergency]);
-
-  // Auto-fill current GPS location in emergency flow
-  useEffect(() => {
-    if (!isEmergency) return;
-    let active = true;
-
-    const autoFetchGpsLocation = async () => {
-      setIsLocating(true);
-      try {
-        if (Platform.OS === 'web') {
-          if (typeof navigator !== 'undefined' && navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition(
-              (pos) => {
-                if (!active) return;
-                const coords = `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`;
-                setCurrentAddressCoords(coords);
-                setIsUsingCurrentLocation(true);
-                setAddress((prev) => (prev && prev !== defaultAddress ? prev : `Current Location (${coords})`));
-                setIsLocating(false);
-              },
-              () => {
-                if (active) setIsLocating(false);
-              },
-              { enableHighAccuracy: true, timeout: 8000 }
-            );
-          } else {
-            if (active) setIsLocating(false);
-          }
-        } else {
-          const perm = await Location.requestForegroundPermissionsAsync();
-          if (perm.granted) {
-            const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-            if (!active) return;
-            const coords = `${current.coords.latitude.toFixed(6)}, ${current.coords.longitude.toFixed(6)}`;
-            setCurrentAddressCoords(coords);
-            setIsUsingCurrentLocation(true);
-            try {
-              const geocoded = await Location.reverseGeocodeAsync({
-                latitude: current.coords.latitude,
-                longitude: current.coords.longitude,
-              });
-              if (!active) return;
-              if (geocoded && geocoded.length > 0) {
-                const place = geocoded[0];
-                const parts = [place.name, place.street, place.district || place.subregion, place.city].filter(Boolean);
-                const resolved = parts.join(', ') || `Current GPS Location (${coords})`;
-                setAddress(resolved);
-              } else {
-                setAddress(`Current GPS Location (${coords})`);
-              }
-            } catch {
-              if (active) setAddress(`Current GPS Location (${coords})`);
-            }
-          }
-          if (active) setIsLocating(false);
-        }
-      } catch {
-        if (active) setIsLocating(false);
-      }
-    };
-
-    void autoFetchGpsLocation();
-
-    return () => {
-      active = false;
-    };
-  }, [isEmergency, defaultAddress]);
+    if (!defaultPlace || isEmergency) return;
+    setLocationSelection((current) =>
+      current.address.trim()
+        ? current
+        : {
+            address: defaultPlace.address,
+            latitude: defaultPlace.latitude ?? null,
+            longitude: defaultPlace.longitude ?? null,
+          },
+    );
+  }, [defaultPlace, isEmergency]);
 
   const hasAddress = address.trim().length > 0;
-  const hasProgress = problem.trim().length > 0 || photos.length > 0 || !!video || (hasAddress && address !== defaultAddress);
+  const hasProgress =
+    problem.trim().length > 0 ||
+    photos.length > 0 ||
+    !!video ||
+    (hasAddress && address !== defaultPlace?.address);
 
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -348,46 +270,6 @@ export default function RequestScreen() {
     }
   };
 
-  const handleLocationAction = async (applyCoords: (val: string) => void, failVal: (msg: string) => void) => {
-    if (isUsingCurrentLocation) {
-      setIsUsingCurrentLocation(false);
-      applyCoords('');
-      return;
-    }
-
-    failVal('');
-    setIsLocating(true);
-    try {
-      let coordsText = '';
-      if (Platform.OS === 'web') {
-        await new Promise((resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {
-              coordsText = `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`;
-              resolve(null);
-            },
-            () => reject(new Error('Permission denied'))
-          );
-        });
-      } else {
-        const perm = await Location.requestForegroundPermissionsAsync();
-        if (!perm.granted) {
-          failVal('Location permission required.');
-          setIsLocating(false);
-          return;
-        }
-        const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        coordsText = `${current.coords.latitude.toFixed(6)}, ${current.coords.longitude.toFixed(6)}`;
-      }
-      setIsUsingCurrentLocation(true);
-      applyCoords(coordsText);
-    } catch {
-      failVal('Could not fetch coordinates.');
-    } finally {
-      setIsLocating(false);
-    }
-  };
-
   // An emergency goes to technicians of one trade, so it needs a real catalog service.
   const [serviceError, setServiceError] = useState('');
   const checkDetails = (): boolean => {
@@ -426,23 +308,7 @@ export default function RequestScreen() {
     submittingRef.current = true;
     setIsSubmitting(true);
     try {
-      let selectedLocation = normalizeLocationSelection({
-        coordinates: currentAddressCoords,
-        address: address.trim(),
-      });
-      // Technicians are matched by distance, so the request needs a real map
-      // position. Look the typed address up; if that fails, ask for one rather
-      // than guessing.
-      if (selectedLocation.latitude === undefined || selectedLocation.longitude === undefined) {
-        const found = await geocodeTypedAddress(address.trim());
-        if (!found) {
-          setAddressError(LOCATION_NOT_FOUND);
-          setStep(1);
-          await notify('warning');
-          return;
-        }
-        selectedLocation = { ...selectedLocation, ...found };
-      }
+      const selectedLocation = normalizeLocationSelection(locationSelection);
       const persistedPhotos = await persistRequestMedia(photos.map((photo) => ({
         uri: photo.uri,
         name: photo.name,
@@ -462,7 +328,7 @@ export default function RequestScreen() {
         problem: formattedProblem,
         urgency: isEmergency ? 'Emergency' : 'Today',
         type: isEmergency ? 'SOS' : 'STANDARD',
-        locationLabel: address.trim() || 'Current GPS Location',
+        locationLabel: address.trim(),
         locationLatitude: selectedLocation.latitude,
         locationLongitude: selectedLocation.longitude,
         photos: photos.map((photo, index) => ({
@@ -508,8 +374,7 @@ export default function RequestScreen() {
     setDraftError('');
     setDraftService(service);
     setDraftProblem(problem);
-    setDraftAddress(address);
-    setDraftCoords(currentAddressCoords);
+    setDraftLocation(locationSelection);
     setDraftPhotos([...photos]);
     setDraftVideo(video);
     setEditing(line);
@@ -532,10 +397,9 @@ export default function RequestScreen() {
       setPhotos([...draftPhotos]);
       setVideo(draftVideo);
     } else if (editing === 'location') {
-      const issue = addressIssue(draftAddress);
+      const issue = addressIssue(draftLocation.address);
       if (issue) return setDraftError(issue);
-      setAddress(draftAddress);
-      setCurrentAddressCoords(draftCoords);
+      setLocationSelection(draftLocation);
       setAddressError('');
     }
     vibrate();
@@ -802,40 +666,22 @@ export default function RequestScreen() {
             {renderMediaPicker(photos, setPhotos, video, setVideo, photoError, setPhotoError)}
 
             <FieldLabel label="Where is the service needed?" required style={styles.sectionLabel} />
-            {isLocating && (
-              <View style={[styles.emergencyGpsBanner, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <ActivityIndicator size="small" color="#ef4444" />
-                <Text style={[styles.emergencyGpsBannerText, { color: colors.mutedForeground }]}>
-                  Auto-detecting current GPS coordinates...
-                </Text>
-              </View>
-            )}
-            {isUsingCurrentLocation && !isLocating && (
-              <View style={[styles.emergencyGpsBanner, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Ionicons name="location" size={16} color="#ef4444" />
-                <Text style={[styles.emergencyGpsBannerText, { color: colors.foreground }]}>
-                  Current GPS location auto-filled
-                </Text>
-              </View>
-            )}
-            <AddressFields
-              value={address}
-              onChange={(val) => {
-                setAddress(val);
+            <LocationPicker
+              purpose="job"
+              value={locationSelection}
+              savedPlaces={savedPlaces}
+              hasError={Boolean(addressError)}
+              onChange={(selection) => {
+                setLocationSelection(selection);
                 if (addressError) setAddressError('');
               }}
-              places={savedPlaces}
-              hasError={!!addressError}
-              isLocating={isLocating}
-              isUsingCurrentLocation={isUsingCurrentLocation}
-              onLocationAction={() => handleLocationAction(setCurrentAddressCoords, setError)}
             />
-            {canOpenMapNavigation(currentAddressCoords, undefined, address) ? (
+            {canOpenMapNavigation(locationSelection, undefined, address) ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Show address on map"
                 testID="address-show-map-button"
-                onPress={() => void openMapNavigation(currentAddressCoords, undefined, address)}
+                onPress={() => void openMapNavigation(locationSelection, undefined, address)}
                 style={({ pressed }) => [
                   styles.step1MapBtn,
                   {
@@ -940,15 +786,12 @@ export default function RequestScreen() {
                 open={editing === 'location'}
                 editor={
                   <View style={styles.editor}>
-                    <AddressFields
-                      value={draftAddress}
-                      onChange={(val) => setDraftAddress(val)}
-                      places={savedPlaces}
-                      hasError={false}
-                      isLocating={isLocating}
-                      isUsingCurrentLocation={isUsingCurrentLocation}
-                      onLocationAction={() => handleLocationAction(setDraftCoords, setError)}
-                      inputBackground={colors.background}
+                    <LocationPicker
+                      purpose="job"
+                      value={draftLocation}
+                      savedPlaces={savedPlaces}
+                      onChange={setDraftLocation}
+                      hasError={Boolean(draftError)}
                     />
                     <View style={styles.editorActions}>
                       <Button label="Cancel" variant="outline" size="small" onPress={closeEditor} style={styles.editorAction} />
@@ -959,17 +802,25 @@ export default function RequestScreen() {
               />
               <ReviewRow
                 label="Current Address"
-                value={currentAddressCoords || 'Not enabled'}
-                muted={!currentAddressCoords}
-                last={!canOpenMapNavigation(currentAddressCoords, undefined, address)}
+                value={
+                  locationSelection.latitude !== null &&
+                  locationSelection.longitude !== null
+                    ? `${locationSelection.latitude.toFixed(5)}, ${locationSelection.longitude.toFixed(5)}`
+                    : 'Address only'
+                }
+                muted={
+                  locationSelection.latitude === null ||
+                  locationSelection.longitude === null
+                }
+                last={!canOpenMapNavigation(locationSelection, undefined, address)}
               />
-              {canOpenMapNavigation(currentAddressCoords, undefined, address) ? (
+              {canOpenMapNavigation(locationSelection, undefined, address) ? (
                 <View style={[styles.mapActionRow, { borderTopColor: colors.border }]}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Navigate to request location"
                     testID="request-navigate-button"
-                    onPress={() => void openMapNavigation(currentAddressCoords, undefined, address)}
+                    onPress={() => void openMapNavigation(locationSelection, undefined, address)}
                     style={({ pressed }) => [
                       styles.mapActionButton,
                       {
@@ -1045,75 +896,6 @@ export default function RequestScreen() {
   );
 }
 
-type AddressFieldsProps = {
-  value: string;
-  onChange: (value: string) => void;
-  places: SavedPlace[];
-  hasError: boolean;
-  isLocating: boolean;
-  isUsingCurrentLocation: boolean;
-  onLocationAction: () => void;
-  inputBackground?: string;
-};
-
-function AddressFields({ value, onChange, places, hasError, isLocating, isUsingCurrentLocation, onLocationAction, inputBackground }: AddressFieldsProps) {
-  const colors = useColors();
-
-  return (
-    <>
-      <Button
-        label={isUsingCurrentLocation ? 'Remove Location' : 'Add Location'}
-        variant="outline"
-        icon={isUsingCurrentLocation ? 'close-outline' : 'navigate-outline'}
-        onPress={onLocationAction}
-        loading={isLocating}
-        style={{ marginBottom: 12 }}
-      />
-
-      {places.length > 0 && !isUsingCurrentLocation ? (
-        <View style={styles.placeRow}>
-          {places.map((place) => {
-            const selected = value === place.address;
-            return (
-              <Pressable
-                key={place.id}
-                onPress={() => onChange(place.address)} // Sets the address label / landmark into the request field
-                style={[
-                  styles.placeChip,
-                  { borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.primary : colors.card },
-                ]}
-              >
-                <Ionicons name={PLACE_ICON[place.kind] || 'location-outline'} size={15} color={selected ? colors.primaryForeground : colors.primary} />
-                <Text numberOfLines={1} style={[styles.placeChipText, { color: selected ? colors.primaryForeground : colors.foreground }]}>
-                  {place.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
-
-      <View
-        style={[
-          styles.addressCard,
-          { backgroundColor: inputBackground ?? colors.card, borderColor: hasError ? colors.destructive : colors.border },
-        ]}
-      >
-        <Ionicons name="location-outline" size={22} color={colors.primary} />
-        <TextInput
-          accessibilityLabel="Service address"
-          value={value}
-          onChangeText={onChange}
-          placeholder="Street, area or landmark"
-          placeholderTextColor={colors.mutedForeground}
-          multiline
-          style={[styles.addressText, { color: colors.foreground }]}
-        />
-      </View>
-    </>
-  );
-}
-
 type ReviewRowProps = {
   label: string;
   value: string;
@@ -1178,11 +960,6 @@ const styles = StyleSheet.create({
   videoAttachedText: { fontSize: 13, flex: 1, marginLeft: 8, fontWeight: '500' },
   addVideoBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 12, borderWidth: 1, borderStyle: 'dashed', borderRadius: 10 },
   addVideoText: { fontSize: 13, fontWeight: '600' },
-  placeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
-  placeChip: { minHeight: 38, maxWidth: '100%', borderRadius: 19, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 13 },
-  placeChipText: { fontFamily: 'Inter_600SemiBold', fontSize: 13, flexShrink: 1 },
-  addressCard: { minHeight: 56, borderWidth: 1, borderRadius: 14, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, paddingVertical: 6 },
-  addressText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 15, lineHeight: 20, paddingTop: Platform.OS === 'ios' ? 0 : 4, paddingBottom: 0, textAlignVertical: 'center' },
   reviewCard: { borderWidth: 1, borderRadius: 15, paddingHorizontal: 14, marginTop: 22, marginBottom: 14 },
   reviewRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
   reviewLabel: { width: 95, fontFamily: 'Inter_500Medium', fontSize: 13 },
@@ -1320,19 +1097,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   emergencyQuickTagText: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 12,
-  },
-  emergencyGpsBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    marginBottom: 10,
-  },
-  emergencyGpsBannerText: {
     fontFamily: 'Inter_500Medium',
     fontSize: 12,
   },

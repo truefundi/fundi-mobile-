@@ -17,6 +17,7 @@ import { isOpenInStack, openPaidChat } from '@/lib/checkout-nav';
 import { Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { usePaymentQuote } from '@/hooks/usePaymentQuote';
+import { usePaymentMethods } from '@/hooks/usePaymentMethods';
 import { PriceBreakdown } from '@/components/checkout/PriceBreakdown';
 import { ClaimStatus, PayByCode } from '@/components/checkout/PayByCode';
 import { usePaymentClaim } from '@/hooks/usePaymentClaim';
@@ -38,7 +39,7 @@ import {
 } from '@/constants/jobs';
 import { getServiceBookingFee } from '@/constants/services';
 import { inferUploadMimeType } from '@/constants/uploads';
-import { fetchJobPhoneStatus } from '@/lib/jobs-api';
+import { fetchCustomerJob, fetchJobPhoneStatus } from '@/lib/jobs-api';
 import { TechnicianCard } from '@/components/ui/TechnicianCard';
 import { ApiRequestError } from '@/lib/api';
 
@@ -67,7 +68,7 @@ export default function CheckoutPaymentScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { account } = useAuth();
+  const { account, adoptVerifiedPhone } = useAuth();
   const {
     getJob,
     markBookingFeePaid,
@@ -103,7 +104,9 @@ export default function CheckoutPaymentScreen() {
         jobsCompleted: job.technician.jobsCompleted ?? 0,
         etaMinutes: job.technician.etaMinutes,
         yearsExperience: job.technician.yearsExperience,
-        location: job.technician.location ?? { latitude: -1.9448, longitude: 30.0619 },
+        ...(job.technician.location
+          ? { location: job.technician.location }
+          : {}),
         isAvailable: true,
         phoneNumber: job.technician.phone,
       };
@@ -126,14 +129,38 @@ export default function CheckoutPaymentScreen() {
   const bookingCurrency = job?.bookingFee?.currency ?? params.currency ?? FLAT_BOOKING_FEE_CURRENCY;
 
   const [showTerms, setShowTerms] = useState(false);
-  const [payMethod, setPayMethod] = useState<PaymentClaimMethod>('MTN');
+  const paymentMethods = usePaymentMethods();
+  const [payMethod, setPayMethod] = useState<PaymentClaimMethod>('');
+  const isMobileMoneyMethod = payMethod === 'MTN' || payMethod === 'AIRTEL';
   const [phoneNumber, setPhoneNumber] = useState(
     cleanAndNormalizePhone(params.verifiedPhone || account?.phone || ''),
   );
+  const [paymentReference, setPaymentReference] = useState(
+    cleanAndNormalizePhone(params.verifiedPhone || account?.phone || ''),
+  );
   const paymentClaim = usePaymentClaim(params.requestId || job?.id);
+  const previousPayMethod = useRef(payMethod);
   // Lists show "Confirming payment" while a reported payment waits for Fundi.
   const { setPaymentReported } = useFundi();
   const claimStatus = paymentClaim.claim?.status;
+  useEffect(() => {
+    const firstMethod = paymentMethods.methods[0]?.method;
+    if (!firstMethod) return;
+    setPayMethod((current) =>
+      paymentMethods.methods.some((method) => method.method === current)
+        ? current
+        : firstMethod,
+    );
+  }, [paymentMethods.methods]);
+
+  useEffect(() => {
+    if (previousPayMethod.current === payMethod) return;
+    previousPayMethod.current = payMethod;
+    setPaymentReference(
+      isMobileMoneyMethod ? phoneNumber || account?.phone || '' : '',
+    );
+  }, [account?.phone, isMobileMoneyMethod, payMethod, phoneNumber]);
+
   useEffect(() => {
     const requestId = params.requestId || job?.id;
     if (!requestId) return;
@@ -153,6 +180,7 @@ export default function CheckoutPaymentScreen() {
     params.phoneVerificationId || null,
   );
   const [otpCode, setOtpCode] = useState('');
+  const [developmentOtp, setDevelopmentOtp] = useState<string | undefined>();
   const [otpError, setOtpError] = useState<string | null>(null);
   const [isVerifyingOtp, setIsVerifyingOtp] = useState(false);
   const [otpSentAt, setOtpSentAt] = useState(() => new Date().toISOString());
@@ -215,29 +243,36 @@ export default function CheckoutPaymentScreen() {
     setPaymentError(null);
     setOtpError(null);
 
-    // No code yet: an account whose number is already verified needs none;
-    // otherwise send one and confirm it before paying.
-    if (!phoneVerificationId) {
-      setIsProcessing(true);
-      try {
-        const status = await fetchJobPhoneStatus().catch(() => null);
-        if (status?.verified) {
-          await executeBookingAndCreateJob(null);
-          return;
-        }
-        const req = await requestPhoneVerification();
-        setPhoneVerificationId(req.verificationId);
-        setIsProcessing(false);
-        setShowOtpModal(true);
-        return;
-      } catch (err) {
-        setIsProcessing(false);
-        setPaymentError(err instanceof Error ? err.message : 'Could not request phone verification.');
+    setIsProcessing(true);
+    try {
+      const status = await fetchJobPhoneStatus();
+      // A claim can wait past a per-job OTP's expiry; verified customers reuse account verification.
+      if (status.verified && account?.role !== 'TECHNICIAN') {
+        setPhoneNumber(cleanAndNormalizePhone(status.phoneNumber));
+        await executeBookingAndCreateJob(null);
         return;
       }
-    }
 
-    await executeBookingAndCreateJob(phoneVerificationId);
+      if (phoneVerificationId) {
+        setIsProcessing(false);
+        await executeBookingAndCreateJob(phoneVerificationId);
+        return;
+      }
+      if (!phoneNumber.trim()) {
+        setIsProcessing(false);
+        setPaymentError('Enter a phone number so we can verify it before your first booking.');
+        return;
+      }
+
+      const req = await requestPhoneVerification(cleanAndNormalizePhone(phoneNumber));
+      setPhoneVerificationId(req.verificationId);
+      setDevelopmentOtp(req.developmentOtp);
+      setIsProcessing(false);
+      setShowOtpModal(true);
+    } catch (err) {
+      setIsProcessing(false);
+      setPaymentError(err instanceof Error ? err.message : 'Could not check phone verification.');
+    }
   };
 
   const handleConfirmOtpAndPay = async () => {
@@ -248,6 +283,10 @@ export default function CheckoutPaymentScreen() {
       const verifyRes = await verifyPhoneOtp(phoneVerificationId, otpCode.trim());
       if (!verifyRes.verified) {
         throw new Error('Code verification failed. Check the code and try again.');
+      }
+      if (verifyRes.phoneNumber) {
+        await adoptVerifiedPhone(verifyRes.phoneNumber);
+        setPhoneNumber(cleanAndNormalizePhone(verifyRes.phoneNumber));
       }
       setShowOtpModal(false);
       await executeBookingAndCreateJob(phoneVerificationId);
@@ -266,17 +305,8 @@ export default function CheckoutPaymentScreen() {
     setIsProcessing(true);
     setPaymentError(null);
 
-    // Matching is by distance, so a request without a map position must not be
-    // sent with a made-up one. Ask the client to fix the location first.
     const latitude = job?.locationLatitude;
     const longitude = job?.locationLongitude;
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-      setIsProcessing(false);
-      setPaymentError(
-        'This request has no map location yet. Go back, set the service location (or use your current location), then pay.',
-      );
-      return;
-    }
     // The API refuses a job described in fewer than 10 characters; catch it before charging.
     const description = (job?.problem || '').trim();
     if (description.length < 10) {
@@ -313,9 +343,9 @@ export default function CheckoutPaymentScreen() {
         ...(verificationId ? { phoneVerificationId: verificationId } : {}),
         serviceCategoryId: targetServiceCategoryId,
         description,
-        locationAddress: job?.locationLabel?.trim() || `${latitude}, ${longitude}`,
-        latitude: latitude as number,
-        longitude: longitude as number,
+        locationAddress: job?.locationLabel?.trim() || '',
+        ...(typeof latitude === 'number' &&
+          typeof longitude === 'number' && { latitude, longitude }),
         requestType: job?.type === 'SOS' ? 'SOS' : 'NORMAL',
         ...(photos.length ? { photos } : {}),
         ...(video ? { video } : {}),
@@ -368,12 +398,79 @@ export default function CheckoutPaymentScreen() {
     }
   };
 
+  const resumeApprovedRequest = async (backendJobId: string) => {
+    setIsProcessing(true);
+    setPaymentError(null);
+    try {
+      const existing = await fetchCustomerJob(backendJobId);
+      if (existing.requestType === 'SOS') {
+        await paymentClaim.clear();
+        router.replace({
+          pathname: '/checkout/sos-dispatch',
+          params: { requestId: existing.id, dispatchJobId: existing.id },
+        });
+        return;
+      }
+
+      const selectedTechnicianId = params.technicianId || job?.technician?.id;
+      const routedTechnicianId =
+        existing.activeOffer?.technicianId ?? existing.currentTechnician?.id;
+      if (routedTechnicianId) {
+        await paymentClaim.clear();
+        openPaidChat(router, {
+          id: existing.id,
+          requestId: existing.id,
+          firstMessage: 'true',
+          technicianId: routedTechnicianId,
+        });
+        return;
+      }
+      if (existing.status !== 'OPEN') {
+        throw new Error('This paid request is no longer open for technician dispatch.');
+      }
+      if (!selectedTechnicianId) {
+        throw new Error('Your payment is approved, but no technician is selected for this request.');
+      }
+
+      await proposeTechnicianToJob(existing.id, selectedTechnicianId);
+      await paymentClaim.clear();
+      openPaidChat(router, {
+        id: existing.id,
+        requestId: existing.id,
+        firstMessage: 'true',
+        technicianId: selectedTechnicianId,
+      });
+    } catch (error) {
+      setPaymentError(
+        error instanceof Error ? error.message : 'The approved request could not be sent. Please retry.',
+      );
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
   /** "I have paid": report the payment so an admin can match it. */
   const handleReportPaid = async () => {
     setPaymentError(null);
-    const payer = cleanAndNormalizePhone(phoneNumber);
-    if (payer.replace(/\D/g, '').length < 9) {
-      setPaymentError('Enter the mobile money number you paid from.');
+    const payer = paymentReference.trim();
+    if (!paymentMethods.methods.some((method) => method.method === payMethod)) {
+      setPaymentError('No enabled payment method is available. Refresh and try again later.');
+      return;
+    }
+    if (payer.length < 2) {
+      setPaymentError(
+        isMobileMoneyMethod
+          ? 'Enter the phone number or transaction reference for your payment.'
+          : 'Enter the transaction reference for your payment.',
+      );
+      return;
+    }
+    if (!phoneNumber.trim()) {
+      setPaymentError('Enter a phone number so we can verify it before sending your request.');
+      return;
+    }
+    if (!account?.phone?.trim()) {
+      setPaymentError('Add a phone number to your account before reporting a payment. Admin approval requires an account phone number.');
       return;
     }
     try {
@@ -393,13 +490,24 @@ export default function CheckoutPaymentScreen() {
     }
   };
 
-  // Once an admin confirms the payment, send the request with it (once; the
-  // status card offers "Send my request" if that attempt fails).
+  // Once an admin confirms the payment, send or resume the request exactly once.
   const approvedClaim = paymentClaim.claim?.status === 'APPROVED' ? paymentClaim.claim : null;
   const continueWithClaim = () => {
     const payment = approvedClaim?.bookingPayment;
-    if (!approvedClaim || !payment || payment.jobId) return;
+    if (!approvedClaim || !payment) return;
     continuedClaimRef.current = approvedClaim.id;
+    if (payment.jobId) {
+      if (approvedClaim.requestType === 'SOS') {
+        void paymentClaim.clear();
+        router.replace({
+          pathname: '/checkout/sos-dispatch',
+          params: { requestId: payment.jobId, dispatchJobId: payment.jobId },
+        });
+      } else {
+        void resumeApprovedRequest(payment.jobId);
+      }
+      return;
+    }
     void handlePay({
       kind: 'claim',
       paymentId: payment.id,
@@ -412,7 +520,12 @@ export default function CheckoutPaymentScreen() {
     continueWithClaim();
     // handlePay reads the latest state itself; only a newly approved claim should trigger it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [approvedClaim?.id, approvedClaim?.bookingPayment?.id]);
+  }, [
+    approvedClaim?.id,
+    approvedClaim?.bookingPayment?.id,
+    approvedClaim?.bookingPayment?.jobId,
+    approvedClaim?.requestType,
+  ]);
 
   const claimOpen = paymentClaim.claim !== null;
 
@@ -589,13 +702,23 @@ export default function CheckoutPaymentScreen() {
 
         {/* Payment Methods */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Pay with mobile money</Text>
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Payment methods</Text>
         </View>
         <PayByCode
           method={payMethod}
           onMethodChange={setPayMethod}
-          payerNumber={phoneNumber}
-          onPayerNumberChange={setPhoneNumber}
+          options={paymentMethods.methods}
+          loading={paymentMethods.loading}
+          error={paymentMethods.error}
+          onRetry={paymentMethods.reload}
+          payerNumber={paymentReference}
+          onPayerNumberChange={(value) => {
+            setPaymentReference(value);
+            if (isMobileMoneyMethod) {
+              setPhoneNumber(cleanAndNormalizePhone(value));
+              setDevelopmentOtp(undefined);
+            }
+          }}
           amount={bookingAmount}
           disabled={claimOpen}
         />
@@ -628,7 +751,12 @@ export default function CheckoutPaymentScreen() {
               icon="checkmark-done"
               onPress={() => void handleReportPaid()}
               loading={paymentClaim.submitting}
-              disabled={isProcessing}
+              disabled={
+                isProcessing ||
+                paymentMethods.loading ||
+                paymentMethods.methods.length === 0 ||
+                !payMethod
+              }
               testID="i-have-paid-button"
             />
           )}
@@ -656,6 +784,17 @@ export default function CheckoutPaymentScreen() {
             <Text style={[styles.modalDesc, { color: colors.mutedForeground }]}>
               Enter the 6-digit code we sent to your phone to confirm this request.
             </Text>
+            {developmentOtp ? (
+              <View
+                accessibilityRole="text"
+                testID="booking-development-otp"
+                style={[styles.developmentOtp, { backgroundColor: colors.warningMuted, borderColor: colors.warning }]}
+              >
+                <Text style={[styles.developmentOtpLabel, { color: colors.mutedForeground }]}>DEVELOPMENT CODE</Text>
+                <Text selectable style={[styles.developmentOtpCode, { color: colors.foreground }]}>{developmentOtp}</Text>
+                <Text style={[styles.developmentOtpHint, { color: colors.mutedForeground }]}>Only returned by the development API.</Text>
+              </View>
+            ) : null}
             {otpError && (
               <Text style={{ color: colors.destructive, fontSize: 13, textAlign: 'center', marginTop: 4 }}>
                 {otpError}
@@ -698,6 +837,7 @@ export default function CheckoutPaymentScreen() {
                     try {
                       const res = await requestPhoneVerification(cleanAndNormalizePhone(phoneNumber));
                       setPhoneVerificationId(res.verificationId);
+                      setDevelopmentOtp(res.developmentOtp);
                       setOtpSentAt(new Date().toISOString());
                     } catch (e: any) {
                       setOtpError(e?.message || 'Failed to resend verification code.');
@@ -947,6 +1087,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 18,
+  },
+  developmentOtp: {
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+    marginTop: 10,
+    width: '100%',
+  },
+  developmentOtpLabel: {
+    fontFamily: 'Inter_700Bold',
+    fontSize: 11,
+    letterSpacing: 1,
+  },
+  developmentOtpCode: {
+    fontFamily: 'Inter_700Bold',
+    fontSize: 28,
+    letterSpacing: 8,
+  },
+  developmentOtpHint: {
+    fontFamily: 'Inter_400Regular',
+    fontSize: 12,
+    textAlign: 'center',
   },
   successIconCircle: {
     width: 64,

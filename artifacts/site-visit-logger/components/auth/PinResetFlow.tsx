@@ -35,6 +35,7 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
   const [digits, setDigits] = useState('');
   const [phone, setPhone] = useState(knownPhone ?? '');
   const [sentAt, setSentAt] = useState<string | null>(null);
+  const [developmentOtp, setDevelopmentOtp] = useState<string | undefined>();
   const [code, setCode] = useState('');
   const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -49,9 +50,10 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
     setBusy('send');
     setError('');
     try {
-      await requestLoginOtp(target);
+      const response = await requestLoginOtp(target);
       setPhone(cleanAndNormalizePhone(target));
       setSentAt(new Date().toISOString());
+      setDevelopmentOtp(response.developmentOtp);
       setCode('');
     } catch (problem) {
       setError(errorText(problem, 'We could not send a code. Try again.'));
@@ -145,6 +147,18 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
         ) : null}
       </View>
 
+      {developmentOtp ? (
+        <View
+          accessibilityRole="text"
+          testID="reset-development-otp"
+          style={[styles.developmentOtp, { backgroundColor: colors.warningMuted, borderColor: colors.warning }]}
+        >
+          <Text style={[styles.developmentOtpLabel, { color: colors.mutedForeground }]}>DEVELOPMENT CODE</Text>
+          <Text selectable style={[styles.developmentOtpCode, { color: colors.foreground }]}>{developmentOtp}</Text>
+          <Text style={[styles.developmentOtpHint, { color: colors.mutedForeground }]}>This code is provided by the development API only.</Text>
+        </View>
+      ) : null}
+
       <View style={styles.field}>
         <PinField
           value={code}
@@ -216,6 +230,10 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
 const styles = StyleSheet.create({
   label: { fontFamily: 'Inter_600SemiBold', fontSize: 13, marginTop: 18, marginBottom: 8 },
   phoneCard: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 14, padding: 14, marginTop: 14 },
+  developmentOtp: { alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 16, padding: 16, marginTop: 16 },
+  developmentOtpLabel: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1 },
+  developmentOtpCode: { fontFamily: 'Inter_700Bold', fontSize: 30, letterSpacing: 8 },
+  developmentOtpHint: { fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 17, textAlign: 'center' },
   phoneCardText: { flex: 1, fontFamily: 'Inter_400Regular', fontSize: 14, lineHeight: 20 },
   bold: { fontFamily: 'Inter_700Bold' },
   field: { marginTop: 16 },

@@ -39,3 +39,5 @@ yarn-error.*
 .vercel
 
 .env
+google-services.json
+GoogleService-Info.plist

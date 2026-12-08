@@ -48,15 +48,16 @@ export default function VerifyPhoneScreen() {
   const { requestPhoneVerification, verifyPhoneOtp } = useFundi();
 
   // Initial phone determination
-  const initialRawPhone = params.phone || account?.phone || '0788123456';
+  const initialRawPhone = params.phone || account?.phone || '';
   const initialNormalized = cleanAndNormalizePhone(initialRawPhone);
 
   const [phone, setPhone] = useState(initialNormalized);
-  const [isEditingPhone, setIsEditingPhone] = useState(false);
+  const [isEditingPhone, setIsEditingPhone] = useState(!initialNormalized);
   const [phoneInput, setPhoneInput] = useState(initialNormalized);
 
   const [verificationId, setVerificationId] = useState<string | null>(null);
   const [code, setCode] = useState('');
+  const [developmentOtp, setDevelopmentOtp] = useState<string | undefined>();
   const [sentAt, setSentAt] = useState(() => new Date().toISOString());
   const [isRequesting, setIsRequesting] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
@@ -86,6 +87,7 @@ export default function VerifyPhoneScreen() {
     try {
       const response = await requestPhoneVerification(formatted);
       setVerificationId(response.verificationId);
+      setDevelopmentOtp(response.developmentOtp);
       setSentAt(new Date().toISOString());
       setInfoMessage(`Verification code sent to ${formatted}`);
       await notify('success');
@@ -126,12 +128,21 @@ export default function VerifyPhoneScreen() {
           });
           return;
         }
+        if (!phone) {
+          if (active) {
+            setIsEditingPhone(true);
+            setInfoMessage('Add a phone number to verify before continuing with your first booking.');
+            setCheckingStatus(false);
+            setIsRequesting(false);
+          }
+          return;
+        }
       } catch {
         // Status unavailable: fall back to verifying with a code.
       }
       if (!active) return;
       setCheckingStatus(false);
-      await sendVerificationCode(phone);
+      if (phone) await sendVerificationCode(phone);
     })();
     return () => {
       active = false;
@@ -253,7 +264,9 @@ export default function VerifyPhoneScreen() {
         <PageHeading
           eyebrow="SECURITY VERIFICATION"
           title="Verify Your Phone"
-          subtitle={`We protect your service booking with phone verification. A ${OTP_LENGTH}-digit code was sent via SMS.`}
+          subtitle={verificationId
+            ? `Enter the ${OTP_LENGTH}-digit code sent by SMS to verify this number for your booking.`
+            : 'Add a phone number and verify it to continue with your booking.'}
         />
 
         {/* Phone display / edit card */}
@@ -278,7 +291,11 @@ export default function VerifyPhoneScreen() {
                       { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background },
                     ]}
                     value={phoneInput}
-                    onChangeText={setPhoneInput}
+                    onChangeText={(value) => {
+                      setPhoneInput(value);
+                      setDevelopmentOtp(undefined);
+                      setError(null);
+                    }}
                     placeholder="+250 788 123 456"
                     placeholderTextColor={colors.mutedForeground}
                     keyboardType="phone-pad"
@@ -315,6 +332,18 @@ export default function VerifyPhoneScreen() {
             <Text style={[styles.bannerText, { color: colors.primary }]}>{infoMessage}</Text>
           </View>
         )}
+
+        {developmentOtp ? (
+          <View
+            accessibilityRole="text"
+            testID="job-development-otp"
+            style={[styles.developmentOtp, { backgroundColor: colors.warningMuted, borderColor: colors.warning }]}
+          >
+            <Text style={[styles.developmentOtpLabel, { color: colors.mutedForeground }]}>DEVELOPMENT CODE</Text>
+            <Text selectable style={[styles.developmentOtpCode, { color: colors.foreground }]}>{developmentOtp}</Text>
+            <Text style={[styles.developmentOtpHint, { color: colors.mutedForeground }]}>Shown only by the development API.</Text>
+          </View>
+        ) : null}
 
         {/* Error Banner */}
         {error && (
@@ -536,6 +565,10 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginLeft: 6,
   },
+  developmentOtp: { alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 16, padding: 16, marginBottom: 16 },
+  developmentOtpLabel: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1 },
+  developmentOtpCode: { fontFamily: 'Inter_700Bold', fontSize: 30, letterSpacing: 8 },
+  developmentOtpHint: { fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 17, textAlign: 'center' },
   otpSection: {
     marginTop: 10,
     marginBottom: 24,

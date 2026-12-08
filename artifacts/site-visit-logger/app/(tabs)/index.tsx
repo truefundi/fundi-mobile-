@@ -101,6 +101,8 @@ export default function HomeScreen({
       recent: jobs.filter((job) => job.status === 'COMPLETED').slice(0, 3),
     };
   }, [jobs]);
+  const featuredServices = search.services.slice(0, HOME_SERVICE_COUNT);
+  const useTwoServiceColumns = featuredServices.length > 4;
 
   const isSearching = search.isFiltering;
   const hasQuery = search.query.trim().length > 0;

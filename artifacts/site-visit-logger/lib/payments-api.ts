@@ -29,6 +29,23 @@ export interface PaymentQuote {
   total: number;
 }
 
+export interface CustomerPaymentMethod {
+  code: string;
+  name: string;
+  paymentCode: string | null;
+  instructions: string | null;
+}
+
+export async function fetchPaymentMethods(): Promise<CustomerPaymentMethod[]> {
+  const methods = await apiRequest<CustomerPaymentMethod[]>('/api/v1/payments/methods', {
+    authenticated: true,
+  });
+  if (!Array.isArray(methods)) {
+    throw new Error('The server returned an invalid payment-method list.');
+  }
+  return methods;
+}
+
 export async function fetchPaymentQuote(
   serviceCategoryId: string,
   requestType: BookingRequestType = 'NORMAL',
@@ -87,7 +104,7 @@ export function customerCharges(quote: PaymentQuote | null | undefined): Payment
 }
 
 /** How the customer paid outside the app. */
-export type PaymentClaimMethod = 'MTN' | 'AIRTEL';
+export type PaymentClaimMethod = string;
 
 /**
  * "I have paid": a customer's report of a booking fee paid to Fundi's mobile
@@ -99,7 +116,7 @@ export interface PaymentClaim {
   serviceCategoryId: string;
   requestType: BookingRequestType;
   amount: number;
-  paymentMethod: PaymentClaimMethod | 'CREDIT_CARD';
+  paymentMethod: PaymentClaimMethod;
   paymentNumber: string;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   reviewNote: string | null;
