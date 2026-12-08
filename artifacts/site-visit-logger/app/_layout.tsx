@@ -130,6 +130,7 @@ function RootLayoutNav() {
         <Stack.Screen name="job/[id]" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="invoice/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="payments" options={{ headerShown: false }} />
+        <Stack.Screen name="my-ratings" options={{ headerShown: false }} />
         <Stack.Screen name="company" options={{ headerShown: false }} />
         <Stack.Screen name="add-service" options={{ headerShown: false }} />
         <Stack.Screen name="disputes" options={{ headerShown: false }} />

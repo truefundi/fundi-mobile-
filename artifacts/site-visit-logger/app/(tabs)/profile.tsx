@@ -38,11 +38,14 @@ type Link = {
   label: string;
   /** Omitted for the areas that arrive with the accounts release. */
   href?: Href;
+  /** Shown only to people with a technician profile. */
+  technicianOnly?: boolean;
 };
 
 const LINKS: Link[] = [
   { icon: 'person-outline', label: 'Edit profile', href: '/profile-edit' },
   { icon: 'briefcase-outline', label: 'My services', href: '/activity' },
+  { icon: 'star-outline', label: 'My ratings & reviews', href: '/my-ratings' as any, technicianOnly: true },
   { icon: 'shield-checkmark-outline', label: 'Disputes & Disagreements', href: '/disputes' as any },
   { icon: 'card-outline', label: 'Payments', href: '/payments' },
   { icon: 'notifications-outline', label: 'Notifications', href: '/notifications' },
@@ -80,6 +83,7 @@ export default function ProfileScreen() {
   } = useWork();
   const missingApprovalItems = verificationChecklist?.items.filter((item) => !item.satisfied) ?? [];
   const hasTechnicianProfile = Boolean(profile);
+  const links = LINKS.filter((link) => !link.technicianOnly || hasTechnicianProfile);
   // Only approved services get jobs.
   const approvedTrades = (profile?.serviceExperiences ?? []).filter((exp) => exp.status === 'APPROVED').length;
   // Approved technicians add services one at a time; each is reviewed on its own.
@@ -730,7 +734,7 @@ export default function ProfileScreen() {
 
       <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Account</Text>
       <View style={[styles.linkCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        {LINKS.map((link, index) => {
+        {links.map((link, index) => {
           const available = !!link.href;
           const row = (
             <>
@@ -745,7 +749,7 @@ export default function ProfileScreen() {
               )}
             </>
           );
-          const border = index < LINKS.length - 1 ? { borderBottomColor: colors.border, borderBottomWidth: 1 } : null;
+          const border = index < links.length - 1 ? { borderBottomColor: colors.border, borderBottomWidth: 1 } : null;
 
           // Rows without a destination stay visibly inert rather than silently doing nothing.
           if (!available) {
