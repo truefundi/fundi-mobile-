@@ -17,6 +17,12 @@ export const PENDING_KEY = '@fundi/pending-verification';
 
 export const JOBS_KEY_PREFIX = '@fundi/jobs/';
 
+/** Theme preference storage key ('light' | 'dark' | 'system'). */
+export const THEME_KEY = '@fundi/theme';
+
+/** Dispute records submitted by clients and technicians. */
+export const DISPUTES_KEY = '@fundi/disputes';
+
 /** Where one account's jobs live. */
 export function jobsKey(phone: string): string {
   return `${JOBS_KEY_PREFIX}${phone}`;
@@ -28,4 +34,23 @@ export const LEGACY_JOBS_KEY = '@fundi/jobs';
 /** Which side of the marketplace an account is viewing, and its work state. */
 export function workKey(phone: string): string {
   return `@fundi/work/${phone}`;
+}
+
+/**
+ * What the customer changed about themselves on this device — picture, name,
+ * area, saved places and preferences — until the backend's `PATCH /me` and
+ * upload endpoints exist. Kept apart from the session, which the server owns.
+ */
+export function profileKey(phone: string): string {
+  return `@fundi/profile/${phone}`;
+}
+
+/** A technician's own job list on this device. */
+export function techJobsKey(phone: string): string {
+  return `@fundi/technician-jobs/${phone}`;
+}
+
+/** Every per-number key; moved together when an account switches to a newly verified number. */
+export function phoneScopedKeys(phone: string): string[] {
+  return [jobsKey(phone), workKey(phone), profileKey(phone), techJobsKey(phone)];
 }

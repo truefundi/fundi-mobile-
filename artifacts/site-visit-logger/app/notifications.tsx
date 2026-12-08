@@ -1,192 +1,262 @@
-import { Feather, Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { JobStatus } from '@/constants/jobs';
-import { WorkAlerts } from '@/components/work/WorkAlerts';
-import { WorkLocked } from '@/components/work/WorkLocked';
+import { BackButton } from '@/components/ui/BackButton';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { LoadingState } from '@/components/ui/LoadingState';
+import { shortDate } from '@/components/jobs/JobListItem';
+import type { Job } from '@/constants/jobs';
+import { useFundi } from '@/context/FundiContext';
+import { useNotifications, type NotificationGroup } from '@/context/NotificationContext';
 import { useWork } from '@/context/WorkContext';
 import { useColors } from '@/hooks/useColors';
-import { useFundi } from '@/context/FundiContext';
+import { getServiceIcon } from '@/lib/categories-api';
+import type { NotificationKind } from '@/lib/notifications-api';
 
-/** Icon per journey event, so each update is recognisable at a glance. */
-const STATUS_ICON: Partial<Record<JobStatus, keyof typeof Ionicons.glyphMap>> = {
-  REQUESTED: 'paper-plane-outline',
-  MATCHING: 'search-outline',
-  OFFERED: 'person-add-outline',
-  ACCEPTED: 'checkmark-circle-outline',
-  VISIT_PAID: 'card-outline',
-  EN_ROUTE: 'navigate-outline',
-  ARRIVED: 'location-outline',
-  DIAGNOSING: 'build-outline',
-  DIAGNOSIS_COMPLETE: 'clipboard-outline',
-  QUOTE_PENDING: 'document-text-outline',
-  QUOTE_APPROVED: 'thumbs-up-outline',
-  REPAIR_IN_PROGRESS: 'construct-outline',
-  ADDITIONAL_APPROVAL_REQUIRED: 'alert-circle-outline',
-  REPAIR_COMPLETED: 'checkmark-done-outline',
-  PAYMENT_PENDING: 'wallet-outline',
-  PAYMENT_REPORTED: 'receipt-outline',
-  COMPLETED: 'star-outline',
-  CANCELLED: 'close-circle-outline',
+/** Icon for an update that is not tied to a known job. */
+const KIND_ICON: Record<NotificationKind, keyof typeof Ionicons.glyphMap> = {
+  JOB_OFFER: 'briefcase-outline',
+  JOB_ASSIGNED: 'person-add-outline',
+  JOB_ACCEPTED: 'checkmark-circle-outline',
+  JOB_COMPLETED: 'checkmark-done-outline',
+  JOB_CANCELLED: 'close-circle-outline',
+  CONVERSATION_MESSAGE: 'chatbubble-ellipses-outline',
+  OFFER_SENT: 'pricetag-outline',
+  OFFER_ACCEPTED: 'ribbon-outline',
+  OFFER_DECLINED: 'close-circle-outline',
+  DISPUTE_OPENED: 'alert-circle-outline',
+  DISPUTE_RESOLVED: 'shield-checkmark-outline',
+  DOCUMENT_APPROVED: 'document-text-outline',
+  DOCUMENT_REJECTED: 'document-text-outline',
+  BROADCAST: 'megaphone-outline',
+  SYSTEM: 'information-circle-outline',
 };
 
-/** Stages still waiting on the customer, highlighted at the top of the feed. */
-const NEEDS_ACTION: JobStatus[] = ['OFFERED', 'ACCEPTED', 'QUOTE_PENDING', 'ADDITIONAL_APPROVAL_REQUIRED', 'REPAIR_COMPLETED', 'PAYMENT_PENDING'];
-
+/**
+ * The account's notifications from the server, one entry per job: the newest
+ * update on top and a count of the others, so following a job never floods
+ * the list. Opening an entry marks it read and goes to the job's chat.
+ */
 export default function NotificationsScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { events, jobs, isHydrated } = useFundi();
+  const { groups, unreadCount, isHydrated, loadError, refresh, markGroupRead, markAllRead } = useNotifications();
+  const { jobs } = useFundi();
+  const { offers, mine, done, cancelled } = useWork();
+  const [refreshing, setRefreshing] = useState(false);
 
-  const { mode, status } = useWork();
-  const working = mode === 'working' && status === 'verified';
-  // In working mode but not cleared yet: say so rather than showing customer screens.
-  const locked = mode === 'working' && status !== 'verified';
-  const inWork = mode === 'working';
+  // Fresh on every visit.
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+    }, [refresh]),
+  );
 
-  const actionable = jobs.filter((job) => NEEDS_ACTION.includes(job.status));
+  const jobById = useMemo(() => {
+    const map = new Map<string, Job>();
+    for (const job of [...jobs, ...offers, ...mine, ...done, ...cancelled]) map.set(job.id, job);
+    return map;
+  }, [jobs, offers, mine, done, cancelled]);
+
+  const fresh = groups.filter((group) => group.unread > 0);
+  const earlier = groups.filter((group) => group.unread === 0);
+
+  const open = (group: NotificationGroup) => {
+    markGroupRead(group);
+    if (group.jobId) {
+      router.push({ pathname: '/chat/[id]', params: { id: group.jobId } });
+    } else if (group.latest.type === 'DOCUMENT_APPROVED' || group.latest.type === 'DOCUMENT_REJECTED') {
+      router.navigate('/');
+    }
+  };
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await refresh();
+    setRefreshing(false);
+  };
 
   return (
-    <ScrollView
-      style={[styles.screen, { backgroundColor: colors.background }]}
-      contentContainerStyle={{ paddingTop: Platform.OS === 'web' ? 67 : insets.top + 12, paddingBottom: Platform.OS === 'web' ? 34 : insets.bottom + 30 }}
-      showsVerticalScrollIndicator={false}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Go back"
-        testID="notifications-back-button"
-        onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-        style={styles.backButton}
-      >
-        <Feather name="arrow-left" size={21} color={colors.foreground} />
-      </Pressable>
-
-      <View style={styles.headerRow}>
-        <View>
-          <Text style={[styles.eyebrow, { color: colors.primary }]}>{inWork ? 'YOUR WORK' : 'KEEP IN THE LOOP'}</Text>
-          <Text style={[styles.title, { color: colors.foreground }]}>Notifications</Text>
-        </View>
-        <Feather name="bell" size={20} color={colors.mutedForeground} />
+    <View style={[styles.screen, { backgroundColor: colors.background }]}>
+      <View style={[styles.header, { paddingTop: Platform.OS === 'web' ? 18 : insets.top + 8 }]}>
+        <BackButton onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} testID="notifications-back-button" />
+        <Text style={[styles.title, { color: colors.foreground }]}>Notifications</Text>
+        {unreadCount > 0 ? (
+          <Pressable accessibilityRole="button" onPress={markAllRead} hitSlop={8} testID="notifications-mark-all-read">
+            <Text style={[styles.markAll, { color: colors.primary }]}>Mark all read</Text>
+          </Pressable>
+        ) : (
+          <View style={styles.headerSpacer} />
+        )}
       </View>
 
-      {working ? (
-        <WorkAlerts />
-      ) : locked ? (
-        <WorkLocked />
-      ) : (
-        <>
-      {actionable.length > 0 ? (
-        <Pressable
-          accessibilityRole="button"
-          testID="notifications-action-banner"
-          onPress={() => router.push(`/job/${actionable[0]!.id}`)}
-          style={({ pressed }) => [styles.actionBanner, { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 }]}
-        >
-          <View style={[styles.actionIcon, { backgroundColor: colors.primaryForeground }]}>
-            <Ionicons name="alert-circle" size={18} color={colors.primary} />
-          </View>
-          <View style={styles.actionCopy}>
-            <Text style={[styles.actionTitle, { color: colors.primaryForeground }]}>
-              {actionable.length === 1 ? '1 job needs you' : `${actionable.length} jobs need you`}
-            </Text>
-            <Text style={[styles.actionText, { color: colors.secondary }]} numberOfLines={1}>
-              {actionable[0]!.service} · tap to continue
-            </Text>
-          </View>
-          <Feather name="chevron-right" size={18} color={colors.primaryForeground} />
-        </Pressable>
-      ) : (
-        <View style={[styles.unreadBanner, { backgroundColor: colors.secondary }]}>
-          <View style={[styles.unreadIcon, { backgroundColor: colors.primary }]}>
-            <Ionicons name="notifications-outline" size={17} color={colors.primaryForeground} />
-          </View>
-          <Text style={[styles.unreadText, { color: colors.foreground }]}>You are all caught up on important updates.</Text>
-        </View>
-      )}
-
-      {!isHydrated ? null : events.length === 0 ? (
-        <View style={[styles.empty, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={[styles.emptyIcon, { backgroundColor: colors.secondary }]}>
-            <Ionicons name="notifications-off-outline" size={23} color={colors.primary} />
-          </View>
-          <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Nothing yet</Text>
-          <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-            Updates about matching, arrival, quotes and payments will appear here as your job moves along.
-          </Text>
-        </View>
-      ) : (
-        events.map((event) => (
-          <Pressable
-            key={event.id}
-            accessibilityRole="button"
-            accessibilityLabel={event.title}
-            testID={`notification-${event.id}`}
-            onPress={() => router.push(`/job/${event.jobId}`)}
-            style={({ pressed }) => [styles.alertCard, { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.75 : 1 }]}
-          >
-            <View style={[styles.alertIcon, { backgroundColor: colors.secondary }]}>
-              <Ionicons name={STATUS_ICON[event.status] ?? 'information-circle-outline'} size={20} color={colors.primary} />
-            </View>
-            <View style={styles.alertCopy}>
-              <View style={styles.alertTitleRow}>
-                <Text style={[styles.alertTitle, { color: colors.foreground }]} numberOfLines={1}>
-                  {event.title}
-                </Text>
-                <Text style={[styles.alertTime, { color: colors.mutedForeground }]}>{relativeTime(event.at)}</Text>
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: Platform.OS === 'web' ? 34 : insets.bottom + 30 }]}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={colors.primary} />}
+      >
+        {!isHydrated ? (
+          <LoadingState label="Loading notifications…" />
+        ) : groups.length === 0 ? (
+          loadError ? (
+            <EmptyState
+              icon="wifi-off"
+              title="Couldn't load notifications"
+              text={loadError}
+              action={{ label: 'Try again', onPress: () => void refresh() }}
+            />
+          ) : (
+            <EmptyState
+              icon="bell"
+              title="You're all caught up"
+              text="Updates about your requests, prices and jobs will appear here."
+            />
+          )
+        ) : (
+          <>
+            {fresh.length > 0 ? (
+              <Section title="New" groups={fresh} jobById={jobById} onOpen={open} />
+            ) : (
+              <View style={[styles.caughtUp, { backgroundColor: colors.secondary }]}>
+                <Ionicons name="checkmark-circle" size={18} color={colors.success} />
+                <Text style={[styles.caughtUpText, { color: colors.foreground }]}>You're all caught up.</Text>
               </View>
-              <Text style={[styles.alertText, { color: colors.mutedForeground }]}>{event.text}</Text>
-              <Text style={[styles.alertService, { color: colors.primary }]}>{event.service}</Text>
-            </View>
-          </Pressable>
-        ))
-      )}
-        </>
-      )}
-    </ScrollView>
+            )}
+            {earlier.length > 0 ? <Section title="Earlier" groups={earlier} jobById={jobById} onOpen={open} /> : null}
+          </>
+        )}
+      </ScrollView>
+    </View>
   );
 }
 
-/** Short "3 min ago" style stamp for the feed. */
-function relativeTime(iso: string): string {
-  const seconds = Math.max(Math.floor((Date.now() - new Date(iso).getTime()) / 1000), 0);
-  if (seconds < 60) return 'Just now';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days === 1) return 'Yesterday';
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+function Section({
+  title,
+  groups,
+  jobById,
+  onOpen,
+}: {
+  title: string;
+  groups: NotificationGroup[];
+  jobById: Map<string, Job>;
+  onOpen: (group: NotificationGroup) => void;
+}) {
+  const colors = useColors();
+  return (
+    <View style={styles.section}>
+      <Text style={[styles.sectionTitle, { color: colors.mutedForeground }]}>{title.toUpperCase()}</Text>
+      <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        {groups.map((group, index) => (
+          <NotificationRow
+            key={group.key}
+            group={group}
+            job={group.jobId ? jobById.get(group.jobId) : undefined}
+            first={index === 0}
+            onPress={() => onOpen(group)}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function NotificationRow({
+  group,
+  job,
+  first,
+  onPress,
+}: {
+  group: NotificationGroup;
+  job?: Job;
+  first: boolean;
+  onPress: () => void;
+}) {
+  const colors = useColors();
+  const { latest } = group;
+  const unread = group.unread > 0;
+  const heading = job?.service ?? (group.jobId ? 'Your job' : latest.title);
+  const line = group.jobId ? latest.title : latest.body;
+  const detail = group.jobId ? latest.body : null;
+  const more = group.items.length - 1;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${heading}. ${latest.title}. ${latest.body}`}
+      onPress={onPress}
+      testID={`notification-${group.key}`}
+      style={({ pressed }) => [
+        styles.row,
+        !first && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+        { backgroundColor: pressed ? colors.secondary : unread ? colors.primary + '0D' : 'transparent' },
+      ]}
+    >
+      <View style={[styles.icon, { backgroundColor: colors.secondary }]}>
+        {job ? (
+          <MaterialCommunityIcons name={getServiceIcon(job.service) as any} size={20} color={colors.primary} />
+        ) : (
+          <Ionicons name={KIND_ICON[latest.type] ?? 'notifications-outline'} size={20} color={colors.primary} />
+        )}
+        {unread ? <View style={[styles.dot, { backgroundColor: colors.primary, borderColor: colors.card }]} /> : null}
+      </View>
+      <View style={styles.body}>
+        <View style={styles.topLine}>
+          <Text
+            style={[styles.heading, { color: colors.foreground, fontFamily: unread ? 'Inter_700Bold' : 'Inter_600SemiBold' }]}
+            numberOfLines={1}
+          >
+            {heading}
+          </Text>
+          <Text style={[styles.time, { color: unread ? colors.primary : colors.mutedForeground }]}>
+            {shortDate(latest.createdAt)}
+          </Text>
+        </View>
+        <Text
+          style={[styles.line, { color: colors.foreground, fontFamily: unread ? 'Inter_600SemiBold' : 'Inter_500Medium' }]}
+          numberOfLines={1}
+        >
+          {line}
+        </Text>
+        {detail ? (
+          <Text style={[styles.detail, { color: colors.mutedForeground }]} numberOfLines={2}>
+            {detail}
+          </Text>
+        ) : null}
+        {more > 0 ? (
+          <Text style={[styles.more, { color: colors.mutedForeground }]}>
+            {group.unread > 1 ? `${group.unread} new updates` : `+${more} earlier update${more === 1 ? '' : 's'}`}
+          </Text>
+        ) : null}
+      </View>
+      {group.jobId ? <Feather name="chevron-right" size={16} color={colors.mutedForeground} style={styles.chevron} /> : null}
+    </Pressable>
+  );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, paddingHorizontal: 20 },
-  headerRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
-  backButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', marginLeft: -8, marginBottom: 4 },
-  eyebrow: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1.5, marginBottom: 7 },
-  title: { fontFamily: 'Inter_700Bold', fontSize: 29, letterSpacing: -0.8 },
-  actionBanner: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 14, padding: 14, marginTop: 18, marginBottom: 14 },
-  actionIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  actionCopy: { flex: 1 },
-  actionTitle: { fontFamily: 'Inter_700Bold', fontSize: 14 },
-  actionText: { fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 2 },
-  unreadBanner: { flexDirection: 'row', alignItems: 'center', gap: 11, borderRadius: 14, padding: 14, marginTop: 18, marginBottom: 14 },
-  unreadIcon: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  unreadText: { fontFamily: 'Inter_500Medium', fontSize: 13, flex: 1 },
-  alertCard: { flexDirection: 'row', gap: 12, borderRadius: 16, borderWidth: 1, padding: 14, marginBottom: 10 },
-  alertIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  alertCopy: { flex: 1 },
-  alertTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  alertTitle: { fontFamily: 'Inter_700Bold', fontSize: 14, flex: 1 },
-  alertTime: { fontFamily: 'Inter_400Regular', fontSize: 11 },
-  alertText: { fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 18, marginTop: 3 },
-  alertService: { fontFamily: 'Inter_600SemiBold', fontSize: 11, marginTop: 6 },
-  empty: { borderRadius: 16, borderWidth: 1, padding: 22, alignItems: 'center' },
-  emptyIcon: { width: 50, height: 50, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  emptyTitle: { fontFamily: 'Inter_700Bold', fontSize: 16, marginTop: 13 },
-  emptyText: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 7 },
+  screen: { flex: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingBottom: 12 },
+  title: { flex: 1, fontFamily: 'Inter_700Bold', fontSize: 20, letterSpacing: -0.4 },
+  markAll: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
+  headerSpacer: { width: 1 },
+  content: { paddingHorizontal: 20, paddingTop: 4, gap: 18 },
+  caughtUp: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, padding: 14 },
+  caughtUpText: { fontFamily: 'Inter_500Medium', fontSize: 13 },
+  section: { gap: 8 },
+  sectionTitle: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 0.6 },
+  sectionCard: { borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
+  row: { flexDirection: 'row', gap: 12, paddingHorizontal: 14, paddingVertical: 13 },
+  icon: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  dot: { position: 'absolute', top: -2, right: -2, width: 11, height: 11, borderRadius: 6, borderWidth: 2 },
+  body: { flex: 1, minWidth: 0, gap: 2 },
+  topLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  heading: { flex: 1, fontSize: 14 },
+  time: { fontFamily: 'Inter_500Medium', fontSize: 11 },
+  line: { fontSize: 13 },
+  detail: { fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 17 },
+  more: { fontFamily: 'Inter_500Medium', fontSize: 11, marginTop: 3 },
+  chevron: { alignSelf: 'center' },
 });
