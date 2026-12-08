@@ -1,14 +1,17 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { PIN_LENGTH } from '@/constants/auth';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { groupDigits, nationalDigits, PIN_LENGTH } from '@/constants/auth';
 import { DEFAULT_COUNTRY, type Country } from '@/constants/countries';
-import { PhoneField } from '@/components/auth/PhoneField';
+import { AuthStepTransition, type TransitionDirection } from '@/components/auth/AuthStepTransition';
+import { CountryPickerModal } from '@/components/auth/CountryPickerModal';
+import { LanguageSwitcher } from '@/components/auth/LanguageSwitcher';
+import { SocialAuthButtons } from '@/components/auth/SocialAuthButtons';
 import { PinField } from '@/components/auth/PinField';
-import { BackButton } from '@/components/ui/BackButton';
-import { Button } from '@/components/ui/Button';
-import { PageHeading } from '@/components/ui/PageHeading';
+import { CountryFlag } from '@/components/ui/CountryFlag';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 import { useColors } from '@/hooks/useColors';
 
 type Props = {
@@ -16,39 +19,111 @@ type Props = {
   onLogin: () => void;
 };
 
+type RegisterStage = 'details' | 'pin' | 'confirmPin';
+
 /**
- * Registration: full name, phone number with country code, 5-digit PIN, and PIN confirmation.
- * Registers directly through backend PIN authentication API.
+ * Three-step Registration matching the clean reference layout:
+ * 1) Full name, split flag + phone number field, Terms checkbox -> Continue.
+ * 2) Create 5-digit PIN (single clean PIN box row) -> Continue.
+ * 3) Confirm 5-digit PIN (single clean PIN box row) -> Register.
  */
 export function RegisterStep({ onBack, onLogin }: Props) {
   const colors = useColors();
-  const { register } = useAuth();
+  const { isDark } = useTheme();
+  const { t } = useLanguage();
+  const { register, startGoogleRegistration, completeGoogleRegistration, appleRegister } = useAuth();
+  const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
 
+  const [stage, setStage] = useState<RegisterStage>('details');
+  const [stageDirection, setStageDirection] = useState<TransitionDirection>('forward');
   const [name, setName] = useState('');
   const [digits, setDigits] = useState('');
   const [selectedCountry, setSelectedCountry] = useState<Country>(DEFAULT_COUNTRY);
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Phone validation based on selected country
+  const fieldBg = isDark ? '#1c1c1e' : '#f1f5f9';
+  const checkboxBorder = isDark ? '#3f3f46' : '#cbd5e1';
+
   const minPhoneDigits = selectedCountry.nationalDigits ? selectedCountry.nationalDigits - 1 : 7;
   const phoneValid = digits.length >= minPhoneDigits;
+  const detailsReady = name.trim().length >= 3 && phoneValid && agreed;
 
-  // PIN validation
   const pinValid = pin.length === PIN_LENGTH;
   const confirmPinValid = confirmPin.length === PIN_LENGTH;
   const pinsMatch = pin === confirmPin;
   const pinMismatch = confirmPin.length === PIN_LENGTH && !pinsMatch;
+  const confirmReady = confirmPinValid && pinsMatch;
 
-  const ready = name.trim().length >= 3 && phoneValid && pinValid && confirmPinValid && pinsMatch;
+  const handleGoogleRegister = async () => {
+    setSocialLoading('google');
+    setError('');
+    try {
+      const draft = await startGoogleRegistration();
+      if (!draft) return;
+      const chosenName = name.trim() || draft.displayName || 'TapFundi User';
+      const cleanedDigits = digits.replace(/\D/g, '');
+      const fullPhone = cleanedDigits.length >= minPhoneDigits ? `${selectedCountry.dialCode}${cleanedDigits}` : undefined;
+      await completeGoogleRegistration(draft, chosenName, fullPhone);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google registration failed.');
+    } finally {
+      setSocialLoading(null);
+    }
+  };
+
+  const handleAppleRegister = async () => {
+    setSocialLoading('apple');
+    setError('');
+    try {
+      await appleRegister(name.trim() || undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Apple registration failed.');
+    } finally {
+      setSocialLoading(null);
+    }
+  };
+
+  const handleContinueDetails = () => {
+    if (!detailsReady) return;
+    setError('');
+    setStageDirection('forward');
+    setStage('pin');
+  };
+
+  const handleContinuePin = () => {
+    if (!pinValid) return;
+    setError('');
+    setConfirmPin('');
+    setStageDirection('forward');
+    setStage('confirmPin');
+  };
+
+  const handleBack = () => {
+    setError('');
+    if (stage === 'confirmPin') {
+      setConfirmPin('');
+      setStageDirection('back');
+      setStage('pin');
+      return;
+    }
+    if (stage === 'pin') {
+      setStageDirection('back');
+      setStage('details');
+      return;
+    }
+    onBack();
+  };
 
   const submit = async () => {
-    if (!ready || isSubmitting) return;
+    if (!confirmReady || isSubmitting) return;
 
     if (!pinsMatch) {
-      setError('PINs do not match. Please re-enter.');
+      setError(t.pinsMismatch);
       return;
     }
 
@@ -67,132 +142,412 @@ export function RegisterStep({ onBack, onLogin }: Props) {
 
   return (
     <View style={styles.step}>
-      <BackButton onPress={onBack} testID="register-back-button" />
-
-      <PageHeading
-        eyebrow="Create your account"
-        title="Register"
-        subtitle="Set up your profile and create a secure 5-digit PIN."
-        style={styles.heading}
-      />
-
-      {/* Full Name Field */}
-      <Text style={[styles.label, { color: colors.foreground }]}>Full name</Text>
-      <View style={[styles.nameField, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <Ionicons name="person-outline" size={20} color={colors.primary} />
-        <TextInput
-          accessibilityLabel="Full name"
-          testID="name-input"
-          value={name}
-          onChangeText={(value) => {
-            setName(value);
-            setError('');
-          }}
-          placeholder="First and last name"
-          placeholderTextColor={colors.mutedForeground}
-          returnKeyType="next"
-          autoCapitalize="words"
-          autoComplete="name"
-          textContentType="name"
-          autoFocus={Platform.OS !== 'web'}
-          style={[styles.nameInput, { color: colors.foreground }]}
-        />
+      <View style={styles.topBar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          testID="register-back-button"
+          onPress={handleBack}
+          hitSlop={12}
+          style={({ pressed }) => [styles.backBtn, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Feather name="chevron-left" size={28} color={colors.foreground} />
+        </Pressable>
+        {stage === 'details' ? <LanguageSwitcher /> : null}
       </View>
 
-      {/* Phone Number Field with Country Selector */}
-      <Text style={[styles.label, { color: colors.foreground }]}>Phone number</Text>
-      <PhoneField
-        value={digits}
-        onChange={(value) => {
-          setDigits(value);
-          setError('');
-        }}
-        selectedCountry={selectedCountry}
-        onCountryChange={(country) => {
+      <AuthStepTransition stepKey={stage} direction={stageDirection} style={styles.stageContainer}>
+        {stage === 'details' ? (
+          <>
+            <View style={styles.main}>
+              <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
+                {t.registerTitle}
+              </Text>
+              <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
+                {t.registerSubtitle}
+              </Text>
+
+              <View style={[styles.inputBox, { backgroundColor: fieldBg }]}>
+                <Feather name="user" size={19} color={colors.mutedForeground} />
+                <TextInput
+                  accessibilityLabel={t.fullNamePlaceholder}
+                  testID="name-input"
+                  value={name}
+                  onChangeText={(value) => {
+                    setName(value);
+                    setError('');
+                  }}
+                  placeholder={t.fullNamePlaceholder}
+                  placeholderTextColor={colors.mutedForeground}
+                  returnKeyType="next"
+                  autoCapitalize="words"
+                  autoComplete="name"
+                  textContentType="name"
+                  style={[styles.textInput, { color: colors.foreground }]}
+                />
+              </View>
+
+              <View style={styles.phoneRow}>
+                <Pressable
+                  onPress={() => setPickerVisible(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Select country calling code"
+                  style={({ pressed }) => [
+                    styles.flagBox,
+                    { backgroundColor: fieldBg, opacity: pressed ? 0.75 : 1 },
+                  ]}
+                >
+                  <CountryFlag code={selectedCountry.code} fallbackEmoji={selectedCountry.flag} size={22} />
+                </Pressable>
+
+                <View style={[styles.phoneInputBox, { backgroundColor: fieldBg }]}>
+                  <Text style={[styles.dialPrefix, { color: digits ? colors.foreground : colors.mutedForeground }]}>
+                    {selectedCountry.dialCode}
+                  </Text>
+                  <TextInput
+                    accessibilityLabel="Phone number"
+                    testID="register-phone-input"
+                    value={groupDigits(digits)}
+                    onChangeText={(entered) => {
+                      setDigits(nationalDigits(entered, selectedCountry.nationalDigits));
+                      setError('');
+                    }}
+                    placeholder={selectedCountry.sampleNumber ?? '789 534 491'}
+                    placeholderTextColor={colors.mutedForeground}
+                    keyboardType="phone-pad"
+                    textContentType="telephoneNumber"
+                    autoComplete="tel"
+                    returnKeyType="done"
+                    onSubmitEditing={handleContinueDetails}
+                    style={[styles.textInput, { color: colors.foreground }]}
+                  />
+                </View>
+              </View>
+
+              {error ? (
+                <Text testID="register-error" style={[styles.error, { color: colors.destructive }]}>
+                  {error}
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={styles.footer}>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: agreed }}
+                testID="register-terms-checkbox"
+                onPress={() => setAgreed((prev) => !prev)}
+                style={styles.termsRow}
+              >
+                <View
+                  style={[
+                    styles.checkbox,
+                    {
+                      borderColor: agreed ? colors.primary : checkboxBorder,
+                      backgroundColor: agreed ? colors.primary : 'transparent',
+                    },
+                  ]}
+                >
+                  {agreed ? <Feather name="check" size={14} color={colors.primaryForeground} /> : null}
+                </View>
+                <Text style={[styles.termsText, { color: colors.foreground }]}>
+                  {t.agreePrefix}
+                  <Text style={{ color: colors.primary }}>{t.termsOfService}</Text>
+                  {t.agreeMid1}
+                  <Text style={{ color: colors.primary }}>{t.privacyPolicy}</Text>
+                  {t.agreeMid2}
+                  <Text style={{ color: colors.primary }}>{t.communityGuidelines}</Text>.
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t.continue}
+                accessibilityState={{ disabled: !detailsReady }}
+                testID="register-continue-button"
+                onPress={handleContinueDetails}
+                disabled={!detailsReady}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  {
+                    backgroundColor: colors.primary,
+                    opacity: !detailsReady ? 0.45 : pressed ? 0.88 : 1,
+                    transform: [{ scale: pressed && detailsReady ? 0.985 : 1 }],
+                  },
+                ]}
+              >
+                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
+              </Pressable>
+
+              <SocialAuthButtons
+                onGoogle={() => void handleGoogleRegister()}
+                onApple={() => void handleAppleRegister()}
+                loadingProvider={socialLoading}
+              />
+
+              <View style={styles.switchRow}>
+                <Text style={[styles.switchText, { color: colors.mutedForeground }]}>{t.alreadyHaveAccount}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t.logIn}
+                  testID="go-to-login-button"
+                  onPress={onLogin}
+                  hitSlop={10}
+                  style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+                >
+                  <Text style={[styles.switchAction, { color: colors.primary }]}>{t.logIn}</Text>
+                </Pressable>
+              </View>
+            </View>
+          </>
+        ) : stage === 'pin' ? (
+          <>
+            <View style={styles.pinMain}>
+              <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
+                {t.createPinTitle}
+              </Text>
+              <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
+                {t.createPinSubtitle}
+              </Text>
+
+              <PinField
+                value={pin}
+                onChange={(val) => {
+                  setPin(val);
+                  setError('');
+                }}
+                testID="create-pin-input"
+              />
+
+              {error ? (
+                <Text testID="register-error" style={[styles.error, { color: colors.destructive }]}>
+                  {error}
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={styles.footer}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t.continue}
+                accessibilityState={{ disabled: !pinValid }}
+                testID="register-pin-continue-button"
+                onPress={handleContinuePin}
+                disabled={!pinValid}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  {
+                    backgroundColor: colors.primary,
+                    opacity: !pinValid ? 0.45 : pressed ? 0.88 : 1,
+                    transform: [{ scale: pressed && pinValid ? 0.985 : 1 }],
+                  },
+                ]}
+              >
+                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : (
+          <>
+            <View style={styles.pinMain}>
+              <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
+                {t.confirmPinTitle}
+              </Text>
+              <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
+                {t.confirmPinSubtitle}
+              </Text>
+
+              <PinField
+                value={confirmPin}
+                onChange={(val) => {
+                  setConfirmPin(val);
+                  setError('');
+                }}
+                error={pinMismatch ? t.pinsMismatch : undefined}
+                testID="confirm-pin-input"
+              />
+
+              {error ? (
+                <Text testID="register-error" style={[styles.error, { color: colors.destructive }]}>
+                  {error}
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={styles.footer}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t.register}
+                accessibilityState={{ disabled: !confirmReady || isSubmitting, busy: isSubmitting }}
+                testID="register-button"
+                onPress={submit}
+                disabled={!confirmReady || isSubmitting}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  {
+                    backgroundColor: colors.primary,
+                    opacity: !confirmReady || isSubmitting ? 0.45 : pressed ? 0.88 : 1,
+                    transform: [{ scale: pressed && confirmReady && !isSubmitting ? 0.985 : 1 }],
+                  },
+                ]}
+              >
+                {isSubmitting ? (
+                  <ActivityIndicator size="small" color={colors.primaryForeground} />
+                ) : (
+                  <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.register}</Text>
+                )}
+              </Pressable>
+            </View>
+          </>
+        )}
+      </AuthStepTransition>
+
+      <CountryPickerModal
+        visible={pickerVisible}
+        onClose={() => setPickerVisible(false)}
+        onSelect={(country) => {
           setSelectedCountry(country);
           setError('');
         }}
-        placeholder={selectedCountry.sampleNumber ?? '7XX XXX XXX'}
-        testID="register-phone-input"
+        selectedCountry={selectedCountry}
       />
-
-      {/* 5-Digit Create PIN */}
-      <View style={styles.pinSection}>
-        <PinField
-          value={pin}
-          onChange={(val) => {
-            setPin(val);
-            setError('');
-          }}
-          label="Create a 5-digit PIN"
-          testID="create-pin-input"
-        />
-      </View>
-
-      {/* 5-Digit Confirm PIN */}
-      <View style={styles.pinSection}>
-        <PinField
-          value={confirmPin}
-          onChange={(val) => {
-            setConfirmPin(val);
-            setError('');
-          }}
-          label="Confirm your 5-digit PIN"
-          error={pinMismatch ? 'PINs do not match' : undefined}
-          testID="confirm-pin-input"
-        />
-      </View>
-
-      {/* Error Message */}
-      {error ? (
-        <Text testID="register-error" style={[styles.error, { color: colors.destructive }]}>
-          {error}
-        </Text>
-      ) : null}
-
-      {/* Submit Button */}
-      <Button
-        label="Register"
-        onPress={submit}
-        disabled={!ready}
-        loading={isSubmitting}
-        testID="register-button"
-        style={styles.primaryButton}
-      />
-
-      {/* Switch to Login */}
-      <Pressable
-        accessibilityRole="button"
-        testID="go-to-login-button"
-        onPress={onLogin}
-        hitSlop={8}
-        style={styles.switchRow}
-      >
-        <Text style={[styles.switchText, { color: colors.mutedForeground }]}>Already have an account? </Text>
-        <Text style={[styles.switchAction, { color: colors.primary }]}>Sign in</Text>
-      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  step: { flex: 1 },
-  heading: { marginTop: 14, marginBottom: 8 },
-  label: { fontFamily: 'Inter_600SemiBold', fontSize: 13, marginTop: 18, marginBottom: 8 },
-  nameField: {
-    minHeight: 58,
-    borderWidth: 1,
+  step: {
+    flex: 1,
+  },
+  stageContainer: {
+    flex: 1,
+    justifyContent: 'space-between',
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 40,
+  },
+  backBtn: {
+    marginLeft: -8,
+    padding: 4,
+  },
+  main: {
+    marginTop: 48,
+  },
+  pinMain: {
+    marginTop: 64,
+  },
+  title: {
+    fontFamily: 'Inter_700Bold',
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.4,
+  },
+  subtitle: {
+    fontFamily: 'Inter_400Regular',
+    fontSize: 15,
+    lineHeight: 22,
+    marginTop: 8,
+    marginBottom: 24,
+  },
+  inputBox: {
+    height: 54,
     borderRadius: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 14,
+    gap: 12,
+    paddingHorizontal: 16,
   },
-  nameInput: { flex: 1, fontFamily: 'Inter_600SemiBold', fontSize: 15, height: '100%' },
-  pinSection: { marginTop: 12 },
-  error: { fontFamily: 'Inter_500Medium', fontSize: 13, lineHeight: 18, marginTop: 12 },
-  primaryButton: { marginTop: 22 },
-  switchRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 20, paddingVertical: 10 },
-  switchText: { fontFamily: 'Inter_400Regular', fontSize: 14 },
-  switchAction: { fontFamily: 'Inter_700Bold', fontSize: 14 },
+  phoneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 14,
+  },
+  flagBox: {
+    width: 68,
+    height: 54,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  phoneInputBox: {
+    flex: 1,
+    height: 54,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+  },
+  dialPrefix: {
+    fontFamily: 'Inter_500Medium',
+    fontSize: 16,
+  },
+  textInput: {
+    flex: 1,
+    fontFamily: 'Inter_500Medium',
+    fontSize: 16,
+    height: '100%',
+  },
+  error: {
+    fontFamily: 'Inter_500Medium',
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 14,
+  },
+  footer: {
+    marginTop: 'auto',
+    paddingTop: 28,
+  },
+  termsRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    marginBottom: 22,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  termsText: {
+    flex: 1,
+    fontFamily: 'Inter_400Regular',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  primaryButton: {
+    width: '100%',
+    height: 54,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryText: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 16,
+    letterSpacing: 0.1,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    marginTop: 18,
+  },
+  switchText: {
+    fontFamily: 'Inter_400Regular',
+    fontSize: 14,
+  },
+  switchAction: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 14,
+  },
 });

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Truefundi",
+    "name": "TapFundi",
     "slug": "truefundi",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -15,15 +15,30 @@
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.truefundi.app"
+      "bundleIdentifier": "com.truefundi.app",
+      "googleServicesFile": "./GoogleService-Info.plist"
     },
     "android": {
-      "package": "com.truefundi.app"
+      "package": "com.truefundi.app",
+      "googleServicesFile": "./google-services.json",
+      "edgeToEdgeEnabled": true,
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#000000"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
     },
     "web": {
       "favicon": "./assets/images/icon.png"
     },
     "plugins": [
+      "@react-native-firebase/app",
+      "@react-native-firebase/auth",
       [
         "expo-router",
         {
@@ -44,6 +59,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "2a576d52-7784-4ef4-886a-2c7e39b1c787"
+      }
+    },
+    "owner": "muben"
   }
 }

@@ -28,7 +28,9 @@ import { useServiceSearch } from '@/hooks/useServiceSearch';
 import { groupOf } from '@/lib/service-search';
 import { useWork } from '@/context/WorkContext';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useTheme } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useTabScreenPadding } from '@/hooks/useTabScreenPadding';
 
 const SCREEN_GUTTER = 20;
@@ -37,18 +39,16 @@ const GRID_GAP = 11;
 export default function ServicesScreen() {
   const colors = useColors();
   const { isDark } = useTheme();
+  const { t } = useLanguage();
   const bottomPadding = useTabScreenPadding();
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  // Two columns on every phone, sized from the real width so the gap never
-  // pushes the second card onto its own row.
-  const cardWidth = Math.floor((width - SCREEN_GUTTER * 2 - GRID_GAP) / 2);
+  const { width, gutter } = useResponsive();
+  const columns = width < 320 ? 1 : 2;
+  const cardWidth = Math.floor((Math.min(width, 560) - gutter * 2 - GRID_GAP * (columns - 1)) / columns);
   const { mode, status } = useWork();
-  const working = mode === 'working' && status === 'verified';
-  // In working mode but not cleared yet: say so rather than showing customer screens.
-  const locked = mode === 'working' && status !== 'verified';
   const inWork = mode === 'working';
-
+  const working = inWork && status === 'verified';
+  const locked = inWork && status !== 'verified';
   const search = useServiceSearch();
   const { isLoading, refresh } = search;
   const [refreshing, setRefreshing] = useState(false);
@@ -85,7 +85,7 @@ export default function ServicesScreen() {
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <AppHeader />
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: SCREEN_GUTTER, paddingTop: 18, paddingBottom: bottomPadding }}
+        contentContainerStyle={{ paddingHorizontal: gutter, paddingTop: 18, paddingBottom: bottomPadding }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -97,13 +97,9 @@ export default function ServicesScreen() {
         }
       >
         <PageHeading
-          eyebrow={inWork ? 'Your work' : 'Find a Fundi'}
-          title={inWork ? 'What you take on' : 'What can we fix?'}
-          subtitle={
-            inWork
-              ? 'Set the work you want and Fundi only sends jobs that fit.'
-              : 'Choose a service and tell us what is going on. We will match you with the right technician.'
-          }
+          eyebrow={inWork ? t.yourWorkEyebrow : t.servicesEyebrow}
+          title={inWork ? t.whatYouTakeOn : t.servicesTitle}
+          subtitle={inWork ? t.workServicesSubtitle : t.servicesSubtitle}
         />
         {working ? (
           <WorkSettings />
@@ -117,7 +113,7 @@ export default function ServicesScreen() {
                 onChange={search.setQuery}
                 filterCount={search.filterCount}
                 onOpenFilters={() => setFiltersOpen(true)}
-                placeholder="Search services or problems"
+                placeholder={t.searchServicesPlaceholder}
                 testID="services-search"
               />
               <ActiveFilterChips filters={search.filters} groups={search.groups} onChange={search.setFilters} />
@@ -135,7 +131,7 @@ export default function ServicesScreen() {
               <View style={styles.loadingContainer}>
                 <ActivityIndicator size="large" color={colors.primary} />
                 <Text style={[styles.loadingText, { color: colors.mutedForeground }]}>
-                  Loading services...
+                  {t.loadingServices}
                 </Text>
               </View>
             ) : displayedServices.length === 0 ? (
@@ -152,40 +148,71 @@ export default function ServicesScreen() {
                 />
               </View>
             ) : (
-              sections.map((section) => (
-                <View key={section.title ?? 'all'}>
-                  {section.title && sections.length > 1 ? (
-                    <Text style={[styles.groupTitle, { color: colors.foreground }]}>{section.title}</Text>
-                  ) : null}
-                  <View style={styles.grid}>
-                    {section.items.map((service) => (
-                      <Pressable
-                        key={service.id || service.slug || service.label}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Request ${service.label}`}
-                        testID={`services-${service.label}`}
-                        onPress={() => requestService(service)}
-                        style={({ pressed }) => [
-                          styles.card,
-                          { width: cardWidth, backgroundColor: colors.card, borderColor: pressed ? colors.primary : colors.border },
-                        ]}
-                      >
-                        <View style={[styles.icon, { backgroundColor: colors.secondary }]}>
-                          <MaterialCommunityIcons name={service.icon} size={27} color={colors.primary} />
-                        </View>
-                        <Text style={[styles.label, { color: colors.foreground }]}>{service.label}</Text>
-                        <Text style={[styles.fee, { color: colors.mutedForeground }]}>Booking fee {formatBookingFee(service.bookingFee)}</Text>
-                        {/* The arrow sits inside the text, held to "service" by a no-break
-                            space, so on narrow cards it wraps with the word, not alone. */}
-                        <Text style={[styles.link, { color: colors.primary }]}>
-                          {'Request service '}
-                          <Ionicons name="arrow-forward" size={13} color={colors.primary} />
+              sections.map((section) => {
+                const cardBg = isDark ? '#161618' : '#f8fafc';
+                const cardBorder = isDark ? '#27272a' : '#e2e8f0';
+                const iconBg = isDark ? '#26170a' : '#fff7ed';
+                const countBg = isDark ? '#1c1c1e' : '#f1f5f9';
+                const ctaBg = isDark ? '#26170a' : '#fff7ed';
+
+                return (
+                  <View key={section.title ?? 'all'}>
+                    {section.title && sections.length > 1 ? (
+                      <View style={styles.groupHeader}>
+                        <Text style={[styles.groupTitle, { color: colors.mutedForeground }]}>
+                          {section.title.toUpperCase()}
                         </Text>
-                      </Pressable>
-                    ))}
+                        <View style={[styles.groupCount, { backgroundColor: countBg }]}>
+                          <Text style={[styles.groupCountText, { color: colors.mutedForeground }]}>
+                            {section.items.length}
+                          </Text>
+                        </View>
+                      </View>
+                    ) : null}
+                    <View style={styles.grid}>
+                      {section.items.map((service) => (
+                        <Pressable
+                          key={service.id || service.slug || service.label}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Request ${service.label}`}
+                          testID={`services-${service.label}`}
+                          onPress={() => requestService(service)}
+                          style={({ pressed }) => [
+                            styles.card,
+                            {
+                              width: cardWidth,
+                              backgroundColor: cardBg,
+                              borderColor: pressed ? colors.primary : cardBorder,
+                              opacity: pressed ? 0.88 : 1,
+                            },
+                          ]}
+                        >
+                          <View style={styles.cardTop}>
+                            <View style={[styles.icon, { backgroundColor: iconBg }]}>
+                              <MaterialCommunityIcons name={service.icon} size={24} color={colors.primary} />
+                            </View>
+                            <View style={[styles.cardChevron, { backgroundColor: isDark ? '#232326' : '#ffffff' }]}>
+                              <Ionicons name="chevron-forward" size={14} color={colors.mutedForeground} />
+                            </View>
+                          </View>
+                          <View style={styles.cardBody}>
+                            <Text style={[styles.label, { color: colors.foreground }]} numberOfLines={2}>
+                              {service.label}
+                            </Text>
+                            <Text style={[styles.fee, { color: colors.mutedForeground }]} numberOfLines={1}>
+                              {t.feePrefix} · {formatBookingFee(service.bookingFee)}
+                            </Text>
+                          </View>
+                          <View style={[styles.ctaPill, { backgroundColor: ctaBg }]}>
+                            <Text style={[styles.link, { color: colors.primary }]}>{t.selectService}</Text>
+                            <Ionicons name="arrow-forward" size={13} color={colors.primary} />
+                          </View>
+                        </Pressable>
+                      ))}
+                    </View>
                   </View>
-                </View>
-              ))
+                );
+              })
             )}
             <View
               style={[
@@ -197,14 +224,14 @@ export default function ServicesScreen() {
                 },
               ]}
             >
-              <Text style={[styles.helpKicker, { color: isDark ? colors.primary : colors.secondary }]}>CAN&apos;T FIND IT?</Text>
-              <Text style={[styles.helpTitle, { color: isDark ? colors.foreground : colors.primaryForeground }]}>Tell us what you need</Text>
+              <Text style={[styles.helpKicker, { color: isDark ? colors.primary : colors.secondary }]}>{t.cantFindIt}</Text>
+              <Text style={[styles.helpTitle, { color: isDark ? colors.foreground : colors.primaryForeground }]}>{t.tellUsWhatYouNeed}</Text>
               <Text style={[styles.helpText, { color: isDark ? colors.mutedForeground : colors.secondary }]}>
-                Our general maintenance specialists can help diagnose unusual problems.
+                {t.generalHelpText}
               </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Start a request"
+                accessibilityLabel={t.startARequest}
                 testID="general-request-button"
                 onPress={() => router.push({ pathname: '/request', params: { service: 'General Maintenance' } })}
                 style={({ pressed }) => [
@@ -217,7 +244,7 @@ export default function ServicesScreen() {
                   },
                 ]}
               >
-                <Text style={[styles.helpButtonText, { color: colors.primary }]}>Start a request</Text>
+                <Text style={[styles.helpButtonText, { color: colors.primary }]}>{t.startARequest}</Text>
                 <Ionicons name="arrow-forward" size={16} color={colors.primary} />
               </Pressable>
             </View>
@@ -243,13 +270,20 @@ const styles = StyleSheet.create({
   searchWrap: { marginTop: 18 },
   resultCount: { fontFamily: 'Inter_500Medium', fontSize: 13, marginTop: 16 },
   empty: { marginTop: 22 },
-  groupTitle: { fontFamily: 'Inter_700Bold', fontSize: 16, letterSpacing: -0.2, marginTop: 24, marginBottom: -10 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP, marginTop: 22 },
-  card: { minHeight: 145, borderRadius: 16, borderWidth: 1, padding: 13, justifyContent: 'space-between' },
-  icon: { width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  label: { fontFamily: 'Inter_700Bold', fontSize: 15, lineHeight: 19, marginTop: 13 },
+  groupHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 24, marginBottom: 12 },
+  groupTitle: { fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 0.9 },
+  groupCount: { minWidth: 24, height: 22, borderRadius: 11, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
+  groupCountText: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP, marginTop: 4 },
+  card: { minHeight: 162, borderRadius: 20, borderWidth: 1, padding: 14, justifyContent: 'space-between' },
+  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  icon: { width: 44, height: 44, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  cardChevron: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  cardBody: { marginTop: 12 },
+  label: { fontFamily: 'Inter_700Bold', fontSize: 15.5, lineHeight: 20, letterSpacing: -0.2 },
   fee: { fontFamily: 'Inter_500Medium', fontSize: 12, lineHeight: 16, marginTop: 4 },
-  link: { fontFamily: 'Inter_600SemiBold', fontSize: 12, lineHeight: 17, marginTop: 8 },
+  ctaPill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12, marginTop: 12, alignSelf: 'flex-start' },
+  link: { fontFamily: 'Inter_600SemiBold', fontSize: 12.5 },
   helpCard: { borderRadius: 18, padding: 18, marginTop: 22 },
   helpKicker: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1.3 },
   helpTitle: { fontFamily: 'Inter_700Bold', fontSize: 19, marginTop: 7 },

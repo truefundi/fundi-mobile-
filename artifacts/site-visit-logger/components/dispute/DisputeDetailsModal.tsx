@@ -93,7 +93,7 @@ export function DisputeDetailsModal({
                 </Text>
               </View>
               <Text style={[styles.noticeBody, { color: colors.foreground }]}>
-                This issue has been submitted to the Fundi Admin Portal. A customer support administrator on the web dashboard reviews both client and technician submissions to mediate and resolve disagreements.
+                This issue has been submitted to the TapFundi Admin Portal. A customer support administrator on the web dashboard reviews both client and technician submissions to mediate and resolve disagreements.
               </Text>
             </View>
 

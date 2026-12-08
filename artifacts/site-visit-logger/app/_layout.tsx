@@ -26,6 +26,7 @@ import { NotificationProvider } from '@/context/NotificationContext';
 import { AdsProvider } from '@/context/AdsContext';
 import { DisputeProvider } from '@/context/DisputeContext';
 import { ThemeProvider, useTheme } from '@/context/ThemeContext';
+import { LanguageProvider } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -60,7 +61,7 @@ function StartupLoader() {
   }, [progress]);
 
   return (
-    <View style={[styles.startup, { backgroundColor: colors.background }]} accessibilityLabel="Loading Truefundi" accessibilityRole="progressbar">
+    <View style={[styles.startup, { backgroundColor: colors.background }]} accessibilityLabel="Loading TapFundi" accessibilityRole="progressbar">
       <Image
         source={require('../assets/images/fundilogo-transparent.png')}
         style={styles.logo}
@@ -135,6 +136,7 @@ function RootLayoutNav() {
         <Stack.Screen name="disputes" options={{ headerShown: false }} />
         <Stack.Screen name="notifications" options={{ headerShown: false }} />
         <Stack.Screen name="edit-profile" options={{ headerShown: false }} />
+        <Stack.Screen name="profile-edit" options={{ headerShown: false }} />
         <Stack.Screen name="verify-number" options={{ headerShown: false }} />
         <Stack.Screen name="saved-locations" options={{ headerShown: false }} />
         <Stack.Screen name="settings" options={{ headerShown: false }} />
@@ -193,6 +195,7 @@ export default function RootLayout() {
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
           <ThemeProvider>
+            <LanguageProvider>
             <AuthProvider>
             <NotificationProvider>
               <ProfileProvider>
@@ -214,6 +217,7 @@ export default function RootLayout() {
               </ProfileProvider>
             </NotificationProvider>
             </AuthProvider>
+            </LanguageProvider>
           </ThemeProvider>
         </QueryClientProvider>
       </ErrorBoundary>

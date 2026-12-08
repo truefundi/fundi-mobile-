@@ -882,7 +882,7 @@ export default function JobChatScreen() {
   const renderChatItem = (item: ChatTimelineMessage) => {
     if (item.type === 'SYSTEM' || item.senderRole === 'SYSTEM' || item.senderRole === 'ADMIN') {
       return systemBanner(
-        item.senderRole === 'ADMIN' ? `Fundi support: ${item.text ?? ''}` : item.text ?? 'Update',
+        item.senderRole === 'ADMIN' ? `TapFundi support: ${item.text ?? ''}` : item.text ?? 'Update',
         item.createdAt,
         item.senderRole === 'ADMIN' ? 'shield-checkmark-outline' : 'information-circle-outline',
       );
@@ -1039,7 +1039,7 @@ export default function JobChatScreen() {
           {!requestDelivered ? (
             <>
               <Button
-                label="Let Fundi find someone"
+                label="Let TapFundi find someone"
                 size="small"
                 onPress={() => void findAnotherTechnician()}
                 loading={autoRouting}

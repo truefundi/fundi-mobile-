@@ -47,8 +47,9 @@ export type WorkProfile = {
   gender?: 'FEMALE' | 'MALE' | 'NON_BINARY' | 'PREFER_NOT_TO_SAY';
   nationalIdNumber?: string;
   baseAddress?: string;
-  baseLatitude?: number;
-  baseLongitude?: number;
+  publicLocationLabel?: string | null;
+  baseLatitude?: number | null;
+  baseLongitude?: number | null;
   paymentMethod?: 'MOMO' | 'BANK_TRANSFER' | 'CASH' | 'OTHER';
   paymentNumber?: string;
   profilePictureUri?: string;

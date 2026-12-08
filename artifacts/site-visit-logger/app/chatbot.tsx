@@ -27,7 +27,7 @@ const INITIAL_MESSAGES: Message[] = [
   {
     id: '1',
     sender: 'ai',
-    text: 'Hello! I am your Fundi AI Assistant. How can I help you today? You can ask about service estimates, finding emergency technicians, or tracking active repairs.',
+    text: 'Hello! I am your TapFundi AI Assistant. How can I help you today? You can ask about service estimates, finding emergency technicians, or tracking active repairs.',
     timestamp: 'Just now',
   },
 ];
@@ -112,7 +112,7 @@ export default function ChatbotScreen() {
           </View>
           <View>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>
-              Fundi AI Assistant
+              TapFundi AI Assistant
             </Text>
             <View style={styles.statusRow}>
               <View style={[styles.statusDot, { backgroundColor: colors.success || '#16a34a' }]} />

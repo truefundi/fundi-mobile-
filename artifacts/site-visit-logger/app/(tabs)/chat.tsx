@@ -12,6 +12,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { useTabScreenPadding } from '@/hooks/useTabScreenPadding';
 import { useChat } from '@/context/ChatContext';
 import { useFundi } from '@/context/FundiContext';
@@ -63,6 +64,7 @@ const ROOM_STATUS_TAG: Record<string, RowModel['statusTag']> = {
 
 export default function ChatTabScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const bottomPadding = useTabScreenPadding();
   const router = useRouter();
   const { threadId: requestedThreadId } = useLocalSearchParams<{ threadId?: string }>();
@@ -358,20 +360,16 @@ export default function ChatTabScreen() {
         }
       >
         <PageHeading
-          eyebrow="Messages"
-          title="Chats"
-          subtitle={
-            isTechnician
-              ? 'Coordinate with clients on your assigned jobs and settle pricing.'
-              : 'Message your assigned technician and settle the repair price.'
-          }
+          eyebrow={t.messagesEyebrow}
+          title={t.chatsTitle}
+          subtitle={isTechnician ? t.chatsSubtitleWorker : t.chatsSubtitleClient}
         />
 
         {rooms.socketStatus === 'disconnected' && !rooms.isLoading ? (
           <View style={[styles.inlineBanner, { backgroundColor: colors.warning + '14', borderColor: colors.warning + '40' }]}>
             <Ionicons name="cloud-offline-outline" size={14} color={colors.warning} />
             <Text style={[styles.inlineBannerText, { color: colors.foreground }]}>
-              Live updates paused. Reconnecting…
+              {t.liveUpdatesPaused}
             </Text>
           </View>
         ) : null}
@@ -379,10 +377,10 @@ export default function ChatTabScreen() {
         {rooms.error && !rooms.summaries.length ? (
           <View style={[styles.emptyContainer, { borderColor: colors.border, backgroundColor: colors.card }]}>
             <Ionicons name="alert-circle-outline" size={28} color={colors.destructive} />
-            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Couldn't load your chats</Text>
+            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>{t.couldntLoadChats}</Text>
             <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>{rooms.error}</Text>
             <Pressable onPress={onRefresh} style={[styles.retryBtn, { borderColor: colors.primary }]}>
-              <Text style={[styles.retryText, { color: colors.primary }]}>Try again</Text>
+              <Text style={[styles.retryText, { color: colors.primary }]}>{t.tryAgain}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -405,11 +403,9 @@ export default function ChatTabScreen() {
             <View style={[styles.emptyIconWrap, { backgroundColor: colors.secondary }]}>
               <Ionicons name="chatbubbles-outline" size={32} color={colors.primary} />
             </View>
-            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No conversations yet</Text>
+            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>{t.noConversationsYet}</Text>
             <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
-              {isTechnician
-                ? 'When a client sends you a request, it arrives here. Stay online to receive requests.'
-                : 'Once you send a request to a technician, your conversation with them shows up here.'}
+              {isTechnician ? t.noConversationsWorker : t.noConversationsClient}
             </Text>
           </View>
         ) : null}

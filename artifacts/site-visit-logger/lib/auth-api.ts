@@ -1,13 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiRequest, ApiRequestError } from '@/lib/api';
-import { clearTokens, getRefreshToken, storeTokens } from '@/lib/auth-session';
+import { clearTokens, getAccessToken, getRefreshToken, storeTokens } from '@/lib/auth-session';
 
 export type ApiUser = {
   id: string;
   fullName: string;
-  phoneNumber: string;
+  phoneNumber: string | null;
   role: 'CUSTOMER' | 'TECHNICIAN' | 'ADMIN';
   email?: string | null;
+  avatarUrl?: string | null;
   status?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -17,6 +18,11 @@ export type AuthTokensResponse = {
   user: ApiUser;
   accessToken: string;
   refreshToken: string;
+};
+
+export type OtpRequestResponse = {
+  message: string;
+  developmentOtp?: string;
 };
 
 const CACHED_USER_KEY = 'fundi.auth.cached-user';
@@ -79,7 +85,7 @@ export async function register(
   phoneNumber: string,
   email?: string,
   role: 'CUSTOMER' | 'TECHNICIAN' = 'CUSTOMER',
-): Promise<{ message: string; user: ApiUser; phoneNumber: string }> {
+): Promise<{ message: string; user: ApiUser; phoneNumber: string; developmentOtp?: string }> {
   const normalizedPhone = cleanAndNormalizePhone(phoneNumber);
   const trimmedName = fullName.trim();
   const trimmedEmail = email?.trim().toLowerCase() || undefined;
@@ -99,26 +105,25 @@ export async function register(
   }
 
   // 1. Register with backend
-  const response = await apiRequest<{ message: string; user: ApiUser }>('/api/v1/auth/register', {
+  const response = await apiRequest<{ message: string; user: ApiUser; developmentOtp?: string }>('/api/v1/auth/register', {
     method: 'POST',
     body: payload,
   });
 
+  let developmentOtp = response.developmentOtp;
   // 2. Customer registration in NestJS does not dispatch an OTP automatically.
   // Dispatch a login OTP for customers so they transition directly to OTP entry.
   // Technician accounts in NestJS already receive an OTP during register.
   if (role !== 'TECHNICIAN') {
-    try {
-      await requestLoginOtp(normalizedPhone);
-    } catch (otpErr) {
-      console.warn('Could not trigger initial customer OTP automatically:', otpErr);
-    }
+    const otpResponse = await requestLoginOtp(normalizedPhone);
+    developmentOtp = otpResponse.developmentOtp;
   }
 
   return {
     message: response.message,
     user: response.user,
     phoneNumber: normalizedPhone,
+    developmentOtp,
   };
 }
 
@@ -126,7 +131,7 @@ export async function register(
  * Requests a login OTP for an existing account.
  * Calls backend POST /api/v1/auth/login.
  */
-export async function requestLoginOtp(phoneNumber: string): Promise<{ message: string }> {
+export async function requestLoginOtp(phoneNumber: string): Promise<OtpRequestResponse> {
   const normalizedPhone = cleanAndNormalizePhone(phoneNumber);
   return apiRequest<{ message: string }>('/api/v1/auth/login', {
     method: 'POST',
@@ -162,7 +167,7 @@ export async function verifyOtp(phoneNumber: string, otp: string): Promise<AuthT
  * Resends a pending OTP.
  * Calls backend POST /api/v1/auth/resend-otp.
  */
-export async function resendOtp(phoneNumber: string): Promise<{ message: string }> {
+export async function resendOtp(phoneNumber: string): Promise<OtpRequestResponse> {
   const normalizedPhone = cleanAndNormalizePhone(phoneNumber);
   return apiRequest<{ message: string }>('/api/v1/auth/resend-otp', {
     method: 'POST',
@@ -293,7 +298,7 @@ export async function switchUserRole(newRole: 'CUSTOMER' | 'TECHNICIAN'): Promis
 /** Legacy / backward-compatibility aliases */
 export async function findUserByPhone(phone: string): Promise<ApiUser | null> {
   const cached = await getCachedUser();
-  if (cached && cleanAndNormalizePhone(cached.phoneNumber) === cleanAndNormalizePhone(phone)) {
+  if (cached?.phoneNumber && cleanAndNormalizePhone(cached.phoneNumber) === cleanAndNormalizePhone(phone)) {
     return cached;
   }
   return null;
@@ -397,4 +402,84 @@ export function changePin(currentPin: string, newPin: string): Promise<{ message
     authenticated: true,
     body: { currentPin: currentPin.trim(), newPin: newPin.trim() },
   });
+}
+
+function getApiOrigin(): string {
+  const raw =
+    process.env.EXPO_PUBLIC_API_URL ||
+    process.env.EXPO_PUBLIC_API_BASE_URL ||
+    process.env.EXPO_PUBLIC_BACKEND_BASE_URL ||
+    '';
+  return raw.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
+}
+
+/** Resolves a backend-relative asset path (e.g. `/api/v1/users/.../avatar`) against the API origin. */
+export function resolveServerAssetUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('file://') || trimmed.startsWith('content://') || trimmed.startsWith('data:')) {
+    return trimmed;
+  }
+  const origin = getApiOrigin();
+  if (!origin) return undefined;
+  const path = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return `${origin}${path}`;
+}
+
+/** Uploads a local profile photo to the backend so it syncs across all devices. */
+export async function uploadMyAvatar(localUri: string): Promise<ApiUser> {
+  const token = await getAccessToken();
+  if (!token) throw new Error('Please log in again to update your profile picture.');
+
+  const lower = localUri.toLowerCase();
+  const mimeType = lower.endsWith('.png')
+    ? 'image/png'
+    : lower.endsWith('.webp')
+      ? 'image/webp'
+      : 'image/jpeg';
+  const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+
+  const form = new FormData();
+  form.append('file', {
+    uri: localUri,
+    name: `avatar.${ext}`,
+    type: mimeType,
+  } as any);
+
+  const origin = getApiOrigin();
+  if (!origin) throw new Error('API URL is not configured.');
+  const response = await fetch(`${origin}/api/v1/users/me/avatar`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: form,
+  });
+
+  if (!response.ok) {
+    let message = 'Could not upload profile photo.';
+    try {
+      const body = await response.json();
+      if (typeof body?.message === 'string') message = body.message;
+      else if (Array.isArray(body?.message) && body.message[0]) message = String(body.message[0]);
+    } catch {
+      // ignore non-json error body
+    }
+    throw new Error(message);
+  }
+
+  const user = (await response.json()) as ApiUser;
+  await setCachedUser(user);
+  return user;
+}
+
+/** Removes the current user's profile photo from the backend. */
+export async function deleteMyAvatar(): Promise<ApiUser> {
+  const user = await apiRequest<ApiUser>('/api/v1/users/me/avatar', {
+    method: 'DELETE',
+    authenticated: true,
+  });
+  await setCachedUser(user);
+  return user;
 }

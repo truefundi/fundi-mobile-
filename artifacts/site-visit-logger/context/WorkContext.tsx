@@ -25,6 +25,10 @@ import { companyBody, updateMyCompany } from '@/lib/companies-api';
 import { cleanAndNormalizePhone, refreshTokens } from '@/lib/auth-api';
 import { getAccessToken } from '@/lib/auth-session';
 import { acquireEventsSocket, onAppEvent } from '@/lib/events-socket';
+import {
+  technicianUploadFile,
+  type TechnicianUploadFile,
+} from '@/services/technician-document-file';
 
 import {
   acceptTechnicianOffer,
@@ -65,6 +69,114 @@ type Stored = {
   applicationError: string | null;
   submissionFailed: boolean;
 };
+
+type BackendOffer = {
+  id: string;
+  status: string;
+  job: {
+    id: string;
+    reference: string;
+    service: string;
+    description: string;
+    locationAddress: string;
+    offeredAmount: number | null;
+    priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+    createdAt: string;
+    media: { downloadPath: string }[];
+  };
+};
+
+type BackendTechnicianService = {
+  id: string;
+  categoryId: string | null;
+  category: { id: string; name: string } | null;
+  customName: string | null;
+  yearsOfExperience: number;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewNote: string | null;
+};
+
+type BackendTechnicianEligibility = {
+  technicianRegistered: boolean;
+  technicianVerificationStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | null;
+};
+
+type BackendDocument = {
+  id: string;
+  type: 'NATIONAL_ID' | 'CERTIFICATE';
+  status: 'SUBMITTED' | 'REVIEWING' | 'ACCEPTED' | 'DENIED';
+  title: string;
+  reviewNote: string | null;
+  categoryId: string | null;
+  serviceCategories: { id: string }[];
+};
+
+type AddServiceInput = {
+  categoryId: string;
+  yearsOfExperience: number;
+  reuseDocumentId?: string;
+  certificateUri?: string;
+};
+
+async function appendDocumentFile(form: FormData, file: TechnicianUploadFile) {
+  const upload = technicianUploadFile(file, file.name);
+  if (Platform.OS === 'web') {
+    let blob = upload.file;
+    if (!blob) {
+      const response = await fetch(upload.uri);
+      if (!response.ok) throw new Error('Could not read one of the selected documents.');
+      blob = await response.blob();
+    }
+    if (blob.size === 0) throw new Error('The selected document is empty.');
+    technicianUploadFile({ ...upload, size: blob.size }, upload.name);
+    form.append('file', blob, upload.name);
+    return;
+  }
+  const nativeFile = { uri: upload.uri, name: upload.name, type: upload.mimeType };
+  form.append('file', nativeFile as unknown as Blob);
+}
+
+async function uploadApplicationDocument(
+  apiRequest: ReturnType<typeof useAuth>['apiRequest'],
+  file: TechnicianUploadFile,
+  fields: {
+    type: 'NATIONAL_ID' | 'CERTIFICATE';
+    title: string;
+    certificateType?: 'TVET_CERTIFICATE';
+    categoryId?: string;
+    documentId?: string;
+  },
+) {
+  const form = new FormData();
+  await appendDocumentFile(form, file);
+  if (!fields.documentId) form.append('type', fields.type);
+  form.append('title', fields.title);
+  if (fields.certificateType) form.append('certificateType', fields.certificateType);
+  if (fields.categoryId) form.append('categoryId', fields.categoryId);
+  await apiRequest(
+    `/api/v1/technicians/profile/documents${fields.documentId ? `/${fields.documentId}` : ''}`,
+    {
+    method: fields.documentId ? 'PATCH' : 'POST',
+    body: form,
+    },
+  );
+}
+
+async function uploadTechnicianProfilePicture(
+  apiRequest: ReturnType<typeof useAuth>['apiRequest'],
+  file: TechnicianUploadFile,
+): Promise<ApiTechnicianProfile> {
+  const form = new FormData();
+  const upload = technicianUploadFile(file, file.name);
+  if (!upload.mimeType.startsWith('image/')) {
+    throw new Error('A profile picture must be an image.');
+  }
+  await appendDocumentFile(form, upload);
+  return apiRequest<ApiTechnicianProfile>('/api/v1/technicians/profile/picture', {
+    method: 'PUT',
+    body: form,
+  });
+}
 
 const EMPTY: Stored = {
   mode: 'hiring',
@@ -122,7 +234,12 @@ type ApiTechnicianProfile = {
   availabilityStatus: 'ONLINE' | 'OFFLINE';
   /** Owner view: offline automatically at three active jobs. */
   capacityAutoOffline?: boolean;
-  location: { address: string; latitude: number; longitude: number };
+  location: {
+    address: string;
+    publicLocationLabel?: string | null;
+    latitude: number | null;
+    longitude: number | null;
+  };
   profilePictureUrl: string | null;
   nationalIdNumber: string | null;
   paymentMethod: WorkProfile['paymentMethod'] | null;
@@ -131,6 +248,26 @@ type ApiTechnicianProfile = {
 };
 
 type ApiTechnicianDocument = NonNullable<WorkProfile['documents']>[number];
+
+export type TechnicianVerificationChecklist = {
+  complete: boolean;
+  items: Array<{
+    key: string;
+    label: string;
+    satisfied: boolean;
+    detail: string;
+  }>;
+};
+
+export type TechnicianProfileChanges = {
+  gender?: WorkProfile['gender'];
+  baseAddress?: string;
+  publicLocationLabel?: string | null;
+  baseLatitude?: number | null;
+  baseLongitude?: number | null;
+  paymentMethod?: WorkProfile['paymentMethod'];
+  paymentNumber?: string;
+};
 
 /** A file picked on the device for a document upload. */
 export type DocumentFile = { uri: string; name?: string; size?: number; mimeType?: string };
@@ -178,6 +315,7 @@ function mapProfile(
     gender: profile.gender ?? undefined,
     nationalIdNumber: profile.nationalIdNumber ?? '',
     baseAddress: profile.location.address,
+    publicLocationLabel: profile.location.publicLocationLabel ?? null,
     baseLatitude: profile.location.latitude,
     baseLongitude: profile.location.longitude,
     paymentMethod: profile.paymentMethod ?? undefined,
@@ -266,9 +404,9 @@ function mapBackendJobToTechnicianJob(backendJob: BackendJob): Job {
     serviceCategoryId: backendJob.serviceCategory?.id,
     problem: backendJob.description,
     urgency: backendJob.requestType === 'SOS' || backendJob.priority === 'URGENT' ? 'Emergency' : 'Today',
-    locationLabel: backendJob.location?.address || 'Kigali, Rwanda',
-    locationLatitude: backendJob.location?.latitude,
-    locationLongitude: backendJob.location?.longitude,
+    locationLabel: backendJob.location?.address ?? '',
+    locationLatitude: backendJob.location?.latitude ?? undefined,
+    locationLongitude: backendJob.location?.longitude ?? undefined,
     photoUri: photoUris[0],
     photoUris,
     videoUri: videoUris[0],
@@ -309,8 +447,8 @@ function mapOfferToJob(offer: TechnicianOfferItem): Job {
     problem: offer.job.description,
     urgency: offer.job.priority === 'URGENT' ? 'Emergency' : 'Today',
     locationLabel: offer.job.locationAddress || 'Client Location',
-    locationLatitude: offer.job.latitude,
-    locationLongitude: offer.job.longitude,
+    locationLatitude: offer.job.latitude ?? undefined,
+    locationLongitude: offer.job.longitude ?? undefined,
     photoUris: photoMedia.map(jobMediaUrl),
     videoUris: videoMedia.map(jobMediaUrl),
     photoUri: photoMedia[0] ? jobMediaUrl(photoMedia[0]) : undefined,
@@ -345,10 +483,15 @@ type WorkContextValue = {
   setAvailable: (available: boolean) => Promise<void>;
   status: WorkStatus;
   profile: WorkProfile | null;
+  technicianProfile: WorkProfile | null;
+  verificationChecklist: TechnicianVerificationChecklist | null;
   applicationError: string | null;
   submissionFailed: boolean;
   refreshApplication: () => Promise<void>;
   apply: (profile: TechnicianApplication) => Promise<void>;
+  updateTechnicianProfile: (changes: TechnicianProfileChanges) => Promise<void>;
+  uploadProfilePicture: (file: TechnicianUploadFile) => Promise<void>;
+  uploadVerificationDocument: (file: DocumentFile) => Promise<void>;
   /** Replaces one denied document with a new file and sends it back to review. */
   resubmitDocument: (documentId: string, file: DocumentFile) => Promise<void>;
   offers: Job[];
@@ -372,11 +515,13 @@ const WorkContext = createContext<WorkContextValue | null>(null);
 
 /** Technician profile and verification state are server-owned; local storage keeps only the draft. */
 export function WorkProvider({ children }: { children: ReactNode }) {
-  const { account, updateRole } = useAuth();
+  const { account, updateRole, apiRequest: authenticatedRequest } = useAuth();
   const accountRef = useRef(account);
   accountRef.current = account;
   const fundi = useContext(FundiContext);
   const [state, setState] = useState<Stored>(EMPTY);
+  const [verificationChecklist, setVerificationChecklist] =
+    useState<TechnicianVerificationChecklist | null>(null);
   const [techJobs, setTechJobs] = useState<Job[]>([]);
   const techJobsRef = useRef<Job[]>([]);
   const [technicianOffers, setTechnicianOffers] = useState<TechnicianOfferItem[]>([]);
@@ -681,13 +826,20 @@ export function WorkProvider({ children }: { children: ReactNode }) {
     // Applying keeps the account a customer until it switches roles, so the application
     // is read whatever the role: a 404 simply means there is none.
     try {
-      const serverProfile = await apiRequest<ApiTechnicianProfile>('/api/v1/technicians/profile', {
-        authenticated: true,
-      });
-      const documents = await apiRequest<ApiTechnicianDocument[]>('/api/v1/technicians/profile/documents', {
-        authenticated: true,
-      });
+      const [serverProfile, documents, checklist] = await Promise.all([
+        apiRequest<ApiTechnicianProfile>('/api/v1/technicians/profile', {
+          authenticated: true,
+        }),
+        apiRequest<ApiTechnicianDocument[]>('/api/v1/technicians/profile/documents', {
+          authenticated: true,
+        }),
+        apiRequest<TechnicianVerificationChecklist>(
+          '/api/v1/technicians/profile/verification-checklist',
+          { authenticated: true },
+        ),
+      ]);
       if (uploadsInFlight.current > 0) return;
+      setVerificationChecklist(checklist);
       setState((current) => {
         // A denied ID is replaced on its own from the document list; only a missing one needs the form.
         const hasNationalId = documents.some((document) => document.type === 'NATIONAL_ID');
@@ -711,6 +863,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
       });
     } catch (error) {
       if (error instanceof ApiRequestError && (error.status === 404 || error.status === 403)) {
+        setVerificationChecklist(null);
         setState((current) => {
           const next: Stored = {
             ...current,
@@ -860,9 +1013,60 @@ export function WorkProvider({ children }: { children: ReactNode }) {
       },
       status: state.status,
       profile: state.profile,
+      technicianProfile: state.profile,
+      verificationChecklist,
       applicationError: state.applicationError,
       submissionFailed: state.submissionFailed,
       refreshApplication,
+      updateTechnicianProfile: async (changes) => {
+        const updatedProfile = await apiRequest<ApiTechnicianProfile>(
+          '/api/v1/technicians/profile',
+          {
+            method: 'PUT',
+            authenticated: true,
+            body: changes,
+          },
+        );
+        update((current) => ({
+          ...current,
+          profile: mapProfile(
+            updatedProfile,
+            current.profile?.documents ?? [],
+            current.profile,
+          ),
+          status: statusFromApi(updatedProfile.verificationStatus),
+          isAvailable: updatedProfile.availabilityStatus === 'ONLINE',
+          applicationError: null,
+        }));
+      },
+      uploadProfilePicture: async (file) => {
+        const updatedProfile = await uploadTechnicianProfilePicture(
+          authenticatedRequest,
+          file,
+        );
+        update((current) => ({
+          ...current,
+          profile: mapProfile(
+            updatedProfile,
+            current.profile?.documents ?? [],
+            current.profile,
+          ),
+          applicationError: null,
+        }));
+      },
+      uploadVerificationDocument: async (file) => {
+        uploadsInFlight.current += 1;
+        try {
+          const upload = technicianUploadFile(file, 'national-id');
+          await uploadApplicationDocument(authenticatedRequest, upload, {
+            type: 'NATIONAL_ID',
+            title: 'National ID card',
+          });
+        } finally {
+          uploadsInFlight.current -= 1;
+        }
+        await refreshApplication();
+      },
       apply: async (application) => {
         if (!account) throw new Error('Sign in and verify your phone before submitting a technician application.');
         try {
@@ -934,10 +1138,11 @@ export function WorkProvider({ children }: { children: ReactNode }) {
           const profileBody = {
             gender: application.gender || 'PREFER_NOT_TO_SAY',
             nationalIdNumber: application.nationalIdNumber,
-            baseAddress: application.baseAddress || 'Kigali, Rwanda',
-            publicLocationLabel: (application.baseAddress || 'Kigali').split(',')[0].trim(),
-            baseLatitude: application.baseLatitude ?? -1.9441,
-            baseLongitude: application.baseLongitude ?? 30.0619,
+            baseAddress: application.baseAddress?.trim() ?? '',
+            publicLocationLabel:
+              application.baseAddress?.trim().split(',')[0].trim() || null,
+            baseLatitude: application.baseLatitude ?? null,
+            baseLongitude: application.baseLongitude ?? null,
             paymentMethod: application.paymentMethod || 'MOMO',
             paymentNumber: normalizedPayment,
             serviceExperiences: experiences,
@@ -1133,6 +1338,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
   }, [
     account,
     acceptOffer,
+    authenticatedRequest,
     addOrUpdateJob,
     cancelJob,
     confirmCooperation,
@@ -1148,6 +1354,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
     techJobs,
     technicianOffers,
     update,
+    verificationChecklist,
   ]);
 
   return <WorkContext.Provider value={value}>{children}</WorkContext.Provider>;

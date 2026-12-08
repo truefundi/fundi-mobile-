@@ -4,6 +4,7 @@ import { normaliseName } from '@/constants/auth';
 import { DEFAULT_PREFERENCES, type Preferences, type SavedPlace } from '@/constants/places';
 import { profileKey } from '@/constants/storage';
 import { type Account, useAuth } from '@/context/AuthContext';
+import { deleteMyAvatar, resolveServerAssetUrl, uploadMyAvatar } from '@/lib/auth-api';
 import { setHapticsEnabled } from '@/lib/haptics';
 
 /** What the customer changed on this device. Anything missing falls back to the server's account. */
@@ -91,9 +92,28 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       if (!name) throw new Error('Enter your full name, first and last.');
       const location = changes.location.trim().replace(/\s+/g, ' ');
       if (location.length < 2) throw new Error('Enter the area you usually need services in.');
-      await write((current) => ({ ...current, name, location, photoUri: changes.photoUri }));
+
+      let persistedPhotoUri = changes.photoUri;
+      const isLocalFile =
+        typeof changes.photoUri === 'string' &&
+        (changes.photoUri.startsWith('file://') ||
+          changes.photoUri.startsWith('content://') ||
+          changes.photoUri.startsWith('ph://'));
+
+      if (isLocalFile && changes.photoUri) {
+        const updatedUser = await uploadMyAvatar(changes.photoUri);
+        persistedPhotoUri = resolveServerAssetUrl(updatedUser.avatarUrl) ?? changes.photoUri;
+      } else if (changes.photoUri === undefined && (local.photoUri || account?.avatarUrl)) {
+        try {
+          await deleteMyAvatar();
+        } catch {
+          // Still clear locally if offline
+        }
+      }
+
+      await write((current) => ({ ...current, name, location, photoUri: persistedPhotoUri }));
     },
-    [write],
+    [write, local.photoUri, account?.avatarUrl],
   );
 
   const savePlaces = useCallback(
@@ -139,10 +159,21 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     [write],
   );
 
+  const serverAvatarUri = resolveServerAssetUrl(account?.avatarUrl);
+  const effectivePhotoUri =
+    local.photoUri && !local.photoUri.startsWith('file://')
+      ? resolveServerAssetUrl(local.photoUri)
+      : serverAvatarUri ?? local.photoUri;
+
   const value = useMemo<ProfileContextValue>(
     () => ({
       profile: account
-        ? { ...account, name: local.name ?? account.name, location: local.location ?? account.location, photoUri: local.photoUri }
+        ? {
+            ...account,
+            name: local.name ?? account.name,
+            location: local.location ?? account.location,
+            photoUri: effectivePhotoUri,
+          }
         : null,
       updateProfile,
       savedPlaces: local.savedPlaces ?? [],
@@ -153,7 +184,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       preferences,
       updatePreferences,
     }),
-    [account, local, preferences, savePlaces, addSavedPlace, updateSavedPlace, removeSavedPlace, updatePreferences, updateProfile],
+    [account, local, effectivePhotoUri, preferences, savePlaces, addSavedPlace, updateSavedPlace, removeSavedPlace, updatePreferences, updateProfile],
   );
 
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;

@@ -1,10 +1,9 @@
 import { vibrate, notify } from '@/lib/haptics';
 import * as ImagePicker from 'expo-image-picker';
-import * as Location from 'expo-location';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Image, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View, ScrollView } from 'react-native';
+import { Alert, BackHandler, Image, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { BackButton } from '@/components/ui/BackButton';
@@ -14,16 +13,16 @@ import { FieldLabel } from '@/components/ui/FieldLabel';
 import { Notice } from '@/components/ui/Notice';
 import { PageHeading } from '@/components/ui/PageHeading';
 import { useColors } from '@/hooks/useColors';
+import { useTheme } from '@/context/ThemeContext';
 import { SERVICES } from '@/constants/services';
 import { useCategories } from '@/lib/categories-api';
-import { PLACE_ICON, type SavedPlace } from '@/constants/places';
 import { useAuth } from '@/context/AuthContext';
 import { useProfile } from '@/context/ProfileContext';
 import { useFundi } from '@/context/FundiContext';
 import { inferUploadMimeType, MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_LABEL } from '@/constants/uploads';
 import { normalizeLocationSelection, canOpenMapNavigation, openMapNavigation } from '@/lib/location';
 import { persistRequestMedia } from '@/lib/requestMedia';
-import { geocodeLocation } from '@/lib/jobs-api';
+import { LocationPicker, type LocationSelection } from '@/components/ui/LocationPicker';
 
 const MAX_VIDEO_SECONDS = 120;
 const MAX_PHOTOS = 5;
@@ -55,33 +54,6 @@ function addressIssue(text: string): string {
   if (trimmed.length < ADDRESS_MIN_LENGTH) return ADDRESS_TOO_SHORT;
   return '';
 }
-const LOCATION_NOT_FOUND =
-  "We couldn't find this address on the map. Use your current location or choose a saved place so nearby technicians can be matched.";
-
-/** Looks up coordinates for a typed address. Returns null when it cannot be placed. */
-async function geocodeTypedAddress(address: string): Promise<{ latitude: number; longitude: number } | null> {
-  if (!address) return null;
-  if (Platform.OS !== 'web') {
-    try {
-      const results = await Location.geocodeAsync(address);
-      const first = results?.[0];
-      if (first && Number.isFinite(first.latitude) && Number.isFinite(first.longitude)) {
-        return { latitude: first.latitude, longitude: first.longitude };
-      }
-    } catch {
-      // Use the backend geocoder when the device provider is unavailable.
-    }
-  }
-  try {
-    const result = await geocodeLocation(address);
-    return Number.isFinite(result.latitude) && Number.isFinite(result.longitude)
-      ? { latitude: result.latitude, longitude: result.longitude }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
 type Editing = 'service' | 'problem' | 'attached' | 'location' | null;
 
 function formatDuration(seconds: number): string {
@@ -98,6 +70,13 @@ type FileData = {
 
 export default function RequestScreen() {
   const colors = useColors();
+  const { isDark } = useTheme();
+  const cardBg = isDark ? '#141416' : '#f8fafc';
+  const cardBorder = isDark ? '#27272a' : '#e2e8f0';
+  const inputBg = isDark ? '#1e1e22' : '#ffffff';
+  const inputBorder = isDark ? '#34343a' : '#cbd5e1';
+  const chipBg = isDark ? '#202024' : '#ffffff';
+  const chipBorder = isDark ? '#3a3a42' : '#cbd5e1';
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const narrow = width < 360;
@@ -108,6 +87,7 @@ export default function RequestScreen() {
     emergency?: string;
   }>();
   const isEmergency = emergencyParam === 'true';
+  const accentColor = isEmergency ? '#ef4444' : colors.primary;
 
   const { categories } = useCategories();
   const activeCategories = categories.length > 0 ? categories : SERVICES;
@@ -121,7 +101,7 @@ export default function RequestScreen() {
   const { addRequest } = useFundi();
   const { account } = useAuth();
   const { profile, savedPlaces, preferences } = useProfile();
-  const defaultAddress = savedPlaces.find((place) => place.id === preferences.defaultPlaceId)?.address;
+  const defaultPlace = savedPlaces.find((place) => place.id === preferences.defaultPlaceId);
 
   // Emergency contact info auto-fill
   const defaultContactName = profile?.name || account?.name || '';
@@ -144,10 +124,12 @@ export default function RequestScreen() {
   const [videoSeconds, setVideoSeconds] = useState<number>();
   const [isPickingVideo, setIsPickingVideo] = useState(false);
 
-  const [address, setAddress] = useState(defaultAddress ?? '');
-  const [currentAddressCoords, setCurrentAddressCoords] = useState<string>('');
-  const [isUsingCurrentLocation, setIsUsingCurrentLocation] = useState(false);
-  const [isLocating, setIsLocating] = useState(false);
+  const [locationSelection, setLocationSelection] = useState<LocationSelection>({
+    address: defaultPlace?.address ?? '',
+    latitude: defaultPlace?.latitude ?? null,
+    longitude: defaultPlace?.longitude ?? null,
+  });
+  const address = locationSelection.address;
   
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [problemError, setProblemError] = useState('');
@@ -158,85 +140,34 @@ export default function RequestScreen() {
   const [editing, setEditing] = useState<Editing>(null);
   const [draftService, setDraftService] = useState(service);
   const [draftProblem, setDraftProblem] = useState('');
-  const [draftAddress, setDraftAddress] = useState('');
-  const [draftCoords, setDraftCoords] = useState('');
+  const [draftLocation, setDraftLocation] = useState<LocationSelection>({
+    address: '',
+    latitude: null,
+    longitude: null,
+  });
   const [draftPhotos, setDraftPhotos] = useState<FileData[]>([]);
   const [draftVideo, setDraftVideo] = useState<FileData | null>(null);
   const [draftError, setDraftError] = useState('');
 
   useEffect(() => {
-    if (defaultAddress && !isEmergency) setAddress((current) => (current.trim() ? current : defaultAddress));
-  }, [defaultAddress, isEmergency]);
-
-  // Auto-fill current GPS location in emergency flow
-  useEffect(() => {
-    if (!isEmergency) return;
-    let active = true;
-
-    const autoFetchGpsLocation = async () => {
-      setIsLocating(true);
-      try {
-        if (Platform.OS === 'web') {
-          if (typeof navigator !== 'undefined' && navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition(
-              (pos) => {
-                if (!active) return;
-                const coords = `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`;
-                setCurrentAddressCoords(coords);
-                setIsUsingCurrentLocation(true);
-                setAddress((prev) => (prev && prev !== defaultAddress ? prev : `Current Location (${coords})`));
-                setIsLocating(false);
-              },
-              () => {
-                if (active) setIsLocating(false);
-              },
-              { enableHighAccuracy: true, timeout: 8000 }
-            );
-          } else {
-            if (active) setIsLocating(false);
-          }
-        } else {
-          const perm = await Location.requestForegroundPermissionsAsync();
-          if (perm.granted) {
-            const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-            if (!active) return;
-            const coords = `${current.coords.latitude.toFixed(6)}, ${current.coords.longitude.toFixed(6)}`;
-            setCurrentAddressCoords(coords);
-            setIsUsingCurrentLocation(true);
-            try {
-              const geocoded = await Location.reverseGeocodeAsync({
-                latitude: current.coords.latitude,
-                longitude: current.coords.longitude,
-              });
-              if (!active) return;
-              if (geocoded && geocoded.length > 0) {
-                const place = geocoded[0];
-                const parts = [place.name, place.street, place.district || place.subregion, place.city].filter(Boolean);
-                const resolved = parts.join(', ') || `Current GPS Location (${coords})`;
-                setAddress(resolved);
-              } else {
-                setAddress(`Current GPS Location (${coords})`);
-              }
-            } catch {
-              if (active) setAddress(`Current GPS Location (${coords})`);
-            }
-          }
-          if (active) setIsLocating(false);
-        }
-      } catch {
-        if (active) setIsLocating(false);
-      }
-    };
-
-    void autoFetchGpsLocation();
-
-    return () => {
-      active = false;
-    };
-  }, [isEmergency, defaultAddress]);
+    if (!defaultPlace || isEmergency) return;
+    setLocationSelection((current) =>
+      current.address.trim()
+        ? current
+        : {
+            address: defaultPlace.address,
+            latitude: defaultPlace.latitude ?? null,
+            longitude: defaultPlace.longitude ?? null,
+          },
+    );
+  }, [defaultPlace, isEmergency]);
 
   const hasAddress = address.trim().length > 0;
-  const hasProgress = problem.trim().length > 0 || photos.length > 0 || !!video || (hasAddress && address !== defaultAddress);
+  const hasProgress =
+    problem.trim().length > 0 ||
+    photos.length > 0 ||
+    !!video ||
+    (hasAddress && address !== defaultPlace?.address);
 
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -348,46 +279,6 @@ export default function RequestScreen() {
     }
   };
 
-  const handleLocationAction = async (applyCoords: (val: string) => void, failVal: (msg: string) => void) => {
-    if (isUsingCurrentLocation) {
-      setIsUsingCurrentLocation(false);
-      applyCoords('');
-      return;
-    }
-
-    failVal('');
-    setIsLocating(true);
-    try {
-      let coordsText = '';
-      if (Platform.OS === 'web') {
-        await new Promise((resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {
-              coordsText = `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`;
-              resolve(null);
-            },
-            () => reject(new Error('Permission denied'))
-          );
-        });
-      } else {
-        const perm = await Location.requestForegroundPermissionsAsync();
-        if (!perm.granted) {
-          failVal('Location permission required.');
-          setIsLocating(false);
-          return;
-        }
-        const current = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-        coordsText = `${current.coords.latitude.toFixed(6)}, ${current.coords.longitude.toFixed(6)}`;
-      }
-      setIsUsingCurrentLocation(true);
-      applyCoords(coordsText);
-    } catch {
-      failVal('Could not fetch coordinates.');
-    } finally {
-      setIsLocating(false);
-    }
-  };
-
   // An emergency goes to technicians of one trade, so it needs a real catalog service.
   const [serviceError, setServiceError] = useState('');
   const checkDetails = (): boolean => {
@@ -426,23 +317,7 @@ export default function RequestScreen() {
     submittingRef.current = true;
     setIsSubmitting(true);
     try {
-      let selectedLocation = normalizeLocationSelection({
-        coordinates: currentAddressCoords,
-        address: address.trim(),
-      });
-      // Technicians are matched by distance, so the request needs a real map
-      // position. Look the typed address up; if that fails, ask for one rather
-      // than guessing.
-      if (selectedLocation.latitude === undefined || selectedLocation.longitude === undefined) {
-        const found = await geocodeTypedAddress(address.trim());
-        if (!found) {
-          setAddressError(LOCATION_NOT_FOUND);
-          setStep(1);
-          await notify('warning');
-          return;
-        }
-        selectedLocation = { ...selectedLocation, ...found };
-      }
+      const selectedLocation = normalizeLocationSelection(locationSelection);
       const persistedPhotos = await persistRequestMedia(photos.map((photo) => ({
         uri: photo.uri,
         name: photo.name,
@@ -462,7 +337,7 @@ export default function RequestScreen() {
         problem: formattedProblem,
         urgency: isEmergency ? 'Emergency' : 'Today',
         type: isEmergency ? 'SOS' : 'STANDARD',
-        locationLabel: address.trim() || 'Current GPS Location',
+        locationLabel: address.trim(),
         locationLatitude: selectedLocation.latitude,
         locationLongitude: selectedLocation.longitude,
         photos: photos.map((photo, index) => ({
@@ -484,7 +359,8 @@ export default function RequestScreen() {
       await notify('success');
 
       if (isEmergency) {
-        router.replace({
+        // Pushed, not replaced: back from SOS payment returns step by step to this review.
+        router.push({
           pathname: '/checkout/sos-dispatch' as any,
           params: { requestId: jobId, jobId, service, ...(categoryId ? { categoryId } : {}) },
         });
@@ -508,8 +384,7 @@ export default function RequestScreen() {
     setDraftError('');
     setDraftService(service);
     setDraftProblem(problem);
-    setDraftAddress(address);
-    setDraftCoords(currentAddressCoords);
+    setDraftLocation(locationSelection);
     setDraftPhotos([...photos]);
     setDraftVideo(video);
     setEditing(line);
@@ -532,10 +407,9 @@ export default function RequestScreen() {
       setPhotos([...draftPhotos]);
       setVideo(draftVideo);
     } else if (editing === 'location') {
-      const issue = addressIssue(draftAddress);
+      const issue = addressIssue(draftLocation.address);
       if (issue) return setDraftError(issue);
-      setAddress(draftAddress);
-      setCurrentAddressCoords(draftCoords);
+      setLocationSelection(draftLocation);
       setAddressError('');
     }
     vibrate();
@@ -633,107 +507,81 @@ export default function RequestScreen() {
 
       <KeyboardAwareScrollViewCompat contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {step === 1 && (
-          <>
+          <View style={styles.stepStack}>
             <PageHeading
               eyebrow={isEmergency ? 'Emergency SOS' : service}
-              title={isEmergency ? 'Urgent Request Details' : 'Tell us what you need'}
+              title={isEmergency ? 'Urgent Request' : 'Request a technician'}
               subtitle={
                 isEmergency
-                  ? 'Nearest verified specialist dispatched directly upon confirmation.'
-                  : 'Fill in the required fields to connect with a verified technician.'
+                  ? 'Complete the 3 required steps below for immediate dispatch.'
+                  : 'Complete the steps below to match with a nearby technician.'
               }
             />
 
-            {isEmergency && (
-              <View style={[styles.emergencyContactCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <View style={styles.emergencyContactHeader}>
-                  <Ionicons name="call-outline" size={16} color="#ef4444" />
-                  <Text style={[styles.emergencyContactTitle, { color: colors.foreground }]}>
-                    Emergency Callback Info
-                  </Text>
-                  <View style={[styles.autoFillBadge, { backgroundColor: colors.secondary }]}>
-                    <Text style={[styles.autoFillBadgeText, { color: colors.mutedForeground }]}>Auto-filled</Text>
-                  </View>
+            {/* Step 1 Card: Service Type */}
+            <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+              <View style={styles.sectionCardHead}>
+                <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
+                  <Text style={styles.stepCircleText}>1</Text>
                 </View>
-                <Text style={[styles.emergencyContactHint, { color: colors.mutedForeground }]}>
-                  Direct callback contact for the responding specialist.
+                <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
+                  Service type <Text style={{ color: colors.destructive }}>*</Text>
                 </Text>
-                <View style={styles.emergencyInputsRow}>
-                  <View style={styles.emergencyInputCol}>
-                    <Text style={[styles.inputMicroLabel, { color: colors.mutedForeground }]}>Contact Name</Text>
-                    <TextInput
-                      accessibilityLabel="Emergency contact name"
-                      testID="emergency-contact-name-input"
-                      value={contactName}
-                      onChangeText={setContactName}
-                      placeholder="Contact Name"
-                      placeholderTextColor={colors.mutedForeground}
-                      style={[
-                        styles.contactTextInput,
-                        { backgroundColor: colors.background, color: colors.foreground, borderColor: colors.border },
-                      ]}
-                    />
-                  </View>
-                  <View style={styles.emergencyInputCol}>
-                    <Text style={[styles.inputMicroLabel, { color: colors.mutedForeground }]}>Callback Phone</Text>
-                    <TextInput
-                      accessibilityLabel="Emergency callback phone"
-                      testID="emergency-contact-phone-input"
-                      value={contactPhone}
-                      onChangeText={setContactPhone}
-                      keyboardType="phone-pad"
-                      placeholder="078..."
-                      placeholderTextColor={colors.mutedForeground}
-                      style={[
-                        styles.contactTextInput,
-                        { backgroundColor: colors.background, color: colors.foreground, borderColor: colors.border },
-                      ]}
-                    />
-                  </View>
-                </View>
               </View>
-            )}
-
-            <FieldLabel label="Service Type" required style={styles.firstLabel} />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.serviceScroll}>
-              {activeCategories.map((s) => {
-                const selected = service === s.label;
-                return (
-                  <Pressable
-                    key={s.id || s.slug || s.label}
-                    onPress={() => {
-                      setService(s.label);
-                      setCategoryId(s.id);
-                      setServiceError('');
-                    }}
-                    style={[
-                      styles.serviceChip,
-                      {
-                        backgroundColor: selected ? (isEmergency ? '#ef4444' : colors.primary) : colors.card,
-                        borderColor: selected ? (isEmergency ? '#ef4444' : colors.primary) : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.serviceChipText, { color: selected ? colors.primaryForeground : colors.foreground }]}>
-                      {s.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-            {serviceError ? (
-              <Text style={[styles.serviceError, { color: colors.destructive }]} testID="request-service-error">
-                {serviceError}
-              </Text>
-            ) : null}
-
-            <FieldLabel label="What is the problem?" required style={styles.sectionLabel} />
-            {isEmergency && (
-              <View style={styles.emergencyQuickTagsWrap}>
-                <Text style={[styles.emergencyQuickLabel, { color: colors.mutedForeground }]}>
-                  Quick Problem Select:
+              <View style={styles.chipWrap}>
+                {activeCategories.map((s) => {
+                  const selected = service === s.label;
+                  return (
+                    <Pressable
+                      key={s.id || s.slug || s.label}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      onPress={() => {
+                        setService(s.label);
+                        setCategoryId(s.id);
+                        setServiceError('');
+                      }}
+                      style={({ pressed }) => [
+                        styles.requestChip,
+                        {
+                          backgroundColor: selected ? accentColor : chipBg,
+                          borderColor: selected ? accentColor : chipBorder,
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                    >
+                      <Feather
+                        name={selected ? 'check-circle' : 'circle'}
+                        size={14}
+                        color={selected ? colors.primaryForeground : colors.mutedForeground}
+                      />
+                      <Text style={[styles.requestChipText, { color: selected ? colors.primaryForeground : colors.foreground }]}>
+                        {s.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {serviceError ? (
+                <Text style={[styles.serviceError, { color: colors.destructive }]} testID="request-service-error">
+                  {serviceError}
                 </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickTagsScroll}>
+              ) : null}
+            </View>
+
+            {/* Step 2 Card: What is the problem? */}
+            <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+              <View style={styles.sectionCardHead}>
+                <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
+                  <Text style={styles.stepCircleText}>2</Text>
+                </View>
+                <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
+                  What is the problem? <Text style={{ color: colors.destructive }}>*</Text>
+                </Text>
+              </View>
+
+              {isEmergency && (
+                <View style={styles.chipWrap}>
                   {[
                     'Burst Pipe / Flooding',
                     'Electrical Sparking / Outage',
@@ -749,17 +597,23 @@ export default function RequestScreen() {
                           setProblem(tag);
                           if (problemError) setProblemError('');
                         }}
-                        style={[
-                          styles.emergencyQuickTag,
+                        style={({ pressed }) => [
+                          styles.quickTagPill,
                           {
-                            backgroundColor: isSelected ? 'rgba(239, 68, 68, 0.08)' : colors.card,
-                            borderColor: isSelected ? '#ef4444' : colors.border,
+                            backgroundColor: isSelected ? 'rgba(239, 68, 68, 0.14)' : chipBg,
+                            borderColor: isSelected ? '#ef4444' : chipBorder,
+                            opacity: pressed ? 0.8 : 1,
                           },
                         ]}
                       >
+                        <Feather
+                          name={isSelected ? 'check-circle' : 'zap'}
+                          size={13}
+                          color={isSelected ? '#ef4444' : colors.mutedForeground}
+                        />
                         <Text
                           style={[
-                            styles.emergencyQuickTagText,
+                            styles.quickTagPillText,
                             { color: isSelected ? '#ef4444' : colors.foreground },
                           ]}
                         >
@@ -768,91 +622,126 @@ export default function RequestScreen() {
                       </Pressable>
                     );
                   })}
-                </ScrollView>
-              </View>
-            )}
-            <TextInput
-              accessibilityLabel="Describe the problem"
-              testID="problem-input"
-              value={problem}
-              onChangeText={(val) => {
-                setProblem(val);
-                if (problemError) setProblemError('');
-              }}
-              placeholder={isEmergency ? "Describe emergency details (e.g., flooding in kitchen, main switch tripped)..." : "For example: the kitchen tap has been leaking..."}
-              placeholderTextColor={colors.mutedForeground}
-              multiline
-              maxLength={PROBLEM_MAX_LENGTH}
-              textAlignVertical="top"
-              style={[
-                styles.problemInput,
-                { backgroundColor: colors.card, borderColor: problemError ? colors.destructive : colors.border, color: colors.foreground },
-              ]}
-            />
-            {problemError ? null : (
-              <Text style={[styles.problemHint, { color: colors.mutedForeground }]} testID="problem-length-hint">
-                {problem.trim().length < PROBLEM_MIN_LENGTH
-                  ? `At least ${PROBLEM_MIN_LENGTH} characters (${problem.trim().length}/${PROBLEM_MIN_LENGTH})`
-                  : `${problem.trim().length} characters`}
-              </Text>
-            )}
-            {errorView(problemError, 'problem-error')}
+                </View>
+              )}
 
-            <FieldLabel label={`Photos (up to ${MAX_PHOTOS}) & Video (1 max)`} optional style={styles.sectionLabel} />
-            {renderMediaPicker(photos, setPhotos, video, setVideo, photoError, setPhotoError)}
-
-            <FieldLabel label="Where is the service needed?" required style={styles.sectionLabel} />
-            {isLocating && (
-              <View style={[styles.emergencyGpsBanner, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <ActivityIndicator size="small" color="#ef4444" />
-                <Text style={[styles.emergencyGpsBannerText, { color: colors.mutedForeground }]}>
-                  Auto-detecting current GPS coordinates...
-                </Text>
-              </View>
-            )}
-            {isUsingCurrentLocation && !isLocating && (
-              <View style={[styles.emergencyGpsBanner, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Ionicons name="location" size={16} color="#ef4444" />
-                <Text style={[styles.emergencyGpsBannerText, { color: colors.foreground }]}>
-                  Current GPS location auto-filled
-                </Text>
-              </View>
-            )}
-            <AddressFields
-              value={address}
-              onChange={(val) => {
-                setAddress(val);
-                if (addressError) setAddressError('');
-              }}
-              places={savedPlaces}
-              hasError={!!addressError}
-              isLocating={isLocating}
-              isUsingCurrentLocation={isUsingCurrentLocation}
-              onLocationAction={() => handleLocationAction(setCurrentAddressCoords, setError)}
-            />
-            {canOpenMapNavigation(currentAddressCoords, undefined, address) ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Show address on map"
-                testID="address-show-map-button"
-                onPress={() => void openMapNavigation(currentAddressCoords, undefined, address)}
-                style={({ pressed }) => [
-                  styles.step1MapBtn,
-                  {
-                    borderColor: colors.border,
-                    backgroundColor: colors.card,
-                    opacity: pressed ? 0.75 : 1,
-                  },
+              <TextInput
+                accessibilityLabel="Describe the problem"
+                testID="problem-input"
+                value={problem}
+                onChangeText={(val) => {
+                  setProblem(val);
+                  if (problemError) setProblemError('');
+                }}
+                placeholder={isEmergency ? 'Describe what happened (e.g. burst pipe in kitchen)...' : 'Describe the issue briefly...'}
+                placeholderTextColor={colors.mutedForeground}
+                multiline
+                maxLength={PROBLEM_MAX_LENGTH}
+                textAlignVertical="top"
+                style={[
+                  styles.problemInput,
+                  { backgroundColor: inputBg, borderColor: problemError ? colors.destructive : inputBorder, color: colors.foreground },
                 ]}
-              >
-                <Feather name="map-pin" size={14} color={colors.primary} />
-                <Text style={[styles.step1MapText, { color: colors.foreground }]}>Show on Map / Preview Route</Text>
-                <Feather name="navigation" size={13} color={colors.mutedForeground} style={{ marginLeft: 'auto' }} />
-              </Pressable>
-            ) : null}
-            {errorView(addressError, 'address-error')}
+              />
+              {problemError ? null : (
+                <Text style={[styles.problemHint, { color: colors.mutedForeground }]} testID="problem-length-hint">
+                  {problem.trim().length < PROBLEM_MIN_LENGTH
+                    ? `At least ${PROBLEM_MIN_LENGTH} characters (${problem.trim().length}/${PROBLEM_MIN_LENGTH})`
+                    : `${problem.trim().length} characters`}
+                </Text>
+              )}
+              {errorView(problemError, 'problem-error')}
+            </View>
+
+            {/* Step 3 Card: Location */}
+            <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+              <View style={styles.sectionCardHead}>
+                <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
+                  <Text style={styles.stepCircleText}>3</Text>
+                </View>
+                <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
+                  Where do you need help? <Text style={{ color: colors.destructive }}>*</Text>
+                </Text>
+              </View>
+              <LocationPicker
+                purpose="job"
+                hideMap
+                value={locationSelection}
+                savedPlaces={savedPlaces}
+                hasError={Boolean(addressError)}
+                onChange={(selection) => {
+                  setLocationSelection(selection);
+                  if (addressError) setAddressError('');
+                }}
+              />
+              {errorView(addressError, 'address-error')}
+            </View>
+
+            {/* Callback Contact Card (Emergency) */}
+            {isEmergency && (
+              <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+                <View style={styles.sectionCardHead}>
+                  <View style={[styles.stepCircle, { backgroundColor: colors.muted }]}>
+                    <Ionicons name="call" size={13} color="#ef4444" />
+                  </View>
+                  <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
+                    Callback contact
+                  </Text>
+                  <View style={[styles.autoFillBadge, { backgroundColor: colors.secondary }]}>
+                    <Text style={[styles.autoFillBadgeText, { color: colors.primary }]}>Auto-filled</Text>
+                  </View>
+                </View>
+                <View style={styles.emergencyInputsStack}>
+                  <View>
+                    <Text style={[styles.inputMicroLabel, { color: colors.mutedForeground }]}>Contact Name</Text>
+                    <TextInput
+                      accessibilityLabel="Emergency contact name"
+                      testID="emergency-contact-name-input"
+                      value={contactName}
+                      onChangeText={setContactName}
+                      placeholder="Contact Name"
+                      placeholderTextColor={colors.mutedForeground}
+                      style={[
+                        styles.contactTextInput,
+                        { backgroundColor: inputBg, color: colors.foreground, borderColor: inputBorder },
+                      ]}
+                    />
+                  </View>
+                  <View>
+                    <Text style={[styles.inputMicroLabel, { color: colors.mutedForeground }]}>Callback Phone</Text>
+                    <TextInput
+                      accessibilityLabel="Emergency callback phone"
+                      testID="emergency-contact-phone-input"
+                      value={contactPhone}
+                      onChangeText={setContactPhone}
+                      keyboardType="phone-pad"
+                      placeholder="078..."
+                      placeholderTextColor={colors.mutedForeground}
+                      style={[
+                        styles.contactTextInput,
+                        { backgroundColor: inputBg, color: colors.foreground, borderColor: inputBorder },
+                      ]}
+                    />
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* Optional Media Card */}
+            <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+              <View style={styles.sectionCardHead}>
+                <View style={[styles.stepCircle, { backgroundColor: colors.muted }]}>
+                  <Feather name="camera" size={13} color={colors.primary} />
+                </View>
+                <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
+                  Photos & video <Text style={[styles.optionalTag, { color: colors.mutedForeground }]}>(optional)</Text>
+                </Text>
+              </View>
+              {renderMediaPicker(photos, setPhotos, video, setVideo, photoError, setPhotoError)}
+            </View>
+
             {errorView(error)}
-          </>
+          </View>
         )}
         {step === 2 && (
           <>
@@ -940,15 +829,12 @@ export default function RequestScreen() {
                 open={editing === 'location'}
                 editor={
                   <View style={styles.editor}>
-                    <AddressFields
-                      value={draftAddress}
-                      onChange={(val) => setDraftAddress(val)}
-                      places={savedPlaces}
-                      hasError={false}
-                      isLocating={isLocating}
-                      isUsingCurrentLocation={isUsingCurrentLocation}
-                      onLocationAction={() => handleLocationAction(setDraftCoords, setError)}
-                      inputBackground={colors.background}
+                    <LocationPicker
+                      purpose="job"
+                      value={draftLocation}
+                      savedPlaces={savedPlaces}
+                      onChange={setDraftLocation}
+                      hasError={Boolean(draftError)}
                     />
                     <View style={styles.editorActions}>
                       <Button label="Cancel" variant="outline" size="small" onPress={closeEditor} style={styles.editorAction} />
@@ -959,17 +845,25 @@ export default function RequestScreen() {
               />
               <ReviewRow
                 label="Current Address"
-                value={currentAddressCoords || 'Not enabled'}
-                muted={!currentAddressCoords}
-                last={!canOpenMapNavigation(currentAddressCoords, undefined, address)}
+                value={
+                  locationSelection.latitude !== null &&
+                  locationSelection.longitude !== null
+                    ? `${locationSelection.latitude.toFixed(5)}, ${locationSelection.longitude.toFixed(5)}`
+                    : 'Address only'
+                }
+                muted={
+                  locationSelection.latitude === null ||
+                  locationSelection.longitude === null
+                }
+                last={!canOpenMapNavigation(locationSelection, undefined, address)}
               />
-              {canOpenMapNavigation(currentAddressCoords, undefined, address) ? (
+              {canOpenMapNavigation(locationSelection, undefined, address) ? (
                 <View style={[styles.mapActionRow, { borderTopColor: colors.border }]}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Navigate to request location"
                     testID="request-navigate-button"
-                    onPress={() => void openMapNavigation(currentAddressCoords, undefined, address)}
+                    onPress={() => void openMapNavigation(locationSelection, undefined, address)}
                     style={({ pressed }) => [
                       styles.mapActionButton,
                       {
@@ -1045,75 +939,6 @@ export default function RequestScreen() {
   );
 }
 
-type AddressFieldsProps = {
-  value: string;
-  onChange: (value: string) => void;
-  places: SavedPlace[];
-  hasError: boolean;
-  isLocating: boolean;
-  isUsingCurrentLocation: boolean;
-  onLocationAction: () => void;
-  inputBackground?: string;
-};
-
-function AddressFields({ value, onChange, places, hasError, isLocating, isUsingCurrentLocation, onLocationAction, inputBackground }: AddressFieldsProps) {
-  const colors = useColors();
-
-  return (
-    <>
-      <Button
-        label={isUsingCurrentLocation ? 'Remove Location' : 'Add Location'}
-        variant="outline"
-        icon={isUsingCurrentLocation ? 'close-outline' : 'navigate-outline'}
-        onPress={onLocationAction}
-        loading={isLocating}
-        style={{ marginBottom: 12 }}
-      />
-
-      {places.length > 0 && !isUsingCurrentLocation ? (
-        <View style={styles.placeRow}>
-          {places.map((place) => {
-            const selected = value === place.address;
-            return (
-              <Pressable
-                key={place.id}
-                onPress={() => onChange(place.address)} // Sets the address label / landmark into the request field
-                style={[
-                  styles.placeChip,
-                  { borderColor: selected ? colors.primary : colors.border, backgroundColor: selected ? colors.primary : colors.card },
-                ]}
-              >
-                <Ionicons name={PLACE_ICON[place.kind] || 'location-outline'} size={15} color={selected ? colors.primaryForeground : colors.primary} />
-                <Text numberOfLines={1} style={[styles.placeChipText, { color: selected ? colors.primaryForeground : colors.foreground }]}>
-                  {place.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ) : null}
-
-      <View
-        style={[
-          styles.addressCard,
-          { backgroundColor: inputBackground ?? colors.card, borderColor: hasError ? colors.destructive : colors.border },
-        ]}
-      >
-        <Ionicons name="location-outline" size={22} color={colors.primary} />
-        <TextInput
-          accessibilityLabel="Service address"
-          value={value}
-          onChangeText={onChange}
-          placeholder="Street, area or landmark"
-          placeholderTextColor={colors.mutedForeground}
-          multiline
-          style={[styles.addressText, { color: colors.foreground }]}
-        />
-      </View>
-    </>
-  );
-}
-
 type ReviewRowProps = {
   label: string;
   value: string;
@@ -1153,6 +978,19 @@ function ReviewRow({ label, value, onEdit, muted, last = false, open, editor }: 
 const styles = StyleSheet.create({
   serviceError: { fontFamily: 'Inter_500Medium', fontSize: 12, marginTop: 6 },
   screen: { flex: 1 },
+  stepStack: { gap: 14 },
+  sectionCard: { borderRadius: 20, borderWidth: 1, padding: 16, gap: 12 },
+  sectionCardHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  stepCircle: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  stepCircleText: { fontFamily: 'Inter_700Bold', fontSize: 12.5, color: '#ffffff' },
+  sectionCardTitle: { fontFamily: 'Inter_700Bold', fontSize: 15.5, letterSpacing: -0.2, flex: 1 },
+  optionalTag: { fontFamily: 'Inter_400Regular', fontSize: 13 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  requestChip: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 38, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  requestChipText: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
+  quickTagPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
+  quickTagPillText: { fontFamily: 'Inter_600SemiBold', fontSize: 12.5 },
+  emergencyInputsStack: { gap: 10 },
   topBar: { paddingHorizontal: 20, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   topSpacer: { width: 34 },
   stepText: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
@@ -1178,11 +1016,6 @@ const styles = StyleSheet.create({
   videoAttachedText: { fontSize: 13, flex: 1, marginLeft: 8, fontWeight: '500' },
   addVideoBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 12, borderWidth: 1, borderStyle: 'dashed', borderRadius: 10 },
   addVideoText: { fontSize: 13, fontWeight: '600' },
-  placeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
-  placeChip: { minHeight: 38, maxWidth: '100%', borderRadius: 19, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 13 },
-  placeChipText: { fontFamily: 'Inter_600SemiBold', fontSize: 13, flexShrink: 1 },
-  addressCard: { minHeight: 56, borderWidth: 1, borderRadius: 14, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 13, paddingVertical: 6 },
-  addressText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 15, lineHeight: 20, paddingTop: Platform.OS === 'ios' ? 0 : 4, paddingBottom: 0, textAlignVertical: 'center' },
   reviewCard: { borderWidth: 1, borderRadius: 15, paddingHorizontal: 14, marginTop: 22, marginBottom: 14 },
   reviewRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
   reviewLabel: { width: 95, fontFamily: 'Inter_500Medium', fontSize: 13 },
@@ -1320,19 +1153,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   emergencyQuickTagText: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 12,
-  },
-  emergencyGpsBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    marginBottom: 10,
-  },
-  emergencyGpsBannerText: {
     fontFamily: 'Inter_500Medium',
     fontSize: 12,
   },

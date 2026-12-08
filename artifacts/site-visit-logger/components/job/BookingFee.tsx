@@ -133,7 +133,7 @@ export function BookingFee({
         })}
       </SectionCard>
 
-      <Notice tone="success" icon="lock-closed" text="Secured by Fundi. Your details are encrypted." />
+      <Notice tone="success" icon="lock-closed" text="Secured by TapFundi. Your details are encrypted." />
     </StageScreen>
   );
 }

@@ -21,7 +21,7 @@ export default function InvoiceScreen() {
   const { getJob } = useFundi();
   const { profile: account } = useProfile();
   const customer = account?.name ?? '—';
-  const customerPhone = account ? formatPhone(account.phone) : undefined;
+  const customerPhone = account?.phone ? formatPhone(account.phone) : undefined;
   const job = id ? getJob(id) : undefined;
 
   if (!job) {
@@ -58,7 +58,7 @@ export default function InvoiceScreen() {
       }
     >
       <View style={[styles.header, { backgroundColor: colors.primary }]}>
-        <Text style={[styles.brand, { color: colors.primaryForeground }]}>fundi</Text>
+        <Text style={[styles.brand, { color: colors.primaryForeground }]}>TapFundi</Text>
         <View style={[styles.paidBadge, { backgroundColor: colors.primaryForeground }]}>
           <Ionicons name="checkmark-circle" size={14} color={colors.success} />
           <Text style={[styles.paidText, { color: colors.primary }]}>PAID</Text>
@@ -112,7 +112,7 @@ export default function InvoiceScreen() {
 
       <SectionCard title="Payment">
         <MoneyRow label="Repair amount" value={formatMoney(repairTotal(job))} />
-        <MoneyRow label="Service Booking Fee" value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} hint="Paid via Fundi" credit />
+        <MoneyRow label="Service Booking Fee" value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} hint="Paid via TapFundi" credit />
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
         <MoneyRow label="Balance settled" value={formatMoney(balanceDue(job))} strong />
         <MoneyRow label="Settlement method" value={job.settlementMethod ?? '—'} />
@@ -132,7 +132,7 @@ export default function InvoiceScreen() {
 function receiptText(job: Job, customer: string): string {
   const bookingFeeStr = formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service));
   const lines = [
-    `FUNDI RECEIPT — ${job.reference}`,
+    `TAPFUNDI RECEIPT — ${job.reference}`,
     `Service: ${job.service}`,
     `Technician: ${job.technician?.name ?? '—'}`,
     `Customer: ${customer}`,

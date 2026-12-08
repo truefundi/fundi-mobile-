@@ -8,12 +8,13 @@ import { ActionDialog, type DialogRequest } from '@/components/ui/ActionDialog';
 import { initialsOf } from '@/constants/auth';
 import { useProfile } from '@/context/ProfileContext';
 import { useWork } from '@/context/WorkContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 
 const FULL = { height: 58, padding: 5, initials: 16, badge: 17, glyph: 16, font: 15 };
 /** The app header: full width, a little slimmer, still spelling out the move. */
-const HEADER = { height: 50, padding: 4, initials: 14, badge: 15, glyph: 15, font: 14 };
+const HEADER = { height: 46, padding: 4, initials: 13, badge: 14, glyph: 14, font: 14 };
 
 const COMMIT = 0.45;
 const FLICK = 0.4;
@@ -34,6 +35,7 @@ type Props = {
 
 export function ModeSlider({ variant = 'full', onPressAvatar, testID = 'mode-slider' }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const router = useRouter();
   const { profile: account } = useProfile();
   const { mode, setMode, profile: workProfile, mine } = useWork();
@@ -67,20 +69,25 @@ export function ModeSlider({ variant = 'full', onPressAvatar, testID = 'mode-sli
   }, [nudge]);
 
   useEffect(() => {
-    Animated.spring(x, { toValue: working ? travel : 0, useNativeDriver: NATIVE, speed: 14, bounciness: 5 }).start();
-  }, [working, travel, x]);
+    x.stopAnimation();
+    x.setValue(0);
+  }, [working, x]);
 
   const change = useMemo(
     () => () => {
       if (busy) return;
       vibrate('medium');
       setBusy(true);
+      Animated.timing(x, { toValue: travel, duration: 180, useNativeDriver: NATIVE }).start();
       setMode(working ? 'hiring' : 'working')
-        .then(() => router.navigate('/'))
+        .then(() => {
+          x.setValue(0);
+          router.navigate('/');
+        })
         .catch((error: unknown) => {
           // The server refused the switch (for example, technician jobs still active):
-          // the knob goes back and the reason is shown as the API gives it.
-          Animated.spring(x, { toValue: working ? travel : 0, useNativeDriver: NATIVE, speed: 14, bounciness: 5 }).start();
+          // the knob goes back to the left and the reason is shown as the API gives it.
+          Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE, speed: 14, bounciness: 5 }).start();
           setDialog({
             title: working ? 'Can’t switch to hiring yet' : 'Can’t switch to working yet',
             message: error instanceof Error ? error.message : 'Please try again.',
@@ -93,11 +100,8 @@ export function ModeSlider({ variant = 'full', onPressAvatar, testID = 'mode-sli
   );
 
   const pan = useMemo(() => {
-    const start = working ? travel : 0;
-    const direction = working ? -1 : 1;
-
-    const settle = (to: number) =>
-      Animated.spring(x, { toValue: to, useNativeDriver: NATIVE, speed: 14, bounciness: 5 }).start();
+    const settle = () =>
+      Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE, speed: 14, bounciness: 5 }).start();
 
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
@@ -108,34 +112,33 @@ export function ModeSlider({ variant = 'full', onPressAvatar, testID = 'mode-sli
       },
       onPanResponderMove: (_event, gesture) => {
         if (Math.abs(gesture.dx) > CLAIM) sliding.current = true;
-        x.setValue(clamp(start + gesture.dx, 0, travel));
+        x.setValue(clamp(gesture.dx, 0, travel));
       },
       onPanResponderRelease: (_event, gesture) => {
         if (Math.abs(gesture.dx) < TAP_SLOP && Math.abs(gesture.dy) < TAP_SLOP) {
-          settle(start);
+          settle();
           onPressAvatar?.();
           return;
         }
-        const landed = clamp(start + gesture.dx, 0, travel);
-        const progress = travel > 0 ? Math.abs(landed - start) / travel : 0;
-        const flicked = gesture.vx * direction > FLICK && progress > 0.15;
+        const landed = clamp(gesture.dx, 0, travel);
+        const progress = travel > 0 ? landed / travel : 0;
+        const flicked = gesture.vx > FLICK && progress > 0.15;
 
         if (progress >= COMMIT || flicked) change();
-        else settle(start);
+        else settle();
       },
       onPanResponderTerminationRequest: () => !sliding.current,
-      onPanResponderTerminate: () => settle(start),
+      onPanResponderTerminate: () => settle(),
     });
-  }, [working, travel, change, onPressAvatar, x]);
+  }, [travel, change, onPressAvatar, x]);
 
   const promptOpacity =
-    travel > 0 ? x.interpolate({ inputRange: [0, travel], outputRange: working ? [0.35, 1] : [1, 0.35] }) : 1;
-  const promptSide = working
-    ? { left: size.padding, right: size.padding + knob }
-    : { left: size.padding + knob, right: size.padding };
+    travel > 0 ? x.interpolate({ inputRange: [0, travel], outputRange: [1, 0.35] }) : 1;
+  const promptSide = { left: size.padding + knob, right: size.padding };
   // Plain verbs: what sliding does, not the name of a mode.
   const target = working ? 'hire' : 'work';
-  const arrowShift = nudge.interpolate({ inputRange: [0, 1], outputRange: [0, working ? -4 : 4] });
+  const slideLabel = working ? t.slideToHire : t.slideToWork;
+  const arrowShift = nudge.interpolate({ inputRange: [0, 1], outputRange: [0, 4] });
 
   return (
     <View
@@ -148,26 +151,19 @@ export function ModeSlider({ variant = 'full', onPressAvatar, testID = 'mode-sli
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Slide to ${target}`}
+        accessibilityLabel={slideLabel}
         testID={`${testID}-prompt`}
         onPress={change}
         style={[styles.prompt, promptSide]}
       >
         <Animated.View style={[styles.promptInner, { opacity: promptOpacity }]}>
-          {working ? (
-            <Animated.View style={{ transform: [{ translateX: arrowShift }] }}>
-              <Feather name="chevrons-left" size={size.glyph + 2} color={colors.primaryForeground} />
-            </Animated.View>
-          ) : null}
           <Feather name={working ? 'search' : 'tool'} size={size.glyph} color={colors.primaryForeground} />
-          <Text numberOfLines={1} style={[styles.label, { color: colors.primaryForeground, fontSize: size.font }]}>
-            Slide to {target}
+          <Text maxFontSizeMultiplier={1.2} numberOfLines={1} style={[styles.label, { color: colors.primaryForeground, fontSize: size.font }]}>
+            {slideLabel}
           </Text>
-          {working ? null : (
-            <Animated.View style={{ transform: [{ translateX: arrowShift }] }}>
-              <Feather name="chevrons-right" size={size.glyph + 2} color={colors.primaryForeground} />
-            </Animated.View>
-          )}
+          <Animated.View style={{ transform: [{ translateX: arrowShift }] }}>
+            <Feather name="chevrons-right" size={size.glyph + 2} color={colors.primaryForeground} />
+          </Animated.View>
         </Animated.View>
       </Pressable>
 

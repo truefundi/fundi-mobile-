@@ -2,7 +2,6 @@ import { Feather, Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import * as Location from 'expo-location';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
@@ -25,9 +24,11 @@ import { OTP_LENGTH, RESEND_AFTER_MS } from '@/constants/auth';
 import { useWork } from '@/context/WorkContext';
 import { useAuth } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
+import { useTheme } from '@/context/ThemeContext';
 import { cleanAndNormalizePhone } from '@/lib/auth-api';
 import { fetchJobPhoneStatus, requestJobPhoneVerification, verifyJobPhone } from '@/lib/jobs-api';
 import { BusinessTypeChoice, CompanyFields } from '@/components/work/CompanyFields';
+import { LocationPicker } from '@/components/ui/LocationPicker';
 import {
   companyIssues,
   draftFromCompany,
@@ -42,6 +43,20 @@ type TradeEntry = { categoryId: string | null; trade: string; customName: string
 
 const OTHER_TRADE = 'Others';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const GENDER_OPTIONS: Array<{ value: 'FEMALE' | 'MALE' | 'NON_BINARY' | 'PREFER_NOT_TO_SAY'; label: string }> = [
+  { value: 'FEMALE', label: 'Female' },
+  { value: 'MALE', label: 'Male' },
+  { value: 'NON_BINARY', label: 'Non-binary' },
+  { value: 'PREFER_NOT_TO_SAY', label: 'Prefer not to say' },
+];
+
+const PAYOUT_OPTIONS: Array<{ value: 'MOMO' | 'BANK_TRANSFER' | 'CASH' | 'OTHER'; label: string }> = [
+  { value: 'MOMO', label: 'Mobile Money' },
+  { value: 'BANK_TRANSFER', label: 'Bank transfer' },
+  { value: 'CASH', label: 'Cash' },
+  { value: 'OTHER', label: 'Other' },
+];
 
 type FileData = {
   uri: string;
@@ -88,6 +103,15 @@ async function capture(): Promise<FileData | null> {
 
 export function WorkApplication() {
   const colors = useColors();
+  const { isDark } = useTheme();
+  const cardBg = isDark ? '#141416' : '#f8fafc';
+  const cardBorder = isDark ? '#27272a' : '#e2e8f0';
+  const inputBg = isDark ? '#1e1e22' : '#ffffff';
+  const inputBorder = isDark ? '#34343a' : '#cbd5e1';
+  const chipBg = isDark ? '#202024' : '#ffffff';
+  const chipBorder = isDark ? '#3a3a42' : '#cbd5e1';
+  const dropzoneBg = isDark ? '#1c140c' : '#fff7ed';
+  const dropzoneBorder = colors.primary + '88';
   const { apply, profile, applicationError, status } = useWork();
   // After a full rejection this form sends a brand-new application to review.
   const reapplying = isWorkRejected(status);
@@ -100,9 +124,11 @@ export function WorkApplication() {
   // ── Step 1: Personal Details, Location & Trades ───────────────────────────
   const [fullName, setFullName] = useState(account?.name ?? '');
   const [phoneNumber, setPhoneNumber] = useState(account?.phone ?? '');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(account?.email ?? '');
   const [gender, setGender] = useState<'FEMALE' | 'MALE' | 'NON_BINARY' | 'PREFER_NOT_TO_SAY' | undefined>(undefined);
   const [baseAddress, setBaseAddress] = useState('');
+  const [baseLatitude, setBaseLatitude] = useState<number | null>(null);
+  const [baseLongitude, setBaseLongitude] = useState<number | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'MOMO' | 'BANK_TRANSFER' | 'CASH' | 'OTHER'>('MOMO');
   const [paymentNumber, setPaymentNumber] = useState(account?.phone ?? '');
   const [profilePicture, setProfilePicture] = useState<FileData | null>(null);
@@ -142,6 +168,7 @@ export function WorkApplication() {
   const [verificationId, setVerificationId] = useState<string | null>(null);
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
+  const [developmentOtp, setDevelopmentOtp] = useState<string | undefined>();
   const [otpSending, setOtpSending] = useState(false);
   const [otpVerifying, setOtpVerifying] = useState(false);
   const [otpError, setOtpError] = useState('');
@@ -163,6 +190,7 @@ export function WorkApplication() {
   useEffect(() => {
     if (account) {
       if (account.name && !fullName) setFullName(account.name);
+      if (account.email) setEmail(account.email);
       if (account.phone) {
         setPhoneNumber(account.phone);
         if (!paymentNumber) setPaymentNumber(account.phone);
@@ -215,6 +243,8 @@ export function WorkApplication() {
       else setNationalIdNumber(profile.nationalIdNumber);
     }
     if (profile.baseAddress) setBaseAddress(profile.baseAddress);
+    setBaseLatitude(profile.baseLatitude ?? null);
+    setBaseLongitude(profile.baseLongitude ?? null);
     if (profile.businessType) setBusinessType(profile.businessType);
     if (profile.company) setCompany(profile.company);
     if (profile.paymentMethod) setPaymentMethod(profile.paymentMethod);
@@ -465,6 +495,7 @@ export function WorkApplication() {
     setOtpSent(false);
     setOtpCode('');
     setOtpError('');
+    setDevelopmentOtp(undefined);
     setVerificationId(null);
     setIsPhoneVerified(Boolean(verifiedNumber) && cleanAndNormalizePhone(value) === verifiedNumber);
   };
@@ -487,6 +518,7 @@ export function WorkApplication() {
         return;
       }
       setVerificationId(result.verificationId);
+      setDevelopmentOtp(result.developmentOtp);
       setOtpSent(true);
       setResendCooldown(30);
       setTimeout(() => otpInputRef.current?.focus(), 300);
@@ -532,6 +564,13 @@ export function WorkApplication() {
       setGeneralError('Please verify your phone number with the SMS code.');
       return;
     }
+    const cleanPhone = cleanAndNormalizePhone(
+      verifiedNumber || account?.phone || phoneNumber.trim(),
+    );
+    if (!cleanPhone) {
+      setGeneralError('Please verify a valid phone number before continuing.');
+      return;
+    }
     if ((!nationalIdNumber.trim() && !idOnFileLast4) || idError) {
       setGeneralError('Please enter a valid 16-digit National ID number.');
       return;
@@ -545,18 +584,6 @@ export function WorkApplication() {
     setSubmitting(true);
 
     try {
-      let baseLatitude = -1.9441;
-      let baseLongitude = 30.0619;
-      try {
-        const permission = await Location.requestForegroundPermissionsAsync();
-        if (permission.granted) {
-          const position = await Location.getCurrentPositionAsync({});
-          baseLatitude = position.coords.latitude;
-          baseLongitude = position.coords.longitude;
-        }
-      } catch {}
-
-      const cleanPhone = cleanAndNormalizePhone(account?.phone || phoneNumber.trim());
       const activePayment = cleanAndNormalizePhone(paymentNumber.trim() || cleanPhone);
 
       await apply({
@@ -576,7 +603,7 @@ export function WorkApplication() {
         email: email.trim() || undefined,
         gender: gender || 'PREFER_NOT_TO_SAY',
         // Empty keeps the number already on file (only allowed when there is one).
-        nationalIdNumber: nationalIdNumber.trim() || undefined,
+        nationalIdNumber: nationalIdNumber.trim(),
         baseAddress: baseAddress.trim(),
         paymentMethod,
         paymentNumber: activePayment,
@@ -609,11 +636,6 @@ export function WorkApplication() {
       {/* ── Top Header & 2-Step Progress Indicator ──────────────────────── */}
       <View style={styles.headerBlock}>
         <Text style={[styles.mainTitle, { color: colors.foreground }]}>Technician Application</Text>
-        <Text style={[styles.mainSubtitle, { color: colors.mutedForeground }]}>
-          {currentStep === 1
-            ? 'Step 1 of 2: Profile details & trade qualifications'
-            : 'Step 2 of 2: Phone verification & KYC credentials'}
-        </Text>
 
         {/* Stepper Wizard Bar */}
         <View style={styles.stepperRow}>
@@ -724,20 +746,32 @@ export function WorkApplication() {
       {currentStep === 1 && (
         <View style={styles.stepContent}>
           {/* Profile Picture Card */}
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.cardTitle, { color: colors.foreground }]}>Profile Photo</Text>
-            <Text style={[styles.cardHint, { color: colors.mutedForeground }]}>
-              Optional professional photo for your customer-facing profile.
+          <View style={[styles.card, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+            <Text style={[styles.cardTitle, { color: colors.foreground }]}>
+              Profile Photo <Text style={[styles.optionalHint, { color: colors.mutedForeground }]}>(optional)</Text>
             </Text>
 
             <View style={styles.avatarRow}>
-              {profilePicture?.uri ? (
-                <Image source={{ uri: profilePicture.uri }} style={styles.avatarPreview} contentFit="cover" />
-              ) : (
-                <View style={[styles.avatarPlaceholder, { backgroundColor: colors.muted }]}>
-                  <Feather name="user" size={32} color={colors.mutedForeground} />
-                </View>
-              )}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={profilePicture ? 'Change profile photo' : 'Upload profile photo'}
+                onPress={() =>
+                  chooseSource(
+                    (file) => setProfilePicture(file),
+                    setProfilePictureSelectionError,
+                    true,
+                  )
+                }
+                style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
+              >
+                {profilePicture?.uri ? (
+                  <Image source={{ uri: profilePicture.uri }} style={[styles.avatarPreview, { borderWidth: 2, borderColor: colors.primary }]} contentFit="cover" />
+                ) : (
+                  <View style={[styles.avatarPlaceholder, { backgroundColor: dropzoneBg, borderWidth: 1.5, borderStyle: 'dashed', borderColor: dropzoneBorder }]}>
+                    <Feather name="camera" size={24} color={colors.primary} />
+                  </View>
+                )}
+              </Pressable>
 
               <View style={styles.avatarActions}>
                 <Pressable
@@ -749,10 +783,10 @@ export function WorkApplication() {
                       true,
                     )
                   }
-                  style={[styles.smallBtn, { backgroundColor: colors.primary }]}
+                  style={({ pressed }) => [styles.uploadActionPill, { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 }]}
                 >
-                  <Feather name="camera" size={14} color={colors.primaryForeground} />
-                  <Text style={[styles.smallBtnText, { color: colors.primaryForeground }]}>
+                  <Feather name="upload" size={14} color={colors.primaryForeground} />
+                  <Text style={[styles.uploadActionPillText, { color: colors.primaryForeground }]}>
                     {profilePicture ? 'Change Photo' : 'Upload Photo'}
                   </Text>
                 </Pressable>
@@ -761,7 +795,7 @@ export function WorkApplication() {
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => setProfilePicture(null)}
-                    style={[styles.smallBtnOutline, { borderColor: colors.destructive }]}
+                    style={({ pressed }) => [styles.smallBtnOutline, { borderColor: colors.destructive, opacity: pressed ? 0.75 : 1 }]}
                   >
                     <Feather name="trash-2" size={14} color={colors.destructive} />
                     <Text style={[styles.smallBtnText, { color: colors.destructive }]}>Remove</Text>
@@ -777,11 +811,8 @@ export function WorkApplication() {
           </View>
 
           {/* How the technician works */}
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]} testID="work-business-type-card">
+          <View style={[styles.card, { backgroundColor: cardBg, borderColor: cardBorder }]} testID="work-business-type-card">
             <Text style={[styles.cardTitle, { color: colors.foreground }]}>How do you work?</Text>
-            <Text style={[styles.cardHint, { color: colors.mutedForeground }]}>
-              A company is reviewed by Fundi along with your application.
-            </Text>
             <BusinessTypeChoice
               value={businessType}
               onChange={(next) => {
@@ -792,7 +823,7 @@ export function WorkApplication() {
             />
             {businessType === 'COMPANY' && companyOnFileRejected ? (
               <Text style={[styles.fieldError, { color: colors.destructive }]} testID="company-not-approved-note">
-                Fundi did not approve these company details{companyRejectionReason ? `: ${companyRejectionReason}` : '.'} Correct them, then
+                TapFundi did not approve these company details{companyRejectionReason ? `: ${companyRejectionReason}` : '.'} Correct them, then
                 submit your application again.
               </Text>
             ) : null}
@@ -812,7 +843,7 @@ export function WorkApplication() {
           </View>
 
           {/* Identity Information Card */}
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.card, { backgroundColor: cardBg, borderColor: cardBorder }]}>
             <Text style={[styles.cardTitle, { color: colors.foreground }]}>Personal Information</Text>
 
             {/* Full Name */}
@@ -830,8 +861,8 @@ export function WorkApplication() {
               style={[
                 styles.input,
                 {
-                  backgroundColor: colors.background,
-                  borderColor: step1Errors.fullName ? colors.destructive : colors.border,
+                  backgroundColor: inputBg,
+                  borderColor: step1Errors.fullName ? colors.destructive : inputBorder,
                   color: colors.foreground,
                 },
               ]}
@@ -854,8 +885,8 @@ export function WorkApplication() {
               style={[
                 styles.input,
                 {
-                  backgroundColor: colors.background,
-                  borderColor: emailError ? colors.destructive : colors.border,
+                  backgroundColor: inputBg,
+                  borderColor: emailError ? colors.destructive : inputBorder,
                   color: colors.foreground,
                 },
               ]}
@@ -866,31 +897,38 @@ export function WorkApplication() {
 
             {/* Gender Selection */}
             <Text style={[styles.label, { color: colors.foreground }]}>
-              Gender <Text style={[styles.optionalHint, { color: colors.mutedForeground }]}> (optional)</Text>
+              Gender <Text style={[styles.optionalHint, { color: colors.mutedForeground }]}>(optional)</Text>
             </Text>
             <View style={styles.rowWrap}>
-              {(['FEMALE', 'MALE', 'NON_BINARY', 'PREFER_NOT_TO_SAY'] as const).map((g) => {
-                const selected = gender === g;
+              {GENDER_OPTIONS.map((option) => {
+                const selected = gender === option.value;
                 return (
                   <Pressable
-                    key={g}
-                    accessibilityRole="button"
-                    onPress={() => setGender(selected ? undefined : g)}
-                    style={[
+                    key={option.value}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected }}
+                    onPress={() => setGender(selected ? undefined : option.value)}
+                    style={({ pressed }) => [
                       styles.chip,
                       {
-                        borderColor: selected ? colors.primary : colors.border,
-                        backgroundColor: selected ? colors.primary : colors.background,
+                        borderColor: selected ? colors.primary : chipBorder,
+                        backgroundColor: selected ? colors.primary : chipBg,
+                        opacity: pressed ? 0.8 : 1,
                       },
                     ]}
                   >
+                    <Feather
+                      name={selected ? 'check-circle' : 'circle'}
+                      size={14}
+                      color={selected ? colors.primaryForeground : colors.mutedForeground}
+                    />
                     <Text
                       style={[
                         styles.chipText,
                         { color: selected ? colors.primaryForeground : colors.foreground },
                       ]}
                     >
-                      {g.replace(/_/g, ' ')}
+                      {option.label}
                     </Text>
                   </Pressable>
                 );
@@ -899,29 +937,29 @@ export function WorkApplication() {
           </View>
 
           {/* Location & Payout Card */}
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.card, { backgroundColor: cardBg, borderColor: cardBorder }]}>
             <Text style={[styles.cardTitle, { color: colors.foreground }]}>Location & Payout</Text>
 
-            {/* Base Address */}
             <Text style={[styles.label, { color: colors.foreground }]}>
-              Base Address / City <Text style={{ color: colors.destructive }}>*</Text>
+              Location <Text style={{ color: colors.destructive }}>*</Text>
             </Text>
-            <TextInput
-              value={baseAddress}
-              onChangeText={(val) => {
-                setBaseAddress(val);
-                if (step1Errors.baseAddress) setStep1Errors({ ...step1Errors, baseAddress: '' });
+            <LocationPicker
+              purpose="technician"
+              hideMap
+              value={{
+                address: baseAddress,
+                latitude: baseLatitude,
+                longitude: baseLongitude,
               }}
-              placeholder="e.g. Kigali, Nyarugenge"
-              placeholderTextColor={colors.mutedForeground}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.background,
-                  borderColor: step1Errors.baseAddress ? colors.destructive : colors.border,
-                  color: colors.foreground,
-                },
-              ]}
+              hasError={Boolean(step1Errors.baseAddress)}
+              onChange={(selection) => {
+                setBaseAddress(selection.address);
+                setBaseLatitude(selection.latitude);
+                setBaseLongitude(selection.longitude);
+                if (step1Errors.baseAddress) {
+                  setStep1Errors({ ...step1Errors, baseAddress: '' });
+                }
+              }}
             />
             {step1Errors.baseAddress ? (
               <Text style={[styles.fieldError, { color: colors.destructive }]}>
@@ -932,28 +970,35 @@ export function WorkApplication() {
             {/* Payment Method */}
             <Text style={[styles.label, { color: colors.foreground }]}>Payout Method</Text>
             <View style={styles.rowWrap}>
-              {(['MOMO', 'BANK_TRANSFER', 'CASH', 'OTHER'] as const).map((m) => {
-                const selected = paymentMethod === m;
+              {PAYOUT_OPTIONS.map((option) => {
+                const selected = paymentMethod === option.value;
                 return (
                   <Pressable
-                    key={m}
-                    accessibilityRole="button"
-                    onPress={() => setPaymentMethod(m)}
-                    style={[
+                    key={option.value}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: selected }}
+                    onPress={() => setPaymentMethod(option.value)}
+                    style={({ pressed }) => [
                       styles.chip,
                       {
-                        borderColor: selected ? colors.primary : colors.border,
-                        backgroundColor: selected ? colors.primary : colors.background,
+                        borderColor: selected ? colors.primary : chipBorder,
+                        backgroundColor: selected ? colors.primary : chipBg,
+                        opacity: pressed ? 0.8 : 1,
                       },
                     ]}
                   >
+                    <Feather
+                      name={selected ? 'check-circle' : 'circle'}
+                      size={14}
+                      color={selected ? colors.primaryForeground : colors.mutedForeground}
+                    />
                     <Text
                       style={[
                         styles.chipText,
                         { color: selected ? colors.primaryForeground : colors.foreground },
                       ]}
                     >
-                      {m.replace(/_/g, ' ')}
+                      {option.label}
                     </Text>
                   </Pressable>
                 );
@@ -970,25 +1015,22 @@ export function WorkApplication() {
               placeholderTextColor={colors.mutedForeground}
               style={[
                 styles.input,
-                { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground },
+                { backgroundColor: inputBg, borderColor: inputBorder, color: colors.foreground },
               ]}
             />
           </View>
 
           {/* Trades & Experience Card */}
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.card, { backgroundColor: cardBg, borderColor: cardBorder }]}>
             <View style={styles.cardHeaderRow}>
               <View style={styles.cardHeaderText}>
                 <Text style={[styles.cardTitle, { color: colors.foreground }]}>Trades & Skills</Text>
-                <Text style={[styles.cardHint, { color: colors.mutedForeground }]}>
-                  Select the services you offer and your experience.
-                </Text>
               </View>
               {serviceExperiences.length < 10 ? (
                 <Pressable
                   accessibilityRole="button"
                   onPress={addServiceExperience}
-                  style={[styles.addTradeBtn, { backgroundColor: colors.primary + '15', borderColor: colors.primary }]}
+                  style={({ pressed }) => [styles.addTradeBtn, { backgroundColor: colors.primary + '1A', borderColor: colors.primary, opacity: pressed ? 0.8 : 1 }]}
                 >
                   <Feather name="plus" size={14} color={colors.primary} />
                   <Text style={[styles.addTradeText, { color: colors.primary }]}>Add Trade</Text>
@@ -1001,7 +1043,7 @@ export function WorkApplication() {
                 key={`trade-${idx}`}
                 style={[
                   styles.tradeBlock,
-                  { backgroundColor: colors.background, borderColor: colors.border },
+                  { backgroundColor: inputBg, borderColor: cardBorder },
                 ]}
               >
                 <View style={styles.tradeHeader}>
@@ -1019,13 +1061,8 @@ export function WorkApplication() {
                   ) : null}
                 </View>
 
-                {/* Trade Selector: one row that scrolls sideways, like the service picker on a request. */}
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={styles.tradeScroll}
-                  contentContainerStyle={styles.tradeScrollContent}
-                >
+                {/* Wrapped Trade Picker so every option is visible and unmistakably clickable */}
+                <View style={styles.rowWrap}>
                   {catalogLoading && !tradeOptions.length ? (
                     <ActivityIndicator color={colors.primary} style={{ marginHorizontal: 8 }} />
                   ) : null}
@@ -1038,14 +1075,20 @@ export function WorkApplication() {
                           accessibilityRole="radio"
                           accessibilityState={{ checked: isSelected }}
                           onPress={() => selectTrade(idx, option.id, option.label)}
-                          style={[
+                          style={({ pressed }) => [
                             styles.chip,
                             {
-                              borderColor: isSelected ? colors.primary : colors.border,
-                              backgroundColor: isSelected ? colors.primary : colors.card,
+                              borderColor: isSelected ? colors.primary : chipBorder,
+                              backgroundColor: isSelected ? colors.primary : chipBg,
+                              opacity: pressed ? 0.8 : 1,
                             },
                           ]}
                         >
+                          <Feather
+                            name={isSelected ? 'check-circle' : 'circle'}
+                            size={14}
+                            color={isSelected ? colors.primaryForeground : colors.mutedForeground}
+                          />
                           <Text
                             style={[
                               styles.chipText,
@@ -1058,7 +1101,7 @@ export function WorkApplication() {
                       );
                     },
                   )}
-                </ScrollView>
+                </View>
                 {catalogError && !tradeOptions.length ? (
                   <Pressable accessibilityRole="button" onPress={() => void refreshCatalog()} hitSlop={6}>
                     <Text style={[styles.fieldError, { color: colors.destructive }]}>
@@ -1129,29 +1172,15 @@ export function WorkApplication() {
             ) : null}
           </View>
 
-          {/* Continue to Step 2: off until every required field is filled in. */}
-          <View style={[styles.continueCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <View style={styles.continueHead}>
-              <View style={[styles.continueStep, { backgroundColor: step1Ready ? colors.successMuted : colors.muted }]}>
-                <Feather
-                  name={step1Ready ? 'check' : 'list'}
-                  size={15}
-                  color={step1Ready ? colors.success : colors.mutedForeground}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.continueTitle, { color: colors.foreground }]}>
-                  {step1Ready ? 'Profile complete' : 'Finish your profile to continue'}
-                </Text>
-                <Text style={[styles.continueHint, { color: colors.mutedForeground }]} testID="step1-missing">
-                  {step1Ready
-                    ? 'Next: verify your phone and add your ID and certificates.'
-                    : Object.values(step1Missing).join(' ')}
-                </Text>
-              </View>
-            </View>
+          {/* Continue to Step 2 */}
+          <View style={[styles.continueCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+            {!step1Ready ? (
+              <Text style={[styles.continueHint, { color: colors.mutedForeground }]} testID="step1-missing">
+                {Object.values(step1Missing).join(' ')}
+              </Text>
+            ) : null}
             <Button
-              label="Continue to verification"
+              label="Continue"
               featherIcon="arrow-right"
               iconPosition="trailing"
               disabled={!step1Ready}
@@ -1166,11 +1195,8 @@ export function WorkApplication() {
       {currentStep === 2 && (
         <View style={styles.stepContent}>
           {/* Phone Verification Card */}
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.card, { backgroundColor: cardBg, borderColor: cardBorder }]}>
             <Text style={[styles.cardTitle, { color: colors.foreground }]}>Phone Verification</Text>
-            <Text style={[styles.cardHint, { color: colors.mutedForeground }]}>
-              Job requests reach you on this number. The number you verify becomes your sign-in number.
-            </Text>
 
             {isPhoneVerified ? (
               <View
@@ -1313,6 +1339,18 @@ export function WorkApplication() {
                       />
                     </Pressable>
 
+                    {developmentOtp ? (
+                      <View
+                        accessibilityRole="text"
+                        testID="technician-development-otp"
+                        style={[styles.developmentOtp, { backgroundColor: colors.warningMuted, borderColor: colors.warning }]}
+                      >
+                        <Text style={[styles.developmentOtpLabel, { color: colors.mutedForeground }]}>DEVELOPMENT CODE</Text>
+                        <Text selectable style={[styles.developmentOtpCode, { color: colors.foreground }]}>{developmentOtp}</Text>
+                        <Text style={[styles.cardHint, { color: colors.mutedForeground }]}>Shown only by the development API.</Text>
+                      </View>
+                    ) : null}
+
                     {otpVerifying ? (
                       <View style={styles.verifyingRow}>
                         <ActivityIndicator size="small" color={colors.primary} />
@@ -1353,17 +1391,14 @@ export function WorkApplication() {
           </View>
 
           {/* National ID Document Card (REQUIRED) */}
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.card, { backgroundColor: cardBg, borderColor: cardBorder }]}>
             <Text style={[styles.cardTitle, { color: colors.foreground }]}>
-              National ID Document <Text style={{ color: colors.destructive }}>*</Text>
-            </Text>
-            <Text style={[styles.cardHint, { color: colors.mutedForeground }]}>
-              Required for identity verification by Fundi administration.
+              National ID <Text style={{ color: colors.destructive }}>*</Text>
             </Text>
 
             {/* 16-Digit National ID Number */}
             <Text style={[styles.label, { color: colors.foreground }]}>
-              16-Digit National ID Number <Text style={{ color: colors.destructive }}>*</Text>
+              16-Digit ID Number <Text style={{ color: colors.destructive }}>*</Text>
             </Text>
             <TextInput
               value={nationalIdNumber}
@@ -1375,8 +1410,8 @@ export function WorkApplication() {
               style={[
                 styles.input,
                 {
-                  backgroundColor: colors.background,
-                  borderColor: idError ? colors.destructive : colors.border,
+                  backgroundColor: inputBg,
+                  borderColor: idError ? colors.destructive : inputBorder,
                   color: colors.foreground,
                 },
               ]}
@@ -1398,11 +1433,11 @@ export function WorkApplication() {
               <View
                 style={[
                   styles.docPreviewCard,
-                  { backgroundColor: colors.background, borderColor: colors.border },
+                  { backgroundColor: inputBg, borderColor: colors.primary + '55' },
                 ]}
               >
-                <View style={styles.docIconBox}>
-                  <Feather name="file-text" size={24} color={colors.primary} />
+                <View style={[styles.docIconBox, { backgroundColor: dropzoneBg }]}>
+                  <Feather name="file-text" size={22} color={colors.primary} />
                 </View>
                 <View style={styles.docInfo}>
                   <Text style={[styles.docName, { color: colors.foreground }]} numberOfLines={1}>
@@ -1428,18 +1463,26 @@ export function WorkApplication() {
                 onPress={() =>
                   chooseSource((file) => setIdPhoto(file), setIdPhotoSelectionError, false)
                 }
-                style={[
+                style={({ pressed }) => [
                   styles.uploadDropzone,
-                  { backgroundColor: colors.background, borderColor: colors.border },
+                  { backgroundColor: dropzoneBg, borderColor: dropzoneBorder, opacity: pressed ? 0.85 : 1 },
                 ]}
               >
-                <Feather name="upload-cloud" size={28} color={colors.primary} />
+                <View style={[styles.uploadIconCircle, { backgroundColor: colors.primary + '22' }]}>
+                  <Feather name="upload-cloud" size={24} color={colors.primary} />
+                </View>
                 <Text style={[styles.uploadDropzoneTitle, { color: colors.foreground }]}>
-                  Upload National ID Card
+                  Tap to upload National ID
                 </Text>
                 <Text style={[styles.uploadDropzoneHint, { color: colors.mutedForeground }]}>
-                  Take a photo or upload PDF (max {MAX_UPLOAD_SIZE_LABEL})
+                  Take a photo or choose a PDF (max {MAX_UPLOAD_SIZE_LABEL})
                 </Text>
+                <View style={[styles.uploadActionPill, { backgroundColor: colors.primary, marginTop: 6 }]}>
+                  <Feather name="camera" size={14} color={colors.primaryForeground} />
+                  <Text style={[styles.uploadActionPillText, { color: colors.primaryForeground }]}>
+                    Choose photo or PDF
+                  </Text>
+                </View>
               </Pressable>
             )}
             {idPhotoSelectionError ? (
@@ -1450,34 +1493,13 @@ export function WorkApplication() {
           </View>
 
           {/* TVET & Trade Certificates Card (OPTIONAL) */}
-          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.card, { backgroundColor: cardBg, borderColor: cardBorder }]}>
             <View style={styles.cardHeaderRow}>
               <View style={styles.cardHeaderText}>
                 <Text style={[styles.cardTitle, { color: colors.foreground }]}>
-                  Trade Certificates
-                </Text>
-                <Text style={[styles.cardHint, { color: colors.mutedForeground }]}>
-                  Optional TVET, diploma, or vocational certifications.
+                  Certificates <Text style={[styles.optionalHint, { color: colors.mutedForeground }]}>(optional · {certificates.length}/5)</Text>
                 </Text>
               </View>
-              {certificates.length < 5 ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() =>
-                    chooseSource(
-                      (file) => setCertificates([...certificates, file]),
-                      setCertificateSelectionError,
-                      false,
-                    )
-                  }
-                  style={[styles.smallBtn, { backgroundColor: colors.primary }]}
-                >
-                  <Feather name="plus" size={14} color={colors.primaryForeground} />
-                  <Text style={[styles.smallBtnText, { color: colors.primaryForeground }]}>
-                    Add Cert
-                  </Text>
-                </Pressable>
-              ) : null}
             </View>
 
             {certificates.map((cert, idx) => (
@@ -1485,11 +1507,11 @@ export function WorkApplication() {
                 key={`cert-${idx}`}
                 style={[
                   styles.docPreviewCard,
-                  { backgroundColor: colors.background, borderColor: colors.border, marginTop: 8 },
+                  { backgroundColor: inputBg, borderColor: cardBorder, marginTop: 6 },
                 ]}
               >
-                <View style={styles.docIconBox}>
-                  <Feather name="award" size={22} color={colors.primary} />
+                <View style={[styles.docIconBox, { backgroundColor: dropzoneBg }]}>
+                  <Feather name="award" size={20} color={colors.primary} />
                 </View>
                 <View style={styles.docInfo}>
                   <Text style={[styles.docName, { color: colors.foreground }]} numberOfLines={1}>
@@ -1510,6 +1532,39 @@ export function WorkApplication() {
                 </Pressable>
               </View>
             ))}
+
+            {certificates.length < 5 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() =>
+                  chooseSource(
+                    (file) => setCertificates([...certificates, file]),
+                    setCertificateSelectionError,
+                    false,
+                  )
+                }
+                style={({ pressed }) => [
+                  styles.uploadDropzone,
+                  { backgroundColor: dropzoneBg, borderColor: dropzoneBorder, opacity: pressed ? 0.85 : 1 },
+                ]}
+              >
+                <View style={[styles.uploadIconCircle, { backgroundColor: colors.primary + '22' }]}>
+                  <Feather name="award" size={22} color={colors.primary} />
+                </View>
+                <Text style={[styles.uploadDropzoneTitle, { color: colors.foreground }]}>
+                  {certificates.length > 0 ? 'Add another certificate' : 'Tap to upload certificate'}
+                </Text>
+                <Text style={[styles.uploadDropzoneHint, { color: colors.mutedForeground }]}>
+                  Photo or PDF up to {MAX_UPLOAD_SIZE_LABEL}
+                </Text>
+                <View style={[styles.uploadActionPill, { backgroundColor: colors.primary, marginTop: 6 }]}>
+                  <Feather name="plus" size={14} color={colors.primaryForeground} />
+                  <Text style={[styles.uploadActionPillText, { color: colors.primaryForeground }]}>
+                    Choose photo or PDF
+                  </Text>
+                </View>
+              </Pressable>
+            ) : null}
             {certificateSelectionError ? (
               <Text style={[styles.fieldError, { color: colors.destructive }]}>
                 {certificateSelectionError}
@@ -1745,14 +1800,40 @@ const styles = StyleSheet.create({
   continueTitle: { fontFamily: 'Inter_700Bold', fontSize: 14 },
   continueHint: { fontFamily: 'Inter_400Regular', fontSize: 12, lineHeight: 17, marginTop: 2 },
   chip: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minHeight: 40,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    borderRadius: 999,
     borderWidth: 1,
   },
   chipText: {
     fontFamily: 'Inter_600SemiBold',
-    fontSize: 12,
+    fontSize: 13,
+  },
+  uploadIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  uploadActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    minHeight: 40,
+    paddingVertical: 9,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+  },
+  uploadActionPillText: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 13,
   },
   addTradeBtn: {
     flexShrink: 0,
@@ -1886,6 +1967,9 @@ const styles = StyleSheet.create({
   otpEntrySection: {
     gap: 8,
   },
+  developmentOtp: { alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 16, padding: 14, marginTop: 8 },
+  developmentOtpLabel: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1 },
+  developmentOtpCode: { fontFamily: 'Inter_700Bold', fontSize: 28, letterSpacing: 8 },
   cellRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',

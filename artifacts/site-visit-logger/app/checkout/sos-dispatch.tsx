@@ -19,6 +19,7 @@ import { openPaidChat } from '@/lib/checkout-nav';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { usePaymentQuote } from '@/hooks/usePaymentQuote';
+import { usePaymentMethods } from '@/hooks/usePaymentMethods';
 import { PriceBreakdown } from '@/components/checkout/PriceBreakdown';
 import { ClaimStatus, PayByCode } from '@/components/checkout/PayByCode';
 import { usePaymentClaim } from '@/hooks/usePaymentClaim';
@@ -75,6 +76,7 @@ export default function SosDispatchScreen() {
     locationLabel?: string;
     address?: string;
     categoryId?: string;
+    dispatchJobId?: string;
   }>();
 
   const targetRequestId = params.requestId || params.jobId;
@@ -83,20 +85,43 @@ export default function SosDispatchScreen() {
   const alreadyDispatching = Boolean(
     initialJob && API_JOB_ID.test(initialJob.id) && initialJob.bookingFee?.status === 'PAID' && !initialJob.technician,
   );
-
-  const [phase, setPhase] = useState<DispatchPhase>(alreadyDispatching ? 'SEARCHING_DISPATCH' : 'REVIEW');
+  const initialDispatchJobId =
+    params.dispatchJobId || (alreadyDispatching ? initialJob?.id ?? null : null);
+  const [phase, setPhase] = useState<DispatchPhase>(initialDispatchJobId ? 'SEARCHING_DISPATCH' : 'REVIEW');
   /** The emergency on the server (its id replaces the phone's draft id once paid). */
-  const [dispatchJobId, setDispatchJobId] = useState<string | null>(alreadyDispatching ? initialJob!.id : null);
+  const [dispatchJobId, setDispatchJobId] = useState<string | null>(initialDispatchJobId);
   const [liveJob, setLiveJob] = useState<BackendJob | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const [payMethod, setPayMethod] = useState<PaymentClaimMethod>('MTN');
+  const paymentMethods = usePaymentMethods();
+  const [payMethod, setPayMethod] = useState<PaymentClaimMethod>('');
+  const isMobileMoneyMethod = payMethod === 'MTN' || payMethod === 'AIRTEL';
   const [phoneNumber, setPhoneNumber] = useState(account?.phone ?? '');
+  const [paymentReference, setPaymentReference] = useState(account?.phone ?? '');
   const [sosError, setSosError] = useState<string | null>(null);
   const paymentClaim = usePaymentClaim(targetRequestId);
+  const previousPayMethod = useRef(payMethod);
   // Lists show "Confirming payment" while a reported payment waits for Fundi.
   const { setPaymentReported } = useFundi();
   const claimStatus = paymentClaim.claim?.status;
+  useEffect(() => {
+    const firstMethod = paymentMethods.methods[0]?.method;
+    if (!firstMethod) return;
+    setPayMethod((current) =>
+      paymentMethods.methods.some((method) => method.method === current)
+        ? current
+        : firstMethod,
+    );
+  }, [paymentMethods.methods]);
+
+  useEffect(() => {
+    if (previousPayMethod.current === payMethod) return;
+    previousPayMethod.current = payMethod;
+    setPaymentReference(
+      isMobileMoneyMethod ? phoneNumber || account?.phone || '' : '',
+    );
+  }, [account?.phone, isMobileMoneyMethod, payMethod, phoneNumber]);
+
   useEffect(() => {
     const requestId = targetRequestId;
     if (!requestId) return;
@@ -265,28 +290,34 @@ export default function SosDispatchScreen() {
     setSosError(null);
     vibrate();
 
-    // An account whose number is already verified needs no code; otherwise confirm one first.
-    if (!phoneVerificationId) {
-      setPhase('AUTHORIZING');
-      try {
-        const status = await fetchJobPhoneStatus().catch(() => null);
-        if (status?.verified) {
-          await executeSosBroadcast(null);
-          return;
-        }
-        const req = await requestPhoneVerification();
-        setPhoneVerificationId(req.verificationId);
-        setPhase('REVIEW');
-        setShowOtpModal(true);
+    setPhase('AUTHORIZING');
+    try {
+      const status = await fetchJobPhoneStatus();
+      // A claim can wait past a per-job OTP's expiry; verified customers reuse account verification.
+      if (status.verified && account?.role !== 'TECHNICIAN') {
+        setPhoneNumber(cleanAndNormalizePhone(status.phoneNumber));
+        await executeSosBroadcast(null);
         return;
-      } catch (err) {
-        setSosError(err instanceof Error ? err.message : 'Could not verify your phone number.');
+      }
+
+      if (phoneVerificationId) {
+        await executeSosBroadcast(phoneVerificationId);
+        return;
+      }
+      if (!phoneNumber.trim()) {
+        setSosError('Enter a phone number so we can verify it before sending your request.');
         setPhase('REVIEW');
         return;
       }
-    }
 
-    await executeSosBroadcast(phoneVerificationId);
+      const req = await requestPhoneVerification(cleanAndNormalizePhone(phoneNumber));
+      setPhoneVerificationId(req.verificationId);
+      setPhase('REVIEW');
+      setShowOtpModal(true);
+    } catch (err) {
+      setSosError(err instanceof Error ? err.message : 'Could not check phone verification.');
+      setPhase('REVIEW');
+    }
   };
 
   const handleConfirmOtpAndBroadcast = async () => {
@@ -315,14 +346,8 @@ export default function SosDispatchScreen() {
       setPhase('REVIEW');
       return;
     }
-    // Technicians are found by distance: never send a made-up location.
     const latitude = activeJob?.locationLatitude;
     const longitude = activeJob?.locationLongitude;
-    if (latitude === undefined || longitude === undefined) {
-      setSosError('We do not have the emergency location on the map. Go back and set the address or use your current location.');
-      setPhase('REVIEW');
-      return;
-    }
     try {
       const targetServiceCategoryId = await resolveServiceCategoryId(
         serviceName,
@@ -342,8 +367,8 @@ export default function SosDispatchScreen() {
         description: problemDesc.trim(),
         serviceCategoryId: targetServiceCategoryId,
         locationAddress: locationLabel,
-        latitude,
-        longitude,
+        ...(typeof latitude === 'number' &&
+          typeof longitude === 'number' && { latitude, longitude }),
         offeredAmount: dispatchFee,
         requestType: 'SOS',
       }, targetRequestId);
@@ -367,9 +392,25 @@ export default function SosDispatchScreen() {
   /** "I have paid": report the payment so an admin can match it. */
   const handleReportPaid = async () => {
     setSosError(null);
-    const payer = cleanAndNormalizePhone(phoneNumber);
-    if (payer.replace(/\D/g, '').length < 9) {
-      setSosError('Enter the mobile money number you paid from.');
+    const payer = paymentReference.trim();
+    if (!paymentMethods.methods.some((method) => method.method === payMethod)) {
+      setSosError('No enabled payment method is available. Refresh and try again later.');
+      return;
+    }
+    if (payer.length < 2) {
+      setSosError(
+        isMobileMoneyMethod
+          ? 'Enter the phone number or transaction reference for your payment.'
+          : 'Enter the transaction reference for your payment.',
+      );
+      return;
+    }
+    if (!phoneNumber.trim()) {
+      setSosError('Enter a phone number so we can verify it before sending your request.');
+      return;
+    }
+    if (!account?.phone?.trim()) {
+      setSosError('Add a phone number to your account before reporting a payment. Admin approval requires an account phone number.');
       return;
     }
     try {
@@ -389,12 +430,23 @@ export default function SosDispatchScreen() {
     }
   };
 
-  // Once an admin confirms the payment, broadcast the emergency with it (once).
+  // Once an admin confirms the payment, broadcast or resume emergency dispatch once.
   const approvedClaim = paymentClaim.claim?.status === 'APPROVED' ? paymentClaim.claim : null;
   const continueWithClaim = () => {
     const payment = approvedClaim?.bookingPayment;
-    if (!approvedClaim || !payment || payment.jobId) return;
+    if (!approvedClaim || !payment) return;
     continuedClaimRef.current = approvedClaim.id;
+    if (payment.jobId) {
+      if (approvedClaim.requestType !== 'SOS') {
+        setSosError('This payment is attached to a non-emergency request. Open that request to continue.');
+        return;
+      }
+      setLiveJob(null);
+      setDispatchJobId(payment.jobId);
+      setPhase('SEARCHING_DISPATCH');
+      void paymentClaim.clear();
+      return;
+    }
     void handleAuthorizeAndBroadcast({
       kind: 'claim',
       paymentId: payment.id,
@@ -597,16 +649,13 @@ export default function SosDispatchScreen() {
             {/* Screen Heading */}
             <View style={styles.screenHeadingWrap}>
               <Text style={[styles.screenHeadingTitle, { color: colors.foreground }]}>Emergency Dispatch</Text>
-              <Text style={[styles.screenHeadingSub, { color: colors.mutedForeground }]}>
-                Sent to the nearest available technicians, one at a time, until one accepts.
-              </Text>
             </View>
 
             {/* UPFRONT EMERGENCY DISPATCH FEE CARD */}
             <View style={[styles.feeCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <View style={styles.feeTopRow}>
                 <View>
-                  <Text style={[styles.feeCategoryLabel, { color: colors.mutedForeground }]}>DISPATCH CALLOUT FEE</Text>
+                  <Text style={[styles.feeCategoryLabel, { color: colors.mutedForeground }]}>EMERGENCY FEE</Text>
                   <Text style={[styles.feeAmountText, { color: colors.foreground }]}>{formatBookingFee(dispatchFee)}</Text>
                 </View>
                 <View style={styles.responseBadge}>
@@ -615,13 +664,10 @@ export default function SosDispatchScreen() {
                 </View>
               </View>
               <PriceBreakdown quote={sosQuote} testID="sos-fee-breakdown" />
-              <Text style={[styles.feeSubtext, { color: colors.mutedForeground }]}>
-                Paid once. It covers this emergency until a technician accepts it.
-              </Text>
             </View>
 
             {/* REQUEST DETAILS SUMMARY */}
-            <SectionCard title="Emergency Request Summary">
+            <SectionCard title="Summary">
               <View style={styles.summaryItem}>
                 <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>Service</Text>
                 <Text style={[styles.summaryValue, { color: colors.foreground }]}>{serviceName}</Text>
@@ -644,11 +690,7 @@ export default function SosDispatchScreen() {
             </SectionCard>
 
             {/* PAY BY MOBILE MONEY CODE */}
-            <SectionCard title="Pay with mobile money">
-              <Text style={[styles.paymentSubtext, { color: colors.mutedForeground }]}>
-                Pay the emergency fee to Fundi's code, then tap "I have paid". The emergency is broadcast as soon as the
-                payment is confirmed.
-              </Text>
+            <SectionCard title="Choose how to pay">
               {sosError || paymentClaim.error ? (
                 <Notice tone="warning" icon="alert-circle-outline" text={(sosError || paymentClaim.error)!} />
               ) : null}
@@ -668,8 +710,17 @@ export default function SosDispatchScreen() {
               <PayByCode
                 method={payMethod}
                 onMethodChange={setPayMethod}
-                payerNumber={phoneNumber}
-                onPayerNumberChange={setPhoneNumber}
+                options={paymentMethods.methods}
+                loading={paymentMethods.loading}
+                error={paymentMethods.error}
+                onRetry={paymentMethods.reload}
+                payerNumber={paymentReference}
+                onPayerNumberChange={(value) => {
+                  setPaymentReference(value);
+                  if (isMobileMoneyMethod) {
+                    setPhoneNumber(cleanAndNormalizePhone(value));
+                  }
+                }}
                 amount={dispatchFee}
                 disabled={claimOpen}
                 tone="danger"
@@ -693,7 +744,12 @@ export default function SosDispatchScreen() {
                 label={`I have paid ${formatBookingFee(dispatchFee)}`}
                 icon="checkmark-done"
                 loading={paymentClaim.submitting}
-                disabled={phase === 'AUTHORIZING'}
+                disabled={
+                  phase === 'AUTHORIZING' ||
+                  paymentMethods.loading ||
+                  paymentMethods.methods.length === 0 ||
+                  !payMethod
+                }
                 onPress={() => void handleReportPaid()}
                 testID="i-have-paid-button"
                 // The one action on an emergency: solid red in both themes.
@@ -702,7 +758,7 @@ export default function SosDispatchScreen() {
               />
               {__DEV__ ? (
                 <Button
-                  label="Test payment (development only)"
+                  label="Test payment (dev)"
                   variant="outline"
                   size="small"
                   loading={phase === 'AUTHORIZING'}

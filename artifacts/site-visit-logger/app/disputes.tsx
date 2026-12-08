@@ -98,7 +98,7 @@ export default function DisputesScreen() {
             Sent Directly to Web Admin
           </Text>
           <Text style={[styles.infoBannerSub, { color: colors.mutedForeground }]}>
-            Disputes submitted from the mobile app are sent straight to the Fundi Web Admin console for mediation and settlement.
+            Disputes submitted from the mobile app are sent straight to the TapFundi Web Admin console for mediation and settlement.
           </Text>
         </View>
       </View>

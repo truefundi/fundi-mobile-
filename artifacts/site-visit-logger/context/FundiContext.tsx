@@ -109,10 +109,6 @@ export function mapBackendJobToFrontendJob(backendJob: BackendJob): Job {
       etaMinutes: 15,
       initials: backendJob.currentTechnician.fullName.slice(0, 2).toUpperCase(),
       yearsExperience: prof?.yearsOfExperience || 3,
-      location: {
-        latitude: backendJob.location?.latitude ?? -1.9441,
-        longitude: backendJob.location?.longitude ?? 30.0619,
-      },
       avatarUrl: prof?.profilePictureUrl ?? undefined,
       photoUri: prof?.profilePictureUrl ?? undefined,
     };
@@ -127,9 +123,9 @@ export function mapBackendJobToFrontendJob(backendJob: BackendJob): Job {
     serviceCategoryId: backendJob.serviceCategory?.id,
     problem: backendJob.description,
     urgency: backendJob.requestType === 'SOS' || backendJob.priority === 'URGENT' ? 'Emergency' : 'Today',
-    locationLabel: backendJob.location?.address || 'Kigali, Rwanda',
-    locationLatitude: backendJob.location?.latitude,
-    locationLongitude: backendJob.location?.longitude,
+    locationLabel: backendJob.location?.address ?? '',
+    locationLatitude: backendJob.location?.latitude ?? undefined,
+    locationLongitude: backendJob.location?.longitude ?? undefined,
     photoUri: photoUris[0],
     photoUris,
     videoUri: videoUris[0],
@@ -249,9 +245,8 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** Short human-readable job reference shown on invoices, e.g. FND-4821. */
-function makeReference(): string {
-  return `FND-${Math.floor(1000 + Math.random() * 9000)}`;
+function makeReference(id: string): string {
+  return `FND-${id.slice(-4).toUpperCase()}`;
 }
 
 /**
@@ -480,7 +475,7 @@ export function FundiProvider({ children }: { children: ReactNode }) {
 
       const draft: Job = {
         id,
-        reference: data.reference ?? makeReference(),
+        reference: data.reference ?? makeReference(id),
         service: data.service ?? (data.type === 'SOS' ? 'Emergency SOS' : 'General Maintenance'),
         serviceCategoryId: data.serviceCategoryId,
         problem: data.problem ?? '',
@@ -604,7 +599,9 @@ export function FundiProvider({ children }: { children: ReactNode }) {
 
   const completeRepair = useCallback(
     (id: string) => {
-      update(id, (job) => (job.status === 'REPAIR_IN_PROGRESS' ? transition(job, 'REPAIR_COMPLETED') : job));
+      update(id, (job) =>
+        job.status === 'REPAIR_IN_PROGRESS' ? transition(job, 'REPAIR_COMPLETED') : job,
+      );
     },
     [update],
   );
@@ -658,7 +655,7 @@ export function FundiProvider({ children }: { children: ReactNode }) {
       videoUri: videos[0]?.uri,
       videoUris: videos.map((video) => video.uri),
       id,
-      reference: makeReference(),
+      reference: makeReference(id),
       status: 'REQUESTED',
       statusSince: now,
       createdAt: now,
@@ -776,16 +773,17 @@ export function FundiProvider({ children }: { children: ReactNode }) {
   }, [storageKey]);
 
   const value = useMemo<FundiContextValue>(() => {
-    const events = jobs
-      .flatMap((job) => job.events.map((event) => ({ ...event, jobId: job.id, service: job.service })))
-      .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+    const statusPath = (id: string, side: 'customer' | 'technician') =>
+      `/api/v1/jobs/${side === 'customer' ? 'mine' : 'technician/mine'}/${id}/status`;
 
     return {
       jobs,
       isHydrated,
-      events,
       getJob: (id) => jobs.find((job) => job.id === id),
       refreshJobs,
+      events: jobs
+        .flatMap((job) => job.events.map((event) => ({ ...event, jobId: job.id, service: job.service })))
+        .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
       addRequest,
       createDraftRequest,
       markBookingFeePaid,
@@ -873,10 +871,7 @@ export function useFundi() {
   return context;
 }
 
-/** Convenience hook for the job screens, which all key off a route param. */
 export function useJob(id: string | undefined) {
   const { getJob, isHydrated } = useFundi();
   return { job: id ? getJob(id) : undefined, isHydrated };
 }
-
-export { isClosed };

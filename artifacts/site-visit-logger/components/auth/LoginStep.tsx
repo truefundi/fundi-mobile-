@@ -1,13 +1,17 @@
+import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { PIN_LENGTH } from '@/constants/auth';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { groupDigits, nationalDigits, PIN_LENGTH } from '@/constants/auth';
 import { DEFAULT_COUNTRY, type Country } from '@/constants/countries';
-import { PhoneField } from '@/components/auth/PhoneField';
+import { AuthStepTransition, type TransitionDirection } from '@/components/auth/AuthStepTransition';
+import { CountryPickerModal } from '@/components/auth/CountryPickerModal';
+import { LanguageSwitcher } from '@/components/auth/LanguageSwitcher';
+import { SocialAuthButtons } from '@/components/auth/SocialAuthButtons';
 import { PinField } from '@/components/auth/PinField';
-import { BackButton } from '@/components/ui/BackButton';
-import { Button } from '@/components/ui/Button';
-import { PageHeading } from '@/components/ui/PageHeading';
+import { CountryFlag } from '@/components/ui/CountryFlag';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 import { useColors } from '@/hooks/useColors';
 
 type Props = {
@@ -17,39 +21,84 @@ type Props = {
   onForgotPin: () => void;
 };
 
-type LoginMode = 'pin' | 'otp';
+type LoginStage = 'phone' | 'pin';
 
 /**
- * Login step: Supports fast PIN authentication as well as SMS OTP login fallback.
+ * Two-step Login matching the clean reference layout:
+ * 1) Enter phone number (split flag + phone input) -> Continue.
+ * 2) "Glad to see you again!" + 5-digit PIN boxes + right-aligned "Forgot PIN?" -> Continue.
  */
 export function LoginStep({ onBack, onRegister, onForgotPin }: Props) {
   const colors = useColors();
-  const { login, loginWithOtp } = useAuth();
+  const { isDark } = useTheme();
+  const { t } = useLanguage();
+  const { login, googleLogin, appleLogin } = useAuth();
+  const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
 
-  const [mode, setMode] = useState<LoginMode>('pin');
+  const [stage, setStage] = useState<LoginStage>('phone');
+  const [stageDirection, setStageDirection] = useState<TransitionDirection>('forward');
   const [digits, setDigits] = useState('');
   const [selectedCountry, setSelectedCountry] = useState<Country>(DEFAULT_COUNTRY);
+  const [pickerVisible, setPickerVisible] = useState(false);
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
+  const fieldBg = isDark ? '#1c1c1e' : '#f1f5f9';
+
   const minPhoneDigits = selectedCountry.nationalDigits ? selectedCountry.nationalDigits - 1 : 7;
   const phoneValid = digits.length >= minPhoneDigits;
   const pinValid = pin.length === PIN_LENGTH;
-  const ready = mode === 'pin' ? phoneValid && pinValid : phoneValid;
 
-  const submit = async () => {
-    if (!ready || isLoggingIn) return;
+  const handleGoogleLogin = async () => {
+    setSocialLoading('google');
+    setError('');
+    try {
+      await googleLogin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+    } finally {
+      setSocialLoading(null);
+    }
+  };
+
+  const handleAppleLogin = async () => {
+    setSocialLoading('apple');
+    setError('');
+    try {
+      await appleLogin();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Apple sign-in failed.');
+    } finally {
+      setSocialLoading(null);
+    }
+  };
+
+  const handleContinuePhone = () => {
+    if (!phoneValid) return;
+    setError('');
+    setStageDirection('forward');
+    setStage('pin');
+  };
+
+  const handleBack = () => {
+    setError('');
+    if (stage === 'pin') {
+      setStageDirection('back');
+      setStage('phone');
+      return;
+    }
+    onBack();
+  };
+
+  const submitPin = async () => {
+    if (!pinValid || isLoggingIn) return;
     setIsLoggingIn(true);
     setError('');
 
     try {
       const fullPhoneNumber = `${selectedCountry.dialCode}${digits.replace(/^0+/, '')}`;
-      if (mode === 'pin') {
-        await login(fullPhoneNumber, pin);
-      } else {
-        await loginWithOtp(fullPhoneNumber);
-      }
+      await login(fullPhoneNumber, pin);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'Sign in failed. Please check your credentials.');
     } finally {
@@ -59,191 +108,303 @@ export function LoginStep({ onBack, onRegister, onForgotPin }: Props) {
 
   return (
     <View style={styles.step}>
-      <BackButton onPress={onBack} testID="login-back-button" />
-
-      <PageHeading
-        eyebrow="Welcome back"
-        title="Sign in"
-        subtitle={
-          mode === 'pin'
-            ? 'Enter your phone number and 5-digit PIN to sign in.'
-            : 'Enter your phone number to receive a 6-digit verification code.'
-        }
-        style={styles.heading}
-      />
-
-      {/* Mode Selector Pill */}
-      <View style={[styles.modeToggle, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <View style={styles.topBar}>
         <Pressable
           accessibilityRole="button"
-          onPress={() => {
-            setMode('pin');
-            setError('');
-          }}
-          style={[
-            styles.modeButton,
-            mode === 'pin' && { backgroundColor: colors.primary },
-          ]}
+          accessibilityLabel="Back"
+          testID="login-back-button"
+          onPress={handleBack}
+          hitSlop={12}
+          style={({ pressed }) => [styles.backBtn, { opacity: pressed ? 0.6 : 1 }]}
         >
-          <Text
-            style={[
-              styles.modeButtonText,
-              { color: mode === 'pin' ? colors.primaryForeground : colors.mutedForeground },
-            ]}
-          >
-            PIN Sign In
-          </Text>
+          <Feather name="chevron-left" size={28} color={colors.foreground} />
         </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            setMode('otp');
-            setError('');
-          }}
-          style={[
-            styles.modeButton,
-            mode === 'otp' && { backgroundColor: colors.primary },
-          ]}
-        >
-          <Text
-            style={[
-              styles.modeButtonText,
-              { color: mode === 'otp' ? colors.primaryForeground : colors.mutedForeground },
-            ]}
-          >
-            SMS Code
-          </Text>
-        </Pressable>
+        {stage === 'phone' ? <LanguageSwitcher /> : null}
       </View>
 
-      {/* Phone Number Field */}
-      <Text style={[styles.label, { color: colors.foreground }]}>Phone number</Text>
-      <PhoneField
-        value={digits}
-        onChange={(value) => {
-          setDigits(value);
-          setError('');
-        }}
-        selectedCountry={selectedCountry}
-        onCountryChange={(country) => {
+      <AuthStepTransition stepKey={stage} direction={stageDirection} style={styles.stageContainer}>
+      {stage === 'phone' ? (
+        <>
+          <View style={styles.main}>
+            <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
+              {t.loginPhoneTitle}
+            </Text>
+            <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
+              {t.loginPhoneSubtitle}
+            </Text>
+
+            <View style={styles.phoneRow}>
+              <Pressable
+                onPress={() => setPickerVisible(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Select country calling code"
+                style={({ pressed }) => [
+                  styles.flagBox,
+                  { backgroundColor: fieldBg, opacity: pressed ? 0.75 : 1 },
+                ]}
+              >
+                <CountryFlag code={selectedCountry.code} fallbackEmoji={selectedCountry.flag} size={22} />
+              </Pressable>
+
+              <View style={[styles.phoneInputBox, { backgroundColor: fieldBg }]}>
+                <Text style={[styles.dialPrefix, { color: digits ? colors.foreground : colors.mutedForeground }]}>
+                  {selectedCountry.dialCode}
+                </Text>
+                <TextInput
+                  accessibilityLabel="Phone number"
+                  testID="login-phone-input"
+                  value={groupDigits(digits)}
+                  onChangeText={(entered) => {
+                    setDigits(nationalDigits(entered, selectedCountry.nationalDigits));
+                    setError('');
+                  }}
+                  placeholder={selectedCountry.sampleNumber ?? '789 534 491'}
+                  placeholderTextColor={colors.mutedForeground}
+                  keyboardType="phone-pad"
+                  textContentType="telephoneNumber"
+                  autoComplete="tel"
+                  returnKeyType="done"
+                  onSubmitEditing={handleContinuePhone}
+                  style={[styles.textInput, { color: colors.foreground }]}
+                />
+              </View>
+            </View>
+
+            {error ? (
+              <Text testID="login-error" style={[styles.error, { color: colors.destructive }]}>
+                {error}
+              </Text>
+            ) : null}
+          </View>
+
+          <View style={styles.footer}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.continue}
+              accessibilityState={{ disabled: !phoneValid }}
+              testID="login-continue-button"
+              onPress={handleContinuePhone}
+              disabled={!phoneValid}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                {
+                  backgroundColor: colors.primary,
+                  opacity: !phoneValid ? 0.45 : pressed ? 0.88 : 1,
+                  transform: [{ scale: pressed && phoneValid ? 0.985 : 1 }],
+                },
+              ]}
+            >
+              <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
+            </Pressable>
+
+            <SocialAuthButtons
+              onGoogle={() => void handleGoogleLogin()}
+              onApple={() => void handleAppleLogin()}
+              loadingProvider={socialLoading}
+            />
+
+            <View style={styles.switchRow}>
+              <Text style={[styles.switchText, { color: colors.mutedForeground }]}>{t.noAccount}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t.register}
+                testID="go-to-register-button"
+                onPress={onRegister}
+                hitSlop={10}
+                style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+              >
+                <Text style={[styles.switchAction, { color: colors.primary }]}>{t.register}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </>
+      ) : (
+        <>
+          <View style={styles.main}>
+            <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
+              {t.loginPinTitle}
+            </Text>
+            <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
+              {t.loginPinSubtitle}
+            </Text>
+
+            <PinField
+              value={pin}
+              onChange={(val) => {
+                setPin(val);
+                setError('');
+              }}
+              testID="login-pin-input"
+            />
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.forgotPin}
+              testID="login-forgot-pin"
+              onPress={onForgotPin}
+              hitSlop={10}
+              style={({ pressed }) => [styles.forgotRow, { opacity: pressed ? 0.7 : 1 }]}
+            >
+              <Text style={[styles.forgotText, { color: colors.primary }]}>{t.forgotPin}</Text>
+            </Pressable>
+
+            {error ? (
+              <Text testID="login-error" style={[styles.error, { color: colors.destructive }]}>
+                {error}
+              </Text>
+            ) : null}
+          </View>
+
+          <View style={styles.footer}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.continue}
+              accessibilityState={{ disabled: !pinValid || isLoggingIn, busy: isLoggingIn }}
+              testID="login-button"
+              onPress={submitPin}
+              disabled={!pinValid || isLoggingIn}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                {
+                  backgroundColor: colors.primary,
+                  opacity: !pinValid || isLoggingIn ? 0.45 : pressed ? 0.88 : 1,
+                  transform: [{ scale: pressed && pinValid && !isLoggingIn ? 0.985 : 1 }],
+                },
+              ]}
+            >
+              {isLoggingIn ? (
+                <ActivityIndicator size="small" color={colors.primaryForeground} />
+              ) : (
+                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
+              )}
+            </Pressable>
+          </View>
+        </>
+      )}
+      </AuthStepTransition>
+
+      <CountryPickerModal
+        visible={pickerVisible}
+        onClose={() => setPickerVisible(false)}
+        onSelect={(country) => {
           setSelectedCountry(country);
           setError('');
         }}
-        placeholder={selectedCountry.sampleNumber ?? '7XX XXX XXX'}
-        testID="login-phone-input"
-        autoFocus
+        selectedCountry={selectedCountry}
       />
-
-      {/* PIN Field (shown only in PIN mode) */}
-      {mode === 'pin' ? (
-        <View style={styles.pinSection}>
-          <PinField
-            value={pin}
-            onChange={(val) => {
-              setPin(val);
-              setError('');
-            }}
-            label="Enter your 5-digit PIN"
-            testID="login-pin-input"
-          />
-        </View>
-      ) : null}
-
-      {/* Error Output */}
-      {error ? (
-        <Text testID="login-error" style={[styles.error, { color: colors.destructive }]}>
-          {error}
-        </Text>
-      ) : null}
-
-      {/* Submit Button */}
-      <Button
-        label={mode === 'pin' ? 'Sign in' : 'Send code'}
-        onPress={submit}
-        disabled={!ready}
-        loading={isLoggingIn}
-        testID="login-button"
-        style={styles.primaryButton}
-      />
-
-      {/* Secondary Mode Switch */}
-      {mode === 'pin' ? (
-        <Pressable
-          accessibilityRole="button"
-          testID="login-forgot-pin"
-          onPress={onForgotPin}
-          hitSlop={8}
-          style={styles.otpFallbackRow}
-        >
-          <Text style={[styles.otpFallbackText, { color: colors.primary }]}>Forgot PIN? Reset it</Text>
-        </Pressable>
-      ) : (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            setMode('pin');
-            setError('');
-          }}
-          hitSlop={8}
-          style={styles.otpFallbackRow}
-        >
-          <Text style={[styles.otpFallbackText, { color: colors.primary }]}>
-            Sign in with PIN instead
-          </Text>
-        </Pressable>
-      )}
-
-      {/* Switch to Register */}
-      <Pressable
-        accessibilityRole="button"
-        testID="go-to-register-button"
-        onPress={onRegister}
-        hitSlop={8}
-        style={styles.switchRow}
-      >
-        <Text style={[styles.switchText, { color: colors.mutedForeground }]}>New to Fundi? </Text>
-        <Text style={[styles.switchAction, { color: colors.primary }]}>Register</Text>
-      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  step: { flex: 1 },
-  heading: { marginTop: 14, marginBottom: 8 },
-  modeToggle: {
-    flexDirection: 'row',
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 3,
-    marginTop: 6,
-    marginBottom: 4,
-  },
-  modeButton: {
+  step: {
     flex: 1,
-    paddingVertical: 8,
-    borderRadius: 9,
+  },
+  stageContainer: {
+    flex: 1,
+    justifyContent: 'space-between',
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 40,
+  },
+  backBtn: {
+    marginLeft: -8,
+    padding: 4,
+  },
+  main: {
+    marginTop: 64,
+  },
+  title: {
+    fontFamily: 'Inter_700Bold',
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.4,
+  },
+  subtitle: {
+    fontFamily: 'Inter_400Regular',
+    fontSize: 15,
+    lineHeight: 22,
+    marginTop: 8,
+    marginBottom: 24,
+  },
+  phoneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  flagBox: {
+    width: 68,
+    height: 54,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  modeButtonText: {
-    fontFamily: 'Inter_600SemiBold',
-    fontSize: 13,
-  },
-  label: { fontFamily: 'Inter_600SemiBold', fontSize: 13, marginTop: 18, marginBottom: 8 },
-  pinSection: { marginTop: 14 },
-  error: { fontFamily: 'Inter_500Medium', fontSize: 13, lineHeight: 18, marginTop: 14 },
-  primaryButton: { marginTop: 22 },
-  otpFallbackRow: {
+  phoneInputBox: {
+    flex: 1,
+    height: 54,
+    borderRadius: 14,
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 14,
-    paddingVertical: 6,
+    gap: 6,
+    paddingHorizontal: 16,
   },
-  otpFallbackText: {
+  dialPrefix: {
+    fontFamily: 'Inter_500Medium',
+    fontSize: 16,
+  },
+  textInput: {
+    flex: 1,
+    fontFamily: 'Inter_500Medium',
+    fontSize: 16,
+    height: '100%',
+  },
+  forgotRow: {
+    alignSelf: 'flex-end',
+    marginTop: 18,
+    paddingVertical: 4,
+  },
+  forgotText: {
     fontFamily: 'Inter_600SemiBold',
-    fontSize: 13,
+    fontSize: 14,
   },
-  switchRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 20, paddingVertical: 10 },
-  switchText: { fontFamily: 'Inter_400Regular', fontSize: 14 },
-  switchAction: { fontFamily: 'Inter_700Bold', fontSize: 14 },
+  error: {
+    fontFamily: 'Inter_500Medium',
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 14,
+  },
+  footer: {
+    marginTop: 'auto',
+    paddingTop: 28,
+  },
+  primaryButton: {
+    width: '100%',
+    height: 54,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryText: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 16,
+    letterSpacing: 0.1,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    marginTop: 18,
+  },
+  switchText: {
+    fontFamily: 'Inter_400Regular',
+    fontSize: 14,
+  },
+  switchAction: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 14,
+  },
 });

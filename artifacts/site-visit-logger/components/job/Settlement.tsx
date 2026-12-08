@@ -10,7 +10,7 @@ import { StageScreen } from '@/components/ui/StageScreen';
 import { useColors } from '@/hooks/useColors';
 
 const OPTIONS: { id: SettlementMethod; label: string; detail: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { id: 'Fundi', label: 'Paid through Fundi', detail: 'Card, mobile money or wallet, handled in the app', icon: 'shield-checkmark-outline' },
+  { id: 'Fundi', label: 'Paid through TapFundi', detail: 'Card, mobile money or wallet, handled in the app', icon: 'shield-checkmark-outline' },
   { id: 'Cash', label: 'Cash', detail: 'Paid the technician directly', icon: 'cash-outline' },
   { id: 'Mobile Money', label: 'Mobile money / e-transfer', detail: 'Sent straight to the technician', icon: 'phone-portrait-outline' },
   { id: 'Other', label: 'Other', detail: 'Bank transfer, cheque or account', icon: 'ellipsis-horizontal-circle-outline' },
@@ -36,7 +36,7 @@ export function Settlement({ job, onRecord, onBack }: { job: Job; onRecord: (met
       onBack={onBack}
       footer={
         <Button
-          label={method === 'Fundi' ? `Pay ${formatMoney(due)} with Fundi` : `Record as paid by ${OPTIONS.find((o) => o.id === method)!.label.toLowerCase()}`}
+          label={method === 'Fundi' ? `Pay ${formatMoney(due)} with TapFundi` : `Record as paid by ${OPTIONS.find((o) => o.id === method)!.label.toLowerCase()}`}
           loading={submitting}
           onPress={() => {
             setSubmitting(true);
@@ -91,7 +91,7 @@ export function Settlement({ job, onRecord, onBack }: { job: Job; onRecord: (met
         <Notice
           tone="info"
           icon="information-circle-outline"
-          text="Fundi records this settlement. The Service Booking Fee was handled through the platform to unlock coordination."
+          text="TapFundi records this settlement. The Service Booking Fee was handled through the platform to unlock coordination."
         />
       ) : null}
     </StageScreen>

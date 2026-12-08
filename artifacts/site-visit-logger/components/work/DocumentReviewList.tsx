@@ -183,6 +183,71 @@ function DocumentRow({ document }: { document: ReviewDocument }) {
   );
 }
 
+function MissingNationalIdRow() {
+  const colors = useColors();
+  const { uploadVerificationDocument } = useWork();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async (source: 'camera' | 'files') => {
+    setError(null);
+    try {
+      const file = await pickFile(source);
+      if (!file) return;
+      const problem = fileProblem(file);
+      if (problem) {
+        setError(problem);
+        return;
+      }
+      setBusy(true);
+      await uploadVerificationDocument(file);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The document could not be sent. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const chooseSource = () => {
+    if (busy) return;
+    if (Platform.OS === 'web') {
+      void send('files');
+      return;
+    }
+    Alert.alert('Upload National ID', 'Send a clear photo or PDF.', [
+      { text: 'Take photo', onPress: () => void send('camera') },
+      { text: 'Choose file', onPress: () => void send('files') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
+  return (
+    <View style={[styles.row, { backgroundColor: colors.card, borderColor: colors.warning }]}>
+      <View style={styles.rowHeader}>
+        <Feather name="alert-circle" size={18} color={colors.warning} />
+        <View style={styles.rowText}>
+          <Text style={[styles.title, { color: colors.foreground }]}>National ID</Text>
+          <Text style={[styles.status, { color: colors.warning }]}>Required for approval</Text>
+        </View>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ busy, disabled: busy }}
+        disabled={busy}
+        onPress={chooseSource}
+        style={[styles.button, { backgroundColor: colors.primary, opacity: busy ? 0.7 : 1 }]}
+        testID="upload-missing-national-id"
+      >
+        {busy ? <ActivityIndicator size="small" color={colors.primaryForeground} /> : <Feather name="upload" size={15} color={colors.primaryForeground} />}
+        <Text style={[styles.buttonText, { color: colors.primaryForeground }]}>
+          {busy ? 'Sending…' : 'Upload National ID'}
+        </Text>
+      </Pressable>
+      {error ? <Text style={[styles.hint, { color: colors.destructive }]}>{error}</Text> : null}
+    </View>
+  );
+}
+
 /**
  * The technician's submitted documents with their review status. A denied
  * document shows its reviewer note and can be replaced on its own; the others
@@ -190,13 +255,19 @@ function DocumentRow({ document }: { document: ReviewDocument }) {
  */
 export function DocumentReviewList({ documents }: { documents: ReviewDocument[] }) {
   const colors = useColors();
-  if (!documents.length) return null;
+  const { verificationChecklist } = useWork();
+  const needsNationalId = verificationChecklist?.items.some(
+    (item) => item.key === 'NATIONAL_ID' && !item.satisfied,
+  );
+  const hasNationalIdRow = documents.some((document) => document.type === 'NATIONAL_ID');
+  if (!documents.length && !needsNationalId) return null;
   return (
     <View style={styles.list}>
       <Text style={[styles.heading, { color: colors.foreground }]}>Documents</Text>
       {documents.map((document) => (
         <DocumentRow key={document.id} document={document} />
       ))}
+      {needsNationalId && !hasNationalIdRow ? <MissingNationalIdRow /> : null}
     </View>
   );
 }

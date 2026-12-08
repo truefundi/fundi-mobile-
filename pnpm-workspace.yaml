@@ -166,3 +166,5 @@ overrides:
 
 allowBuilds:
   esbuild: false
+  '@firebase/util': false
+  protobufjs: false

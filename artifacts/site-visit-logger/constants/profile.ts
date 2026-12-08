@@ -6,5 +6,5 @@
  * here — registration collects a phone number and nothing else.
  */
 
-/** Shown until the customer sets a service area of their own. */
-export const DEFAULT_LOCATION = 'Kigali, Rwanda';
+/** No service area is assumed for a new account. */
+export const DEFAULT_LOCATION = '';
