@@ -52,6 +52,7 @@ import { RatingBar, RatingSheet } from '@/components/chat/RatingPanel';
 import { fetchJobRating, submitJobRating, updateJobRating, type JobRatingState } from '@/lib/ratings-api';
 import { retryJobDispatch, type TechnicianOfferItem } from '@/lib/jobs-api';
 import { SkeletonChat } from '@/components/ui/Skeleton';
+import { VoiceNotePlayer, VoiceRecorderBar } from '@/components/chat/VoiceNotes';
 
 type DialogButton = { text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void };
 
@@ -489,6 +490,9 @@ export default function JobChatScreen() {
     });
   };
 
+  // True while a voice note is being recorded; the recorder replaces the message box.
+  const [recordingVoice, setRecordingVoice] = useState(false);
+
   const handleAttach = () => {
     if (!canMessage) return;
     showDialog(`Share with your ${isTechnician ? 'client' : 'technician'}`, undefined, [
@@ -914,10 +918,19 @@ export default function JobChatScreen() {
           <Image source={{ uri: imageUri }} style={styles.chatPhoto} resizeMode="cover" />
         </Pressable>
       );
-    } else if (item.type === 'FILE' || item.type === 'VIDEO' || item.type === 'VOICE_NOTE') {
-      const icon = item.type === 'VIDEO' ? 'video-outline' : item.type === 'VOICE_NOTE' ? 'microphone-outline' : 'file-document-outline';
-      const label = item.type === 'VOICE_NOTE' ? 'Voice note' : item.fileName || (item.type === 'VIDEO' ? 'Video' : 'Document');
-      const detail = item.type === 'VOICE_NOTE' && item.durationSeconds ? `${Math.round(item.durationSeconds)}s` : formatBytes(item.sizeBytes);
+    } else if (item.type === 'VOICE_NOTE') {
+      content = (
+        <VoiceNotePlayer
+          uri={item.localUri ?? item.downloadUrl}
+          durationSeconds={item.durationSeconds}
+          textColor={textColor}
+          metaColor={metaColor}
+        />
+      );
+    } else if (item.type === 'FILE' || item.type === 'VIDEO') {
+      const icon = item.type === 'VIDEO' ? 'video-outline' : 'file-document-outline';
+      const label = item.fileName || (item.type === 'VIDEO' ? 'Video' : 'Document');
+      const detail = formatBytes(item.sizeBytes);
       content = (
         <Pressable onPress={() => openAttachment(item)} disabled={!item.downloadUrl} style={styles.attachmentRow}>
           <MaterialCommunityIcons name={icon as any} size={22} color={textColor} />
@@ -1339,6 +1352,17 @@ export default function JobChatScreen() {
           { backgroundColor: colors.card, borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 12) },
         ]}
       >
+        {recordingVoice ? (
+          <VoiceRecorderBar
+            onCancel={() => setRecordingVoice(false)}
+            onError={(message) => showDialog('Voice note', message)}
+            onSend={(file, seconds) => {
+              setRecordingVoice(false);
+              chat.sendMedia('VOICE_NOTE', file, seconds);
+            }}
+          />
+        ) : (
+        <>
         <Pressable
           disabled={!canNegotiate}
           onPress={openOfferComposer}
@@ -1386,15 +1410,30 @@ export default function JobChatScreen() {
           ]}
           testID="chat-message-input"
         />
+        {draft.trim() ? (
         <Pressable
-          disabled={!canMessage || !draft.trim()}
+          disabled={!canMessage}
           onPress={handleSend}
           accessibilityLabel="Send message"
           testID="chat-send-button"
-          style={[styles.sendBtn, { backgroundColor: canMessage && draft.trim() ? colors.primary : colors.muted }]}
+          style={[styles.sendBtn, { backgroundColor: canMessage ? colors.primary : colors.muted }]}
         >
-          <Ionicons name="send" size={18} color={canMessage && draft.trim() ? colors.primaryForeground : colors.mutedForeground} />
+          <Ionicons name="send" size={18} color={canMessage ? colors.primaryForeground : colors.mutedForeground} />
         </Pressable>
+        ) : (
+        /* With nothing typed, the send button is the microphone. */
+        <Pressable
+          disabled={!canMessage}
+          onPress={() => setRecordingVoice(true)}
+          accessibilityLabel="Record a voice note"
+          testID="chat-voice-button"
+          style={[styles.sendBtn, { backgroundColor: canMessage ? colors.primary : colors.muted }]}
+        >
+          <Ionicons name="mic" size={19} color={canMessage ? colors.primaryForeground : colors.mutedForeground} />
+        </Pressable>
+        )}
+        </>
+        )}
       </View>
       )}
 
