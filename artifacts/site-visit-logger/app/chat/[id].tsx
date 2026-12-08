@@ -51,6 +51,7 @@ import { ActionDialog, type DialogRequest } from '@/components/ui/ActionDialog';
 import { RatingBar, RatingSheet } from '@/components/chat/RatingPanel';
 import { fetchJobRating, submitJobRating, updateJobRating, type JobRatingState } from '@/lib/ratings-api';
 import { retryJobDispatch, type TechnicianOfferItem } from '@/lib/jobs-api';
+import { SkeletonChat } from '@/components/ui/Skeleton';
 
 type DialogButton = { text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void };
 
@@ -759,13 +760,11 @@ export default function JobChatScreen() {
           <BackButton onPress={goBack} />
           <Text style={[styles.headerName, { color: colors.foreground, marginLeft: 10 }]}>Chat</Text>
         </View>
+        {stillLoading ? (
+          <SkeletonChat label="Opening conversation" testID="chat-loading" />
+        ) : (
         <View style={styles.centerState}>
-          {stillLoading ? (
-            <>
-              <ActivityIndicator color={colors.primary} size="large" />
-              <Text style={[styles.centerText, { color: colors.mutedForeground }]}>Opening conversation…</Text>
-            </>
-          ) : chat.resolution === 'error' || workspace.loadError ? (
+          {chat.resolution === 'error' || workspace.loadError ? (
             <>
               <Ionicons name="cloud-offline-outline" size={40} color={colors.mutedForeground} />
               <Text style={[styles.centerTitle, { color: colors.foreground }]}>Can't reach chat right now</Text>
@@ -792,6 +791,7 @@ export default function JobChatScreen() {
             </>
           )}
         </View>
+        )}
       </View>
     );
   }

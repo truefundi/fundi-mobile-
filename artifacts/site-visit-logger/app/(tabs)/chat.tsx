@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   RefreshControl,
@@ -24,6 +23,7 @@ import { getServiceIcon } from '@/lib/categories-api';
 import { describeChatMessage, pickRoomForJob } from '@/lib/chat-rooms-api';
 import { useChatRooms, type ChatRoomSummary } from '@/hooks/useChatRooms';
 import { useDisputes } from '@/context/DisputeContext';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 
 export { computeParticipantInitials as getParticipantInitial };
 
@@ -388,9 +388,7 @@ export default function ChatTabScreen() {
         ) : null}
 
         {rooms.isLoading ? (
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator color={colors.primary} />
-          </View>
+          <SkeletonRows count={5} label="Loading your chats" testID="chats-loading" />
         ) : null}
 
         {rows.length > 0 ? <View style={styles.listWrap}>{rows.map(renderRow)}</View> : null}

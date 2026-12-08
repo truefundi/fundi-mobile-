@@ -14,6 +14,7 @@ import {
   type MyCertificate,
   type TechnicianService,
 } from '@/lib/technician-services-api';
+import { SkeletonLines } from '@/components/ui/Skeleton';
 
 type CatalogService = { id: string; name: string };
 
@@ -160,7 +161,7 @@ export function TechnicianServices() {
         placeholderTextColor={colors.mutedForeground}
         style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
       />
-      {loading ? <Text style={[styles.help, { color: colors.mutedForeground }]}>Loading services…</Text> : null}
+      {loading ? <SkeletonLines count={3} label="Loading services" /> : null}
       <View style={styles.options}>
         {availableServices.slice(0, 30).map((service) => {
           const selected = service.id === serviceId;

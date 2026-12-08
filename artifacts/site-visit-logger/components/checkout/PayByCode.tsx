@@ -6,6 +6,7 @@ import { formatBookingFee } from '@/constants/jobs';
 import { useColors } from '@/hooks/useColors';
 import type { PaymentClaim, PaymentClaimMethod } from '@/lib/payments-api';
 import { Button } from '@/components/ui/Button';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 
 type PayByCodeProps = {
   method: PaymentClaimMethod;
@@ -46,7 +47,7 @@ export function PayByCode({
   return (
     <View style={styles.wrap}>
       {loading ? (
-        <Text style={[styles.steps, { color: colors.mutedForeground }]}>Loading enabled payment methods…</Text>
+        <SkeletonRows count={2} label="Loading payment methods" testID="payment-methods-loading" />
       ) : error ? (
         <View style={styles.wrap}>
           <Text accessibilityRole="alert" style={[styles.steps, { color: colors.destructive }]}>
