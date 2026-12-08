@@ -44,7 +44,7 @@ export interface FloatingActionGroupProps {
  */
 export function FloatingActionGroup({
   hideBot = false,
-  hideSos = false,
+  hideSos = true,
   onPressBot,
   onPressSos,
   botProps,

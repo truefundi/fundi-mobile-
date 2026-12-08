@@ -1,10 +1,12 @@
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LanguageSwitcher } from '@/components/auth/LanguageSwitcher';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
 
 type Props = {
   onRegister: () => void;
@@ -12,95 +14,158 @@ type Props = {
 };
 
 /**
- * The first screen: a full-bleed portrait, the promise, and the two ways in.
- *
- * The dark wash over the photo is the one gradient in the app. It is not a
- * brand surface — it exists so white text stays readable whatever the image
- * behind it does — and the buttons below it are solid, as the brand requires.
- *
- * The headline breaks across three lines deliberately. "Hire." and "Get hired."
- * are the two sides of the marketplace, and giving each its own line lets a
- * reader take in both before they reach the buttons. The copy stays white
- * throughout, which leaves the Register button as the only orange on screen.
+ * Welcome screen: pure black canvas with top-right language switcher, centered
+ * TapFundi logo + headline & subtitle, and bottom-anchored orange pill Register
+ * CTA with inline Log in link.
  */
 export function WelcomeStep({ onRegister, onLogin }: Props) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const { t } = useLanguage();
+  const { width, safeTop, safeBottom, isShort, isCompact, gutter } = useResponsive();
+
+  const logoSize = isShort
+    ? Math.min(168, Math.round(width * 0.44))
+    : Math.min(220, Math.round(width * 0.54));
+  const logoRadius = Math.round(logoSize * 0.24);
 
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
-      <Image
-        source={require('../../assets/images/onboarding.jpg')}
-        style={StyleSheet.absoluteFill}
-        contentFit="cover"
-        accessibilityLabel="A Fundi technician"
-      />
-      {/* The stops sit higher than they need to for the buttons alone, so the
-          headline also lands on near-solid black whatever the photo does. */}
-      <LinearGradient
-        colors={['rgba(9,9,11,0.05)', 'rgba(9,9,11,0.35)', 'rgba(9,9,11,0.82)', 'rgba(9,9,11,0.96)']}
-        locations={[0, 0.32, 0.62, 0.85]}
-        style={StyleSheet.absoluteFill}
-      />
 
-      <View style={[styles.bottom, { paddingBottom: Platform.OS === 'web' ? 40 : insets.bottom + 28 }]}>
-        {/* One Text node rather than three, so assistive tech reads the whole
-            promise as a single heading instead of three loose fragments. */}
-        <View style={styles.copy}>
-          <Text accessibilityRole="header" style={styles.headline}>
-            Hire.{'\n'}Get hired.{'\n'}Using Fundi.
+      <View style={[styles.topBar, { top: safeTop + 12, right: gutter }]}>
+        <LanguageSwitcher darkSurface />
+      </View>
+
+      <View style={[styles.heroCenter, { paddingTop: safeTop + (isShort ? 44 : 56), paddingHorizontal: gutter + 4 }]}>
+        <Image
+          source={require('../../assets/images/icon.png')}
+          style={{ width: logoSize, height: logoSize, borderRadius: logoRadius }}
+          contentFit="cover"
+          accessibilityLabel="TapFundi logo"
+        />
+
+        <View style={[styles.copy, isShort && { marginTop: 18 }]}>
+          <Text maxFontSizeMultiplier={1.25} accessibilityRole="header" style={[styles.headline, isCompact && { fontSize: 22, lineHeight: 28 }]}>
+            {t.welcomeHeadline}
           </Text>
-          <Text style={styles.subline}>Book someone you can trust, or earn from the skills you already have.</Text>
+          <Text maxFontSizeMultiplier={1.25} style={[styles.subline, isCompact && { fontSize: 14, lineHeight: 20 }]}>{t.welcomeSubline}</Text>
+        </View>
+      </View>
+
+      <View style={[styles.actions, { paddingHorizontal: gutter, paddingBottom: safeBottom + 20 }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t.register}
+          testID="welcome-register-button"
+          onPress={onRegister}
+          style={({ pressed }) => [
+            styles.primaryButton,
+            {
+              backgroundColor: colors.primary,
+              opacity: pressed ? 0.88 : 1,
+              transform: [{ scale: pressed ? 0.985 : 1 }],
+            },
+          ]}
+        >
+          <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.register}</Text>
+        </Pressable>
+
+        <View style={styles.loginRow}>
+          <Text style={styles.loginPrompt}>{t.alreadyHaveAccount}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t.logIn}
+            testID="welcome-login-button"
+            hitSlop={10}
+            onPress={onLogin}
+            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+          >
+            <Text style={[styles.loginLink, { color: colors.primary }]}>{t.logIn}</Text>
+          </Pressable>
         </View>
 
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Register"
-            testID="welcome-register-button"
-            onPress={onRegister}
-            style={({ pressed }) => [styles.primaryButton, { backgroundColor: colors.primary, opacity: pressed ? 0.85 : 1 }]}
-          >
-            <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>Register</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Login"
-            testID="welcome-login-button"
-            onPress={onLogin}
-            style={({ pressed }) => [styles.secondaryButton, { opacity: pressed ? 0.75 : 1 }]}
-          >
-            <Text style={styles.secondaryText}>Login</Text>
-          </Pressable>
-          <Text style={styles.legal}>By continuing you agree to Fundi's Terms & Privacy.</Text>
-        </View>
+        <Text style={styles.legal}>{t.welcomeLegal}</Text>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#09090b', justifyContent: 'flex-end' },
-  bottom: { paddingHorizontal: 20 },
-  copy: { marginBottom: 26 },
-  // 40pt sits a full step above the 29pt title used on the inner auth steps —
-  // this is the hero, and those screens are secondary to it.
-  headline: { fontFamily: 'Inter_700Bold', fontSize: 40, lineHeight: 44, letterSpacing: -1.1, color: '#ffffff' },
-  subline: { fontFamily: 'Inter_500Medium', fontSize: 15, lineHeight: 22, color: 'rgba(255,255,255,0.80)', marginTop: 12, maxWidth: 320 },
-  actions: { gap: 11 },
-  primaryButton: { minHeight: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
-  primaryText: { fontFamily: 'Inter_700Bold', fontSize: 15 },
-  // Translucent rather than solid, so the photo still reads through the second action.
-  secondaryButton: {
-    minHeight: 56,
-    borderRadius: 28,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.45)',
-    backgroundColor: 'rgba(255,255,255,0.12)',
+  screen: {
+    flex: 1,
+    backgroundColor: '#000000',
+    justifyContent: 'space-between',
+  },
+  topBar: {
+    position: 'absolute',
+    right: 20,
+    zIndex: 10,
+  },
+  heroCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  copy: {
+    alignItems: 'center',
+    marginTop: 28,
+  },
+  headline: {
+    fontFamily: 'Inter_700Bold',
+    fontSize: 26,
+    lineHeight: 32,
+    letterSpacing: -0.4,
+    color: '#ffffff',
+    textAlign: 'center',
+  },
+  subline: {
+    fontFamily: 'Inter_400Regular',
+    fontSize: 15,
+    lineHeight: 22,
+    color: 'rgba(255,255,255,0.68)',
+    textAlign: 'center',
+    marginTop: 12,
+    maxWidth: 310,
+  },
+  actions: {
+    width: '100%',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  primaryButton: {
+    width: '100%',
+    height: 54,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryText: { fontFamily: 'Inter_700Bold', fontSize: 15, color: '#ffffff' },
-  legal: { fontFamily: 'Inter_400Regular', fontSize: 12, textAlign: 'center', color: 'rgba(255,255,255,0.72)', marginTop: 7 },
+  primaryText: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 16,
+    letterSpacing: 0.1,
+  },
+  loginRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    marginTop: 18,
+  },
+  loginPrompt: {
+    fontFamily: 'Inter_400Regular',
+    fontSize: 14,
+    color: 'rgba(255,255,255,0.68)',
+  },
+  loginLink: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 14,
+  },
+  legal: {
+    fontFamily: 'Inter_400Regular',
+    fontSize: 11,
+    textAlign: 'center',
+    color: 'rgba(255,255,255,0.42)',
+    marginTop: 16,
+  },
 });

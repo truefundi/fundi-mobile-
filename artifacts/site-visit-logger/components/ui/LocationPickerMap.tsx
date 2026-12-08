@@ -13,10 +13,25 @@ export type { MapCoordinates };
 
 // Native map. The browser build uses LocationPickerMap.web.tsx, because
 // react-native-webview has no web implementation.
-export function LocationPickerMap({ value, onChange }: LocationPickerMapProps) {
+export function LocationPickerMap({ value, center, onChange }: LocationPickerMapProps) {
   const webView = useRef<WebView<object>>(null);
   const [isLoaded, setIsLoaded] = React.useState(false);
   const lastApplied = useRef<MapCoordinates | null>(null);
+  const lastCentered = useRef<MapCoordinates | null>(null);
+
+  useEffect(() => {
+    if (!isLoaded || !center) return;
+    if (
+      lastCentered.current?.latitude === center.latitude &&
+      lastCentered.current?.longitude === center.longitude
+    ) {
+      return;
+    }
+    lastCentered.current = center;
+    webView.current?.injectJavaScript(
+      `window.centerMap?.(${center.latitude}, ${center.longitude}, 15); true;`,
+    );
+  }, [isLoaded, center]);
 
   useEffect(() => {
     if (!isLoaded) return;

@@ -41,6 +41,8 @@ type Props = {
   purpose: 'technician' | 'job';
   hasError?: boolean;
   savedPlaces?: SavedPlace[];
+  /** Hide the embedded map widget when only search, GPS button, and address input are needed. */
+  hideMap?: boolean;
 };
 
 function normalizeCoordinates(coordinates: MapCoordinates): MapCoordinates {
@@ -78,6 +80,7 @@ export function LocationPicker({
   purpose,
   hasError = false,
   savedPlaces = [],
+  hideMap = false,
 }: Props) {
   const colors = useColors();
   const { apiRequest, account } = useAuth();
@@ -88,6 +91,7 @@ export function LocationPicker({
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [isResolvingAddress, setIsResolvingAddress] = useState(false);
+  const [currentCenter, setCurrentCenter] = useState<MapCoordinates | null>(null);
   const [error, setError] = useState('');
   const [suggestionError, setSuggestionError] = useState('');
   const selectedSearchValue = useRef<string | null>(
@@ -104,6 +108,43 @@ export function LocationPicker({
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
+
+  // Automatically zoom the map to the user's current GPS position (falling back to Kigali in LocationPickerMap).
+  useEffect(() => {
+    if (Platform.OS === 'web' || hideMap) return;
+    let active = true;
+    (async () => {
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        const granted = perm.granted
+          ? true
+          : (await Location.requestForegroundPermissionsAsync()).granted;
+        if (!granted || !active) return;
+
+        const last = await Location.getLastKnownPositionAsync();
+        if (last && active) {
+          setCurrentCenter({
+            latitude: last.coords.latitude,
+            longitude: last.coords.longitude,
+          });
+        }
+        const current = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        if (active) {
+          setCurrentCenter({
+            latitude: current.coords.latitude,
+            longitude: current.coords.longitude,
+          });
+        }
+      } catch {
+        // Map stays cleanly centered on Kigali if GPS is unavailable.
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -408,18 +449,20 @@ export function LocationPicker({
           })}
         </View>
       ) : null}
-      <Text style={[styles.label, { color: colors.foreground }]}>
-        {purpose === 'technician'
-          ? 'Search for your base location'
-          : 'Search for the service location'}
-      </Text>
+      {!hideMap ? (
+        <Text style={[styles.label, { color: colors.foreground }]}>
+          {purpose === 'technician'
+            ? 'Search for your base location'
+            : 'Search for the service location'}
+        </Text>
+      ) : null}
       <View
         style={[
           styles.searchCard,
-          { backgroundColor: colors.card, borderColor: colors.border },
+          { backgroundColor: colors.card, borderColor: hasError && hideMap ? colors.destructive : colors.border },
         ]}
       >
-        <Ionicons name="search-outline" size={19} color={colors.primary} />
+        <Ionicons name="location-outline" size={19} color={colors.primary} />
         <AppTextInput
           accessibilityLabel={`Search ${purpose} location`}
           testID={`${purpose}-location-search`}
@@ -429,10 +472,14 @@ export function LocationPicker({
             setQuery(text);
             setSuggestions([]);
             setSuggestionError('');
+            if (hideMap) {
+              setError('');
+              onChange({ address: text, latitude: null, longitude: null });
+            }
           }}
           returnKeyType="search"
           maxLength={200}
-          placeholder="Search a place or address"
+          placeholder="District, sector, or neighborhood"
           placeholderTextColor={colors.mutedForeground}
           style={[styles.searchInput, { color: colors.foreground }]}
         />
@@ -472,14 +519,16 @@ export function LocationPicker({
         <Text style={[styles.helper, { color: colors.destructive }]}>
           {suggestionError}
         </Text>
-      ) : query.trim().length >= 3 && !isLoadingSuggestions ? (
+      ) : !hideMap && query.trim().length >= 3 && !isLoadingSuggestions ? (
         <Text style={[styles.helper, { color: colors.mutedForeground }]}>
           No matching places found. Enter the address below or choose a map pin.
         </Text>
       ) : null}
-      <Text style={[styles.attribution, { color: colors.mutedForeground }]}>
-        © OpenStreetMap contributors · Search by Photon
-      </Text>
+      {!hideMap ? (
+        <Text style={[styles.attribution, { color: colors.mutedForeground }]}>
+          © OpenStreetMap contributors · Search by Photon
+        </Text>
+      ) : null}
 
       <Pressable
         accessibilityRole="button"
@@ -502,101 +551,106 @@ export function LocationPicker({
         </Text>
       </Pressable>
 
-      <View style={[styles.mapFrame, { borderColor: colors.border }]}>
-        {Platform.OS === 'web' ? (
-          <View style={[styles.webMapFallback, { backgroundColor: colors.secondary }]}>
-            <Ionicons name="map-outline" size={24} color={colors.primary} />
-            <Text style={[styles.helper, { color: colors.foreground }]}>
-              Search for a place, use your current location, or locate the address below.
-            </Text>
+      {!hideMap ? (
+        <>
+          <View style={[styles.mapFrame, { borderColor: colors.border }]}>
+            {Platform.OS === 'web' ? (
+              <View style={[styles.webMapFallback, { backgroundColor: colors.secondary }]}>
+                <Ionicons name="map-outline" size={24} color={colors.primary} />
+                <Text style={[styles.helper, { color: colors.foreground }]}>
+                  Search for a place, use your current location, or locate the address below.
+                </Text>
+              </View>
+            ) : (
+              <LocationPickerMap
+                value={coordinates}
+                center={currentCenter}
+                onChange={(selected) => {
+                  void describeCoordinates(selected).then((address) =>
+                    selectLocation(address, selected),
+                  );
+                }}
+              />
+            )}
           </View>
-        ) : (
-          <LocationPickerMap
-            value={coordinates}
-            onChange={(selected) => {
-              void describeCoordinates(selected).then((address) =>
-                selectLocation(address, selected),
-              );
-            }}
-          />
-        )}
-      </View>
-      <Text style={[styles.helper, { color: colors.mutedForeground }]}>
-        {coordinates
-          ? `Map pin selected · ${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}`
-          : 'Tap the map to set an approximate location.'}
-      </Text>
+          <Text style={[styles.helper, { color: colors.mutedForeground }]}>
+            {coordinates
+              ? `Map pin selected · ${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}`
+              : 'Tap the map to set an approximate location.'}
+          </Text>
 
-      <Text style={[styles.label, { color: colors.foreground }]}>
-        {purpose === 'technician'
-          ? 'Base address and directions'
-          : 'Address and directions'}
-      </Text>
-      <AppTextInput
-        accessibilityLabel={
-          purpose === 'technician'
-            ? 'Technician base address'
-            : 'Service address'
-        }
-        testID={`${purpose}-location-address`}
-        value={value.address}
-        onChangeText={(address) => {
-          selectedSearchValue.current = null;
-          setQuery(address);
-          setSuggestions([]);
-          setSuggestionError('');
-          setError('');
-          onChange({ address, latitude: null, longitude: null });
-        }}
-        maxLength={255}
-        placeholder="District, sector, or nearby landmark"
-        placeholderTextColor={colors.mutedForeground}
-        style={[
-          styles.addressInput,
-          {
-            backgroundColor: colors.card,
-            borderColor: hasError ? colors.destructive : colors.border,
-            color: colors.foreground,
-          },
-        ]}
-      />
-      <View style={styles.actionRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: isResolvingAddress, busy: isResolvingAddress }}
-          testID={`${purpose}-locate-address`}
-          onPress={() => void locateEnteredAddress()}
-          disabled={isResolvingAddress}
-          style={[
-            styles.actionButton,
-            { backgroundColor: colors.primary, opacity: isResolvingAddress ? 0.7 : 1 },
-          ]}
-        >
-          {isResolvingAddress ? (
-            <ActivityIndicator size="small" color={colors.primaryForeground} />
-          ) : null}
-          <Text style={[styles.actionText, { color: colors.primaryForeground }]}>
-            {isResolvingAddress ? 'Locating…' : 'Locate entered address'}
+          <Text style={[styles.label, { color: colors.foreground }]}>
+            {purpose === 'technician'
+              ? 'Base address and directions'
+              : 'Address and directions'}
           </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          testID={`${purpose}-save-location`}
-          onPress={() => void saveCurrentLocation()}
-          style={[
-            styles.actionButton,
-            { backgroundColor: colors.secondary, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[styles.actionText, { color: colors.foreground }]}>
-            Add to saved locations
+          <AppTextInput
+            accessibilityLabel={
+              purpose === 'technician'
+                ? 'Technician base address'
+                : 'Service address'
+            }
+            testID={`${purpose}-location-address`}
+            value={value.address}
+            onChangeText={(address) => {
+              selectedSearchValue.current = null;
+              setQuery(address);
+              setSuggestions([]);
+              setSuggestionError('');
+              setError('');
+              onChange({ address, latitude: null, longitude: null });
+            }}
+            maxLength={255}
+            placeholder="District, sector, or nearby landmark"
+            placeholderTextColor={colors.mutedForeground}
+            style={[
+              styles.addressInput,
+              {
+                backgroundColor: colors.card,
+                borderColor: hasError ? colors.destructive : colors.border,
+                color: colors.foreground,
+              },
+            ]}
+          />
+          <View style={styles.actionRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: isResolvingAddress, busy: isResolvingAddress }}
+              testID={`${purpose}-locate-address`}
+              onPress={() => void locateEnteredAddress()}
+              disabled={isResolvingAddress}
+              style={[
+                styles.actionButton,
+                { backgroundColor: colors.primary, opacity: isResolvingAddress ? 0.7 : 1 },
+              ]}
+            >
+              {isResolvingAddress ? (
+                <ActivityIndicator size="small" color={colors.primaryForeground} />
+              ) : null}
+              <Text style={[styles.actionText, { color: colors.primaryForeground }]}>
+                {isResolvingAddress ? 'Locating…' : 'Locate entered address'}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              testID={`${purpose}-save-location`}
+              onPress={() => void saveCurrentLocation()}
+              style={[
+                styles.actionButton,
+                { backgroundColor: colors.secondary, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.actionText, { color: colors.foreground }]}>
+                Add to saved locations
+              </Text>
+            </Pressable>
+          </View>
+          <Text style={[styles.helper, { color: colors.mutedForeground }]}>
+            Saved locations stay on this device for future technician applications
+            and job requests.
           </Text>
-        </Pressable>
-      </View>
-      <Text style={[styles.helper, { color: colors.mutedForeground }]}>
-        Saved locations stay on this device for future technician applications
-        and job requests.
-      </Text>
+        </>
+      ) : null}
 
       {savedLocations.length > 0 ? (
         <View style={styles.savedLocations}>

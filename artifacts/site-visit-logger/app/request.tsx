@@ -13,6 +13,7 @@ import { FieldLabel } from '@/components/ui/FieldLabel';
 import { Notice } from '@/components/ui/Notice';
 import { PageHeading } from '@/components/ui/PageHeading';
 import { useColors } from '@/hooks/useColors';
+import { useTheme } from '@/context/ThemeContext';
 import { SERVICES } from '@/constants/services';
 import { useCategories } from '@/lib/categories-api';
 import { useAuth } from '@/context/AuthContext';
@@ -88,6 +89,13 @@ type FileData = {
 
 export default function RequestScreen() {
   const colors = useColors();
+  const { isDark } = useTheme();
+  const cardBg = isDark ? '#141416' : '#f8fafc';
+  const cardBorder = isDark ? '#27272a' : '#e2e8f0';
+  const inputBg = isDark ? '#1e1e22' : '#ffffff';
+  const inputBorder = isDark ? '#34343a' : '#cbd5e1';
+  const chipBg = isDark ? '#202024' : '#ffffff';
+  const chipBorder = isDark ? '#3a3a42' : '#cbd5e1';
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const narrow = width < 360;
@@ -98,6 +106,7 @@ export default function RequestScreen() {
     emergency?: string;
   }>();
   const isEmergency = emergencyParam === 'true';
+  const accentColor = isEmergency ? '#ef4444' : colors.primary;
 
   const { categories } = useCategories();
   const activeCategories = categories.length > 0 ? categories : SERVICES;
@@ -374,7 +383,8 @@ export default function RequestScreen() {
       await notify('success');
 
       if (isEmergency) {
-        router.replace({
+        // Pushed, not replaced: back from SOS payment returns step by step to this review.
+        router.push({
           pathname: '/checkout/sos-dispatch' as any,
           params: { requestId: jobId, jobId, service, ...(categoryId ? { categoryId } : {}) },
         });
@@ -521,107 +531,81 @@ export default function RequestScreen() {
 
       <KeyboardAwareScrollViewCompat contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {step === 1 && (
-          <>
+          <View style={styles.stepStack}>
             <PageHeading
               eyebrow={isEmergency ? 'Emergency SOS' : service}
-              title={isEmergency ? 'Urgent Request Details' : 'Tell us what you need'}
+              title={isEmergency ? 'Urgent Request' : 'Request a technician'}
               subtitle={
                 isEmergency
-                  ? 'Nearest verified specialist dispatched directly upon confirmation.'
-                  : 'Fill in the required fields to connect with a verified technician.'
+                  ? 'Complete the 3 required steps below for immediate dispatch.'
+                  : 'Complete the steps below to match with a nearby technician.'
               }
             />
 
-            {isEmergency && (
-              <View style={[styles.emergencyContactCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <View style={styles.emergencyContactHeader}>
-                  <Ionicons name="call-outline" size={16} color="#ef4444" />
-                  <Text style={[styles.emergencyContactTitle, { color: colors.foreground }]}>
-                    Emergency Callback Info
-                  </Text>
-                  <View style={[styles.autoFillBadge, { backgroundColor: colors.secondary }]}>
-                    <Text style={[styles.autoFillBadgeText, { color: colors.mutedForeground }]}>Auto-filled</Text>
-                  </View>
+            {/* Step 1 Card: Service Type */}
+            <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+              <View style={styles.sectionCardHead}>
+                <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
+                  <Text style={styles.stepCircleText}>1</Text>
                 </View>
-                <Text style={[styles.emergencyContactHint, { color: colors.mutedForeground }]}>
-                  Direct callback contact for the responding specialist.
+                <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
+                  Service type <Text style={{ color: colors.destructive }}>*</Text>
                 </Text>
-                <View style={styles.emergencyInputsRow}>
-                  <View style={styles.emergencyInputCol}>
-                    <Text style={[styles.inputMicroLabel, { color: colors.mutedForeground }]}>Contact Name</Text>
-                    <TextInput
-                      accessibilityLabel="Emergency contact name"
-                      testID="emergency-contact-name-input"
-                      value={contactName}
-                      onChangeText={setContactName}
-                      placeholder="Contact Name"
-                      placeholderTextColor={colors.mutedForeground}
-                      style={[
-                        styles.contactTextInput,
-                        { backgroundColor: colors.background, color: colors.foreground, borderColor: colors.border },
-                      ]}
-                    />
-                  </View>
-                  <View style={styles.emergencyInputCol}>
-                    <Text style={[styles.inputMicroLabel, { color: colors.mutedForeground }]}>Callback Phone</Text>
-                    <TextInput
-                      accessibilityLabel="Emergency callback phone"
-                      testID="emergency-contact-phone-input"
-                      value={contactPhone}
-                      onChangeText={setContactPhone}
-                      keyboardType="phone-pad"
-                      placeholder="078..."
-                      placeholderTextColor={colors.mutedForeground}
-                      style={[
-                        styles.contactTextInput,
-                        { backgroundColor: colors.background, color: colors.foreground, borderColor: colors.border },
-                      ]}
-                    />
-                  </View>
-                </View>
               </View>
-            )}
-
-            <FieldLabel label="Service Type" required style={styles.firstLabel} />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.serviceScroll}>
-              {activeCategories.map((s) => {
-                const selected = service === s.label;
-                return (
-                  <Pressable
-                    key={s.id || s.slug || s.label}
-                    onPress={() => {
-                      setService(s.label);
-                      setCategoryId(s.id);
-                      setServiceError('');
-                    }}
-                    style={[
-                      styles.serviceChip,
-                      {
-                        backgroundColor: selected ? (isEmergency ? '#ef4444' : colors.primary) : colors.card,
-                        borderColor: selected ? (isEmergency ? '#ef4444' : colors.primary) : colors.border,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.serviceChipText, { color: selected ? colors.primaryForeground : colors.foreground }]}>
-                      {s.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-            {serviceError ? (
-              <Text style={[styles.serviceError, { color: colors.destructive }]} testID="request-service-error">
-                {serviceError}
-              </Text>
-            ) : null}
-
-            <FieldLabel label="What is the problem?" required style={styles.sectionLabel} />
-            {isEmergency && (
-              <View style={styles.emergencyQuickTagsWrap}>
-                <Text style={[styles.emergencyQuickLabel, { color: colors.mutedForeground }]}>
-                  Quick Problem Select:
+              <View style={styles.chipWrap}>
+                {activeCategories.map((s) => {
+                  const selected = service === s.label;
+                  return (
+                    <Pressable
+                      key={s.id || s.slug || s.label}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      onPress={() => {
+                        setService(s.label);
+                        setCategoryId(s.id);
+                        setServiceError('');
+                      }}
+                      style={({ pressed }) => [
+                        styles.requestChip,
+                        {
+                          backgroundColor: selected ? accentColor : chipBg,
+                          borderColor: selected ? accentColor : chipBorder,
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                    >
+                      <Feather
+                        name={selected ? 'check-circle' : 'circle'}
+                        size={14}
+                        color={selected ? colors.primaryForeground : colors.mutedForeground}
+                      />
+                      <Text style={[styles.requestChipText, { color: selected ? colors.primaryForeground : colors.foreground }]}>
+                        {s.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {serviceError ? (
+                <Text style={[styles.serviceError, { color: colors.destructive }]} testID="request-service-error">
+                  {serviceError}
                 </Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickTagsScroll}>
+              ) : null}
+            </View>
+
+            {/* Step 2 Card: What is the problem? */}
+            <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+              <View style={styles.sectionCardHead}>
+                <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
+                  <Text style={styles.stepCircleText}>2</Text>
+                </View>
+                <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
+                  What is the problem? <Text style={{ color: colors.destructive }}>*</Text>
+                </Text>
+              </View>
+
+              {isEmergency && (
+                <View style={styles.chipWrap}>
                   {[
                     'Burst Pipe / Flooding',
                     'Electrical Sparking / Outage',
@@ -637,17 +621,23 @@ export default function RequestScreen() {
                           setProblem(tag);
                           if (problemError) setProblemError('');
                         }}
-                        style={[
-                          styles.emergencyQuickTag,
+                        style={({ pressed }) => [
+                          styles.quickTagPill,
                           {
-                            backgroundColor: isSelected ? 'rgba(239, 68, 68, 0.08)' : colors.card,
-                            borderColor: isSelected ? '#ef4444' : colors.border,
+                            backgroundColor: isSelected ? 'rgba(239, 68, 68, 0.14)' : chipBg,
+                            borderColor: isSelected ? '#ef4444' : chipBorder,
+                            opacity: pressed ? 0.8 : 1,
                           },
                         ]}
                       >
+                        <Feather
+                          name={isSelected ? 'check-circle' : 'zap'}
+                          size={13}
+                          color={isSelected ? '#ef4444' : colors.mutedForeground}
+                        />
                         <Text
                           style={[
-                            styles.emergencyQuickTagText,
+                            styles.quickTagPillText,
                             { color: isSelected ? '#ef4444' : colors.foreground },
                           ]}
                         >
@@ -656,73 +646,126 @@ export default function RequestScreen() {
                       </Pressable>
                     );
                   })}
-                </ScrollView>
+                </View>
+              )}
+
+              <TextInput
+                accessibilityLabel="Describe the problem"
+                testID="problem-input"
+                value={problem}
+                onChangeText={(val) => {
+                  setProblem(val);
+                  if (problemError) setProblemError('');
+                }}
+                placeholder={isEmergency ? 'Describe what happened (e.g. burst pipe in kitchen)...' : 'Describe the issue briefly...'}
+                placeholderTextColor={colors.mutedForeground}
+                multiline
+                maxLength={PROBLEM_MAX_LENGTH}
+                textAlignVertical="top"
+                style={[
+                  styles.problemInput,
+                  { backgroundColor: inputBg, borderColor: problemError ? colors.destructive : inputBorder, color: colors.foreground },
+                ]}
+              />
+              {problemError ? null : (
+                <Text style={[styles.problemHint, { color: colors.mutedForeground }]} testID="problem-length-hint">
+                  {problem.trim().length < PROBLEM_MIN_LENGTH
+                    ? `At least ${PROBLEM_MIN_LENGTH} characters (${problem.trim().length}/${PROBLEM_MIN_LENGTH})`
+                    : `${problem.trim().length} characters`}
+                </Text>
+              )}
+              {errorView(problemError, 'problem-error')}
+            </View>
+
+            {/* Step 3 Card: Location */}
+            <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+              <View style={styles.sectionCardHead}>
+                <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
+                  <Text style={styles.stepCircleText}>3</Text>
+                </View>
+                <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
+                  Where do you need help? <Text style={{ color: colors.destructive }}>*</Text>
+                </Text>
+              </View>
+              <LocationPicker
+                purpose="job"
+                hideMap
+                value={locationSelection}
+                savedPlaces={savedPlaces}
+                hasError={Boolean(addressError)}
+                onChange={(selection) => {
+                  setLocationSelection(selection);
+                  if (addressError) setAddressError('');
+                }}
+              />
+              {errorView(addressError, 'address-error')}
+            </View>
+
+            {/* Callback Contact Card (Emergency) */}
+            {isEmergency && (
+              <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+                <View style={styles.sectionCardHead}>
+                  <View style={[styles.stepCircle, { backgroundColor: colors.muted }]}>
+                    <Ionicons name="call" size={13} color="#ef4444" />
+                  </View>
+                  <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
+                    Callback contact
+                  </Text>
+                  <View style={[styles.autoFillBadge, { backgroundColor: colors.secondary }]}>
+                    <Text style={[styles.autoFillBadgeText, { color: colors.primary }]}>Auto-filled</Text>
+                  </View>
+                </View>
+                <View style={styles.emergencyInputsStack}>
+                  <View>
+                    <Text style={[styles.inputMicroLabel, { color: colors.mutedForeground }]}>Contact Name</Text>
+                    <TextInput
+                      accessibilityLabel="Emergency contact name"
+                      testID="emergency-contact-name-input"
+                      value={contactName}
+                      onChangeText={setContactName}
+                      placeholder="Contact Name"
+                      placeholderTextColor={colors.mutedForeground}
+                      style={[
+                        styles.contactTextInput,
+                        { backgroundColor: inputBg, color: colors.foreground, borderColor: inputBorder },
+                      ]}
+                    />
+                  </View>
+                  <View>
+                    <Text style={[styles.inputMicroLabel, { color: colors.mutedForeground }]}>Callback Phone</Text>
+                    <TextInput
+                      accessibilityLabel="Emergency callback phone"
+                      testID="emergency-contact-phone-input"
+                      value={contactPhone}
+                      onChangeText={setContactPhone}
+                      keyboardType="phone-pad"
+                      placeholder="078..."
+                      placeholderTextColor={colors.mutedForeground}
+                      style={[
+                        styles.contactTextInput,
+                        { backgroundColor: inputBg, color: colors.foreground, borderColor: inputBorder },
+                      ]}
+                    />
+                  </View>
+                </View>
               </View>
             )}
-            <TextInput
-              accessibilityLabel="Describe the problem"
-              testID="problem-input"
-              value={problem}
-              onChangeText={(val) => {
-                setProblem(val);
-                if (problemError) setProblemError('');
-              }}
-              placeholder={isEmergency ? "Describe emergency details (e.g., flooding in kitchen, main switch tripped)..." : "For example: the kitchen tap has been leaking..."}
-              placeholderTextColor={colors.mutedForeground}
-              multiline
-              maxLength={PROBLEM_MAX_LENGTH}
-              textAlignVertical="top"
-              style={[
-                styles.problemInput,
-                { backgroundColor: colors.card, borderColor: problemError ? colors.destructive : colors.border, color: colors.foreground },
-              ]}
-            />
-            {problemError ? null : (
-              <Text style={[styles.problemHint, { color: colors.mutedForeground }]} testID="problem-length-hint">
-                {problem.trim().length < PROBLEM_MIN_LENGTH
-                  ? `At least ${PROBLEM_MIN_LENGTH} characters (${problem.trim().length}/${PROBLEM_MIN_LENGTH})`
-                  : `${problem.trim().length} characters`}
-              </Text>
-            )}
-            {errorView(problemError, 'problem-error')}
 
-            <FieldLabel label={`Photos (up to ${MAX_PHOTOS}) & Video (1 max)`} optional style={styles.sectionLabel} />
-            {renderMediaPicker(photos, setPhotos, video, setVideo, photoError, setPhotoError)}
+            {/* Optional Media Card */}
+            <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+              <View style={styles.sectionCardHead}>
+                <View style={[styles.stepCircle, { backgroundColor: colors.muted }]}>
+                  <Feather name="camera" size={13} color={colors.primary} />
+                </View>
+                <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
+                  Photos & video <Text style={[styles.optionalTag, { color: colors.mutedForeground }]}>(optional)</Text>
+                </Text>
+              </View>
+              {renderMediaPicker(photos, setPhotos, video, setVideo, photoError, setPhotoError)}
+            </View>
 
-            <FieldLabel label="Where is the service needed?" required style={styles.sectionLabel} />
-            <LocationPicker
-              purpose="job"
-              value={locationSelection}
-              savedPlaces={savedPlaces}
-              hasError={Boolean(addressError)}
-              onChange={(selection) => {
-                setLocationSelection(selection);
-                if (addressError) setAddressError('');
-              }}
-            />
-            {canOpenMapNavigation(locationSelection, undefined, address) ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Show address on map"
-                testID="address-show-map-button"
-                onPress={() => void openMapNavigation(locationSelection, undefined, address)}
-                style={({ pressed }) => [
-                  styles.step1MapBtn,
-                  {
-                    borderColor: colors.border,
-                    backgroundColor: colors.card,
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <Feather name="map-pin" size={14} color={colors.primary} />
-                <Text style={[styles.step1MapText, { color: colors.foreground }]}>Show on Map / Preview Route</Text>
-                <Feather name="navigation" size={13} color={colors.mutedForeground} style={{ marginLeft: 'auto' }} />
-              </Pressable>
-            ) : null}
-            {errorView(addressError, 'address-error')}
             {errorView(error)}
-          </>
+          </View>
         )}
         {step === 2 && (
           <>
@@ -959,6 +1002,19 @@ function ReviewRow({ label, value, onEdit, muted, last = false, open, editor }: 
 const styles = StyleSheet.create({
   serviceError: { fontFamily: 'Inter_500Medium', fontSize: 12, marginTop: 6 },
   screen: { flex: 1 },
+  stepStack: { gap: 14 },
+  sectionCard: { borderRadius: 20, borderWidth: 1, padding: 16, gap: 12 },
+  sectionCardHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  stepCircle: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  stepCircleText: { fontFamily: 'Inter_700Bold', fontSize: 12.5, color: '#ffffff' },
+  sectionCardTitle: { fontFamily: 'Inter_700Bold', fontSize: 15.5, letterSpacing: -0.2, flex: 1 },
+  optionalTag: { fontFamily: 'Inter_400Regular', fontSize: 13 },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  requestChip: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 38, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  requestChipText: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
+  quickTagPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
+  quickTagPillText: { fontFamily: 'Inter_600SemiBold', fontSize: 12.5 },
+  emergencyInputsStack: { gap: 10 },
   topBar: { paddingHorizontal: 20, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   topSpacer: { width: 34 },
   stepText: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },

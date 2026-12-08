@@ -11,17 +11,19 @@ import { PLACE_ICON } from '@/constants/places';
 import { useProfile } from '@/context/ProfileContext';
 import { useColors } from '@/hooks/useColors';
 import { useTheme, type ThemePreference } from '@/context/ThemeContext';
+import { LANGUAGE_OPTIONS, useLanguage, type AppLanguage } from '@/context/LanguageContext';
 
-const THEME_OPTIONS: Array<{ id: ThemePreference; label: string; hint: string; icon: 'sun' | 'moon' | 'smartphone' }> = [
-  { id: 'light', label: 'Light', hint: 'Bright and clear for daytime use', icon: 'sun' },
-  { id: 'dark', label: 'Dark', hint: 'Easy on the eyes in low light', icon: 'moon' },
-  { id: 'system', label: 'System default', hint: 'Matches your device settings', icon: 'smartphone' },
-];
+const LANGUAGE_HINTS: Record<AppLanguage, string> = {
+  rw: 'Ururimi rw’Ikinyarwanda',
+  en: 'English (International)',
+  fr: 'Français (International)',
+};
 
 /** Reached from Profile: the few things a customer sets once and forgets. */
 export default function SettingsScreen() {
   const colors = useColors();
   const { theme, setTheme } = useTheme();
+  const { language, setLanguage, t } = useLanguage();
   const router = useRouter();
   const { profile: account, savedPlaces, preferences, updatePreferences } = useProfile();
   const [error, setError] = useState('');
@@ -36,24 +38,28 @@ export default function SettingsScreen() {
   const memberSince = new Date(account.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
   const version = Constants.expoConfig?.version ?? '1.0.0';
 
+  const THEME_OPTIONS: Array<{ id: ThemePreference; label: string; hint: string; icon: 'sun' | 'moon' | 'smartphone' }> = [
+    { id: 'light', label: t.themeLight, hint: t.themeLightHint, icon: 'sun' },
+    { id: 'dark', label: t.themeDark, hint: t.themeDarkHint, icon: 'moon' },
+    { id: 'system', label: t.themeSystem, hint: t.themeSystemHint, icon: 'smartphone' },
+  ];
+
   return (
     <StageScreen
-      eyebrow="Your Fundi account"
-      title="Settings"
+      eyebrow={t.yourTapFundiAccount}
+      title={t.settings}
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/profile'))}
     >
       <View>
-        <Text style={[styles.section, { color: colors.foreground }]}>New requests</Text>
+        <Text style={[styles.section, { color: colors.foreground }]}>{t.newRequestsSection}</Text>
         <Text style={[styles.hint, { color: colors.mutedForeground }]}>
-          {savedPlaces.length > 0
-            ? 'Tap the place new requests should start with. Tap it again to turn it off. You can still change the address on each request.'
-            : 'The address a new request starts with. You can still change it on each request.'}
+          {savedPlaces.length > 0 ? t.newRequestsHintWithPlaces : t.newRequestsHintEmpty}
         </Text>
         {savedPlaces.length === 0 ? (
           <View style={[styles.card, styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>Save a place first, then choose it here.</Text>
+            <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>{t.savePlaceFirst}</Text>
             <Button
-              label="Add a saved location"
+              label={t.addSavedLocation}
               icon="location-outline"
               variant="outline"
               size="small"
@@ -98,9 +104,9 @@ export default function SettingsScreen() {
       </View>
 
       <View>
-        <Text style={[styles.section, { color: colors.foreground }]}>Appearance</Text>
+        <Text style={[styles.section, { color: colors.foreground }]}>{t.appearanceSection}</Text>
         <Text style={[styles.hint, { color: colors.mutedForeground }]}>
-          Choose how Fundi looks on your device.
+          {t.appearanceHint}
         </Text>
         <View accessibilityRole="radiogroup" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {THEME_OPTIONS.map((opt, index) => {
@@ -136,88 +142,131 @@ export default function SettingsScreen() {
       </View>
 
       <View>
-        <Text style={[styles.section, { color: colors.foreground }]}>Phone</Text>
+        <Text style={[styles.section, { color: colors.foreground }]}>{t.languageSection}</Text>
+        <Text style={[styles.hint, { color: colors.mutedForeground }]}>
+          {t.languageHint}
+        </Text>
+        <View accessibilityRole="radiogroup" style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          {LANGUAGE_OPTIONS.map((opt, index) => {
+            const selected = language === opt.code;
+            return (
+              <Pressable
+                key={opt.code}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: selected }}
+                accessibilityLabel={opt.label}
+                testID={`settings-language-${opt.code}`}
+                onPress={() => setLanguage(opt.code)}
+                style={({ pressed }) => [
+                  styles.placeRow,
+                  index < LANGUAGE_OPTIONS.length - 1 ? { borderBottomColor: colors.border, borderBottomWidth: 1 } : null,
+                  { opacity: pressed ? 0.7 : 1 },
+                ]}
+              >
+                <View style={[styles.placeIcon, { backgroundColor: selected ? colors.primary : colors.secondary }]}>
+                  <Text
+                    style={[
+                      styles.langBadgeText,
+                      { color: selected ? colors.primaryForeground : colors.primary },
+                    ]}
+                  >
+                    {opt.shortLabel}
+                  </Text>
+                </View>
+                <View style={styles.placeCopy}>
+                  <Text numberOfLines={1} style={[styles.placeLabel, { color: colors.foreground }]}>{opt.label}</Text>
+                  <Text numberOfLines={1} style={[styles.placeAddress, { color: colors.mutedForeground }]}>
+                    {LANGUAGE_HINTS[opt.code]}
+                  </Text>
+                </View>
+                <View style={[styles.radio, { borderColor: selected ? colors.primary : colors.border }]}>
+                  {selected ? <View style={[styles.radioFill, { backgroundColor: colors.primary }]} /> : null}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <View>
+        <Text style={[styles.section, { color: colors.foreground }]}>{t.phoneSection}</Text>
         <View style={styles.switchWrap}>
           <SwitchRow
             icon="smartphone"
-            title="Vibration"
-            hint={
-              Platform.OS === 'web'
-                ? 'Short vibrations when you slide, enter a code or finish a step. Works on phones only.'
-                : 'Short vibrations when you slide, enter a code or finish a step.'
-            }
+            title={t.vibration}
+            hint={t.vibrationHint}
             value={preferences.haptics}
             onValueChange={(haptics) => set({ haptics })}
-            accessibilityLabel="Vibration"
+            accessibilityLabel={t.vibration}
             testID="settings-haptics"
           />
         </View>
       </View>
 
       <View>
-        <Text style={[styles.section, { color: colors.foreground }]}>Account</Text>
+        <Text style={[styles.section, { color: colors.foreground }]}>{t.accountSection}</Text>
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={[styles.row, { borderBottomColor: colors.border, borderBottomWidth: 1 }]}>
             <Feather name="phone" size={18} color={colors.primary} />
-            <Text style={[styles.rowLabel, { color: colors.foreground }]}>Phone number</Text>
+            <Text style={[styles.rowLabel, { color: colors.foreground }]}>{t.phoneNumber}</Text>
             <Text testID="settings-phone" style={[styles.rowValue, { color: colors.mutedForeground }]}>{formatPhone(account.phone)}</Text>
           </View>
           <View style={[styles.row, { borderBottomColor: colors.border, borderBottomWidth: 1 }]}>
             <Feather name="calendar" size={18} color={colors.primary} />
-            <Text style={[styles.rowLabel, { color: colors.foreground }]}>Member since</Text>
+            <Text style={[styles.rowLabel, { color: colors.foreground }]}>{t.memberSince}</Text>
             <Text style={[styles.rowValue, { color: colors.mutedForeground }]}>{memberSince}</Text>
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Update profile"
+            accessibilityLabel={t.updateProfile}
             testID="settings-update-profile"
             onPress={() => router.push('/edit-profile')}
             style={({ pressed }) => [styles.row, { opacity: pressed ? 0.65 : 1 }]}
           >
             <Feather name="user" size={18} color={colors.primary} />
-            <Text style={[styles.rowLabel, { color: colors.foreground }]}>Update profile</Text>
+            <Text style={[styles.rowLabel, { color: colors.foreground }]}>{t.updateProfile}</Text>
             <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
           </Pressable>
         </View>
       </View>
 
       <View>
-        <Text style={[styles.section, { color: colors.foreground }]}>Security</Text>
+        <Text style={[styles.section, { color: colors.foreground }]}>{t.securitySection}</Text>
         <Text style={[styles.hint, { color: colors.mutedForeground }]}>
           Your {PIN_LENGTH}-digit PIN signs you in on this and other devices.
         </Text>
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Change PIN"
+            accessibilityLabel={t.changePin}
             testID="settings-change-pin"
             onPress={() => router.push('/change-pin' as any)}
             style={({ pressed }) => [styles.row, { borderBottomColor: colors.border, borderBottomWidth: 1, opacity: pressed ? 0.65 : 1 }]}
           >
             <Feather name="lock" size={18} color={colors.primary} />
-            <Text style={[styles.rowLabel, { color: colors.foreground }]}>Change PIN</Text>
+            <Text style={[styles.rowLabel, { color: colors.foreground }]}>{t.changePin}</Text>
             <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Forgot PIN? Reset it with an SMS code"
+            accessibilityLabel={t.forgotPinResetSms}
             testID="settings-reset-pin"
             onPress={() => router.push({ pathname: '/change-pin' as any, params: { mode: 'reset' } })}
             style={({ pressed }) => [styles.row, { opacity: pressed ? 0.65 : 1 }]}
           >
             <Feather name="message-square" size={18} color={colors.primary} />
-            <Text style={[styles.rowLabel, { color: colors.foreground }]}>Forgot PIN? Reset by SMS</Text>
+            <Text style={[styles.rowLabel, { color: colors.foreground }]}>{t.forgotPinResetSms}</Text>
             <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
           </Pressable>
         </View>
       </View>
 
       <View>
-        <Text style={[styles.section, { color: colors.foreground }]}>About</Text>
+        <Text style={[styles.section, { color: colors.foreground }]}>{t.aboutSection}</Text>
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.row}>
             <Feather name="info" size={18} color={colors.primary} />
-            <Text style={[styles.rowLabel, { color: colors.foreground }]}>App version</Text>
+            <Text style={[styles.rowLabel, { color: colors.foreground }]}>{t.appVersion}</Text>
             <Text testID="settings-version" style={[styles.rowValue, { color: colors.mutedForeground }]}>{version}</Text>
           </View>
         </View>
@@ -238,6 +287,7 @@ const styles = StyleSheet.create({
   hint: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18, marginTop: 4 },
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 10 },
   placeIcon: { width: 38, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  langBadgeText: { fontFamily: 'Inter_700Bold', fontSize: 12, letterSpacing: 0.4 },
   placeCopy: { flex: 1, minWidth: 0 },
   placeLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 14 },
   placeAddress: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18, marginTop: 2 },

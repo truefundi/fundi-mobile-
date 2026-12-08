@@ -15,11 +15,15 @@ import type { Service } from '@/constants/services';
 import { ActiveFilterChips, ServiceFilterSheet, ServiceSearchBar } from '@/components/search/ServiceSearch';
 import { useServiceSearch } from '@/hooks/useServiceSearch';
 import { AppHeader } from '@/components/ui/AppHeader';
+import { ModeSlider } from '@/components/ui/ModeSlider';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FloatingActionGroup } from '@/components/ui/FloatingActionGroup';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { WorkHome } from '@/components/work/WorkHome';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
+import { useTheme } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useFloatingActionVisibility } from '@/hooks/useFloatingActionVisibility';
 import { useTabScreenPadding } from '@/hooks/useTabScreenPadding';
 import { useAuth } from '@/context/AuthContext';
@@ -62,11 +66,11 @@ export default function HomeScreen({
   onPressSos,
 }: HomeScreenProps = {}) {
   const colors = useColors();
+  const { t } = useLanguage();
   const bottomPadding = useTabScreenPadding();
   // Card widths are computed from the real screen width rather than percentages,
   // which overflowed once the gaps were added and broke the grid on most phones.
-  const { width } = useWindowDimensions();
-  const contentWidth = width - SCREEN_GUTTER * 2;
+  const { contentWidth, gutter, safeTop, safeBottom } = useResponsive();
   const columns = contentWidth >= THREE_COLUMN_MIN ? 3 : 2;
   const cardWidth = Math.floor((contentWidth - GRID_GAP * (columns - 1)) / columns);
   const router = useRouter();
@@ -83,7 +87,8 @@ export default function HomeScreen({
   // Approved, but the account is still in hiring mode: offer the switch to working.
   const canStartWorking = mode === 'hiring' && isWorkVerified(status) && account?.role !== 'TECHNICIAN';
   const [switchError, setSwitchError] = useState<string | null>(null);
-  // Only a verified worker has a job list to search.
+  // Only a verified worker has full technician access; unapproved users only see the application/review flow.
+  const unapprovedWorker = mode === 'working' && !isWorkVerified(status);
   const searchingJobs = mode === 'working' && isWorkVerified(status);
   const [jobQuery, setJobQuery] = useState('');
   const search = useServiceSearch();
@@ -129,12 +134,32 @@ export default function HomeScreen({
   // Get the Ads if available
   const { ads, isLoading } = useAds();
 
+  if (unapprovedWorker) {
+    return (
+      <View style={[styles.screen, { backgroundColor: colors.background }]}>
+        <View style={[styles.onboardingTopBar, { paddingTop: safeTop + 8, paddingHorizontal: gutter }]}>
+          <ModeSlider variant="header" />
+        </View>
+        <ScrollView
+          contentContainerStyle={[
+            styles.safeArea,
+            { paddingHorizontal: gutter, paddingTop: 12, paddingBottom: safeBottom + 28 },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <WorkHome query="" />
+        </ScrollView>
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <AppHeader />
 
       <ScrollView
-        contentContainerStyle={[styles.safeArea, { paddingBottom: bottomPadding }]}
+        contentContainerStyle={[styles.safeArea, { paddingHorizontal: gutter, paddingBottom: bottomPadding }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -146,32 +171,42 @@ export default function HomeScreen({
               testID="home-job-search-input"
               value={jobQuery}
               onChangeText={setJobQuery}
-              placeholder="Search jobs near you"
+              placeholder={t.searchJobsPlaceholder}
               placeholderTextColor={colors.mutedForeground}
               style={[styles.searchInput, { color: colors.foreground }]}
             />
           </View>
-        ) : mode === 'working' ? (
-          // Not verified yet: the shortcut leads to the screen explaining why.
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Find a technician"
-            testID="home-search-button"
-            onPress={() => router.navigate('/services')}
-            style={({ pressed }) => [styles.searchBar, { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.75 : 1 }]}
-          >
-            <Feather name="search" size={19} color={colors.mutedForeground} />
-            <Text style={[styles.searchText, { color: colors.mutedForeground }]}>Find a technician</Text>
-          </Pressable>
         ) : (
           <>
-            <ServiceSearchBar
-              value={search.query}
-              onChange={search.setQuery}
-              filterCount={search.filterCount}
-              onOpenFilters={() => setFiltersOpen(true)}
-              testID="home-search"
-            />
+            <View style={styles.searchRow}>
+              <View style={styles.searchFlex}>
+                <ServiceSearchBar
+                  value={search.query}
+                  onChange={search.setQuery}
+                  filterCount={search.filterCount}
+                  onOpenFilters={() => setFiltersOpen(true)}
+                  testID="home-search"
+                />
+              </View>
+              {!hideBot && !hideFloatingActions ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Ask TapFundi AI Assistant"
+                  testID="home-ai-assistant-button"
+                  onPress={onPressBot ?? (() => router.push('/chatbot'))}
+                  style={({ pressed }) => [
+                    styles.aiButton,
+                    {
+                      backgroundColor: colors.primary + '1A',
+                      borderColor: colors.primary + '55',
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <Ionicons name="sparkles" size={20} color={colors.primary} />
+                </Pressable>
+              ) : null}
+            </View>
             <ActiveFilterChips filters={search.filters} groups={search.groups} onChange={search.setFilters} />
           </>
         )}
@@ -272,22 +307,22 @@ export default function HomeScreen({
                   ? `Results for "${search.query.trim()}"`
                   : isSearching
                     ? `${shownServices.length} service${shownServices.length === 1 ? '' : 's'}`
-                    : 'What service do you need?'}
+                    : t.whatServiceDoYouNeed}
               </Text>
               <Pressable onPress={() => router.navigate('/services')} testID="see-all-services-button" hitSlop={10}>
-                <Text style={[styles.seeAll, { color: colors.primary }]}>See all</Text>
+                <Text style={[styles.seeAll, { color: colors.primary }]}>{t.seeAll}</Text>
               </Pressable>
             </View>
             {shownServices.length === 0 ? (
               <EmptyState
                 icon="search"
-                title={search.filterCount ? 'No service matches these filters' : 'No service matches that'}
+                title={search.filterCount ? t.noServiceMatchesFilters : t.noServiceMatchesThat}
                 text={
                   search.filterCount
                     ? 'Loosen a filter, or describe the problem in a general request and we will match you with the right technician.'
                     : 'Describe the problem in a general request and we will match you with the right technician.'
                 }
-                action={{ label: 'Start a general request', onPress: () => requestService('General Maintenance'), testID: 'home-search-general-request' }}
+                action={{ label: t.startGeneralRequest, onPress: () => requestService('General Maintenance'), testID: 'home-search-general-request' }}
               />
             ) : (
               <View style={styles.categoryGrid}>
@@ -300,9 +335,9 @@ export default function HomeScreen({
             {isSearching ? null : (
               <>
                 <View style={styles.sectionHeader}>
-                  <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Recent services</Text>
+                  <Text style={[styles.sectionTitle, { color: colors.foreground }]}>{t.recentServices}</Text>
                   <Pressable onPress={() => router.navigate('/activity')} testID="see-all-activity-button" hitSlop={10}>
-                    <Text style={[styles.seeAll, { color: colors.primary }]}>View all</Text>
+                    <Text style={[styles.seeAll, { color: colors.primary }]}>{t.viewAll}</Text>
                   </Pressable>
                 </View>
                 <View style={styles.recentList}>
@@ -312,7 +347,7 @@ export default function HomeScreen({
                         <Feather name="clock" size={18} color={colors.mutedForeground} />
                       </View>
                       <Text style={[styles.recentEmptyText, { color: colors.mutedForeground }]}>
-                        Your completed repairs and invoices will be listed here.
+                        {t.recentEmptyText}
                       </Text>
                     </View>
                   ) : (
@@ -352,12 +387,6 @@ export default function HomeScreen({
         )}
       </ScrollView>
 
-      <FloatingActionGroup
-        hideBot={computedHideBot}
-        hideSos={computedHideSos}
-        onPressBot={onPressBot}
-        onPressSos={onPressSos}
-      />
       <ServiceFilterSheet
         visible={filtersOpen}
         filters={search.filters}
@@ -372,25 +401,50 @@ export default function HomeScreen({
 
 function ServiceCard({ service, width, onPress }: { service: Service; width: number; onPress: () => void }) {
   const colors = useColors();
+  const { isDark } = useTheme();
+  const cardBg = isDark ? '#161618' : '#f8fafc';
+  const cardBorder = isDark ? '#27272a' : '#e2e8f0';
+  const iconBg = isDark ? '#26170a' : '#fff7ed';
+
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Request ${service.label}`}
       testID={`service-${service.label}`}
       onPress={onPress}
-      style={({ pressed }) => [styles.categoryCard, { width, backgroundColor: colors.card, borderColor: pressed ? colors.primary : colors.border }]}
+      style={({ pressed }) => [
+        styles.categoryCard,
+        {
+          width,
+          backgroundColor: cardBg,
+          borderColor: pressed ? colors.primary : cardBorder,
+          opacity: pressed ? 0.86 : 1,
+        },
+      ]}
     >
-      <View style={[styles.categoryIcon, { backgroundColor: colors.secondary }]}>
+      <View style={[styles.categoryIcon, { backgroundColor: iconBg }]}>
         <MaterialCommunityIcons name={service.icon} size={22} color={colors.primary} />
       </View>
-      <Text style={[styles.categoryLabel, { color: colors.foreground }]}>{service.label}</Text>
+      <Text style={[styles.categoryLabel, { color: colors.foreground }]} numberOfLines={2}>{service.label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  safeArea: { paddingHorizontal: SCREEN_GUTTER, gap: 17, paddingTop: 17 },
+  onboardingTopBar: { paddingBottom: 6 },
+  safeArea: { paddingHorizontal: SCREEN_GUTTER, gap: 15, paddingTop: 14 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  searchFlex: { flex: 1, minWidth: 0 },
+  aiButton: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
   searchBar: { minHeight: 52, borderRadius: 14, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 6 },
   // minWidth 0 lets the field shrink; otherwise it pushes the buttons off-screen.
   searchInput: { flex: 1, minWidth: 0, fontFamily: 'Inter_500Medium', fontSize: 14, minHeight: 48 },
@@ -407,9 +461,9 @@ const styles = StyleSheet.create({
   categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP },
   // No fixed height: a card grows with its label (large system font sizes
   // included), and the row stretches its neighbours to match.
-  categoryCard: { minHeight: 96, borderWidth: 1, borderRadius: 14, padding: 11, justifyContent: 'space-between' },
-  categoryIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  categoryLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 12, lineHeight: 16, marginTop: 10 },
+  categoryCard: { minHeight: 100, borderWidth: 1, borderRadius: 16, padding: 12, justifyContent: 'space-between' },
+  categoryIcon: { width: 38, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  categoryLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 12.5, lineHeight: 16, marginTop: 10 },
   recentList: { gap: 10 },
   recentCard: { minHeight: 68, borderWidth: 1, borderRadius: 14, padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12 },
   recentIcon: { width: 40, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },

@@ -8,8 +8,8 @@ type Errors = Partial<Record<keyof CompanyDraft, string>>;
 
 /** How a company's review status reads to its owner. */
 export const COMPANY_STATUS: Record<MyCompany['verificationStatus'], { label: string; tone: 'success' | 'warning' | 'destructive'; icon: React.ComponentProps<typeof Feather>['name']; hint: string }> = {
-  PENDING: { label: 'Under review', tone: 'warning', icon: 'clock', hint: 'Fundi is checking your company. You can still correct its details.' },
-  APPROVED: { label: 'Approved', tone: 'success', icon: 'check-circle', hint: 'Your company is verified. Contact Fundi support to change its details.' },
+  PENDING: { label: 'Under review', tone: 'warning', icon: 'clock', hint: 'TapFundi is checking your company. You can still correct its details.' },
+  APPROVED: { label: 'Approved', tone: 'success', icon: 'check-circle', hint: 'Your company is verified. Contact TapFundi support to change its details.' },
   REJECTED: { label: 'Not approved', tone: 'destructive', icon: 'alert-circle', hint: 'Correct the details and save to send the company for review again.' },
 };
 

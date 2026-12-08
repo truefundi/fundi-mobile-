@@ -4,6 +4,7 @@ import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 
 import type { PaymentCodeOption } from '@/constants/paymentCodes';
 import { formatBookingFee } from '@/constants/jobs';
 import { useColors } from '@/hooks/useColors';
+import { useTheme } from '@/context/ThemeContext';
 import type { PaymentClaim, PaymentClaimMethod } from '@/lib/payments-api';
 import { Button } from '@/components/ui/Button';
 import { SkeletonRows } from '@/components/ui/Skeleton';
@@ -39,6 +40,11 @@ export function PayByCode({
   tone = 'default',
 }: PayByCodeProps) {
   const colors = useColors();
+  const { isDark } = useTheme();
+  const cardBg = isDark ? '#141416' : '#f8fafc';
+  const cardBorder = isDark ? '#27272a' : '#e2e8f0';
+  const inputBg = isDark ? '#1e1e22' : '#ffffff';
+  const inputBorder = isDark ? '#34343a' : '#cbd5e1';
   const accent = tone === 'danger' ? colors.destructive : colors.primary;
   const selected = options.find((option) => option.method === method);
   const isMobileMoney = selected?.method === 'MTN' || selected?.method === 'AIRTEL';
@@ -62,7 +68,7 @@ export function PayByCode({
           No payment methods are currently enabled. Please try again later.
         </Text>
       ) : (
-        <View style={[styles.group, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={[styles.group, { backgroundColor: cardBg, borderColor: cardBorder }]}>
           {options.map((option, index) => {
             const isSelected = option.method === method;
             return (
@@ -75,7 +81,7 @@ export function PayByCode({
                 testID={`pay-code-${option.method.toLowerCase()}`}
                 style={[
                   styles.option,
-                  index < options.length - 1 && { borderBottomColor: colors.border, borderBottomWidth: 1 },
+                  index < options.length - 1 && { borderBottomColor: cardBorder, borderBottomWidth: 1 },
                   disabled && !isSelected && { opacity: 0.5 },
                 ]}
               >
@@ -85,13 +91,13 @@ export function PayByCode({
                 <View style={styles.copy}>
                   <Text style={[styles.title, { color: colors.foreground }]}>{option.title}</Text>
                   <Text style={[styles.codeLine, { color: colors.mutedForeground }]}>
-                    Payment code{' '}
+                    Code:{' '}
                     <Text selectable style={[styles.code, { color: option.code ? colors.foreground : colors.mutedForeground }]}>
-                      {option.code ?? 'not set yet'}
+                      {option.code ?? 'Not set'}
                     </Text>
                   </Text>
                 </View>
-                <View style={[styles.radio, { borderColor: isSelected ? accent : colors.input }]}>
+                <View style={[styles.radio, { borderColor: isSelected ? accent : inputBorder }]}>
                   {isSelected ? <View style={[styles.radioInner, { backgroundColor: accent }]} /> : null}
                 </View>
               </Pressable>
@@ -101,16 +107,15 @@ export function PayByCode({
       )}
 
       {selected && !loading && !error ? (
-        <View style={[styles.box, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={[styles.box, { backgroundColor: cardBg, borderColor: cardBorder }]}>
           <Text style={[styles.boxTitle, { color: colors.foreground }]}>
-            Pay {formatBookingFee(amount)} with {selected.title}
+            Pay {formatBookingFee(amount)} · {selected.title}
           </Text>
           {selected.dial ? (
-            <Text selectable style={[styles.dial, { color: colors.foreground, backgroundColor: colors.muted }]} testID="pay-code-dial">
+            <Text selectable style={[styles.dial, { color: colors.foreground, backgroundColor: inputBg }]} testID="pay-code-dial">
               {selected.dial}
             </Text>
           ) : null}
-          <Text style={[styles.steps, { color: colors.mutedForeground }]}>{selected.steps}</Text>
           {canDial ? (
             <Button
               label="Dial now"
@@ -123,10 +128,10 @@ export function PayByCode({
           ) : null}
 
           <Text style={[styles.inputLabel, { color: colors.foreground }]}>
-            {isMobileMoney ? 'Phone number or transaction reference' : 'Transaction reference'}
+            {isMobileMoney ? 'Phone or reference' : 'Transaction reference'}
           </Text>
-          <View style={[styles.inputWrap, { backgroundColor: colors.background, borderColor: colors.border }]}>
-            <Ionicons name="call-outline" size={16} color={colors.mutedForeground} style={{ marginRight: 8 }} />
+          <View style={[styles.inputWrap, { backgroundColor: inputBg, borderColor: inputBorder }]}>
+            <Ionicons name="call-outline" size={16} color={colors.primary} style={{ marginRight: 8 }} />
             <TextInput
               value={payerNumber}
               onChangeText={onPayerNumberChange}
@@ -134,7 +139,7 @@ export function PayByCode({
               keyboardType="default"
               placeholder={
                 isMobileMoney
-                  ? 'Phone number or transaction ID'
+                  ? '078... or transaction ID'
                   : 'Transaction reference'
               }
               placeholderTextColor={colors.mutedForeground}
@@ -147,9 +152,6 @@ export function PayByCode({
               style={[styles.input, { color: colors.foreground }]}
             />
           </View>
-          <Text style={[styles.hint, { color: colors.mutedForeground }]}>
-            Fundi verifies this payment reference before sending your request.
-          </Text>
         </View>
       ) : null}
     </View>
@@ -170,6 +172,11 @@ type ClaimStatusProps = {
 /** Where an "I have paid" report stands: waiting, confirmed or not found. */
 export function ClaimStatus({ claim, checking, onCheck, onRetry, onContinue, continuing }: ClaimStatusProps) {
   const colors = useColors();
+  const { isDark } = useTheme();
+  const cardBg = isDark ? '#141416' : '#f8fafc';
+  const cardBorder = isDark ? '#27272a' : '#e2e8f0';
+  const inputBg = isDark ? '#1e1e22' : '#ffffff';
+  const inputBorder = isDark ? '#34343a' : '#cbd5e1';
   const method =
     claim.paymentMethod === 'AIRTEL'
       ? 'Airtel Money'
@@ -200,7 +207,7 @@ export function ClaimStatus({ claim, checking, onCheck, onRetry, onContinue, con
           <Text style={[styles.statusTitle, { color: colors.foreground }]}>Payment confirmed</Text>
         </View>
         <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
-          Fundi received {formatBookingFee(claim.amount)}. {continuing
+          TapFundi received {formatBookingFee(claim.amount)}. {continuing
             ? 'Sending your request now…'
             : 'Your request is sent automatically after confirmation. Your payment remains valid for 7 days.'}
         </Text>
@@ -215,7 +222,7 @@ export function ClaimStatus({ claim, checking, onCheck, onRetry, onContinue, con
     <View style={[styles.status, { backgroundColor: colors.card, borderColor: colors.warning }]} testID="claim-status-pending">
       <View style={styles.statusHead}>
         <Ionicons name="time-outline" size={20} color={colors.warning} />
-        <Text style={[styles.statusTitle, { color: colors.foreground }]}>Waiting for Fundi to confirm</Text>
+        <Text style={[styles.statusTitle, { color: colors.foreground }]}>Waiting for TapFundi to confirm</Text>
       </View>
       <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
         You reported {formatBookingFee(claim.amount)} by {method} from {claim.paymentNumber}. Your request is sent as soon as

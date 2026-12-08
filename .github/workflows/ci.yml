@@ -67,7 +67,7 @@ jobs:
         run: pnpm exec tsc -b lib/api-client-react
 
       - name: Run TypeScript typecheck
-        run: pnpm --filter @workspace/site-visit-logger run typecheck
+        run: pnpm --filter @workspace/site-visit-logger exec tsc -p tsconfig.json --noEmit
 
   tests:
     name: tests

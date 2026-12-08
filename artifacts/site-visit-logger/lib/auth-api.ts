@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiRequest, ApiRequestError } from '@/lib/api';
-import { clearTokens, getRefreshToken, storeTokens } from '@/lib/auth-session';
+import { clearTokens, getAccessToken, getRefreshToken, storeTokens } from '@/lib/auth-session';
 
 export type ApiUser = {
   id: string;
@@ -8,6 +8,7 @@ export type ApiUser = {
   phoneNumber: string | null;
   role: 'CUSTOMER' | 'TECHNICIAN' | 'ADMIN';
   email?: string | null;
+  avatarUrl?: string | null;
   status?: string;
   createdAt?: string;
   updatedAt?: string;
@@ -401,4 +402,84 @@ export function changePin(currentPin: string, newPin: string): Promise<{ message
     authenticated: true,
     body: { currentPin: currentPin.trim(), newPin: newPin.trim() },
   });
+}
+
+function getApiOrigin(): string {
+  const raw =
+    process.env.EXPO_PUBLIC_API_URL ||
+    process.env.EXPO_PUBLIC_API_BASE_URL ||
+    process.env.EXPO_PUBLIC_BACKEND_BASE_URL ||
+    '';
+  return raw.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
+}
+
+/** Resolves a backend-relative asset path (e.g. `/api/v1/users/.../avatar`) against the API origin. */
+export function resolveServerAssetUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('file://') || trimmed.startsWith('content://') || trimmed.startsWith('data:')) {
+    return trimmed;
+  }
+  const origin = getApiOrigin();
+  if (!origin) return undefined;
+  const path = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return `${origin}${path}`;
+}
+
+/** Uploads a local profile photo to the backend so it syncs across all devices. */
+export async function uploadMyAvatar(localUri: string): Promise<ApiUser> {
+  const token = await getAccessToken();
+  if (!token) throw new Error('Please log in again to update your profile picture.');
+
+  const lower = localUri.toLowerCase();
+  const mimeType = lower.endsWith('.png')
+    ? 'image/png'
+    : lower.endsWith('.webp')
+      ? 'image/webp'
+      : 'image/jpeg';
+  const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+
+  const form = new FormData();
+  form.append('file', {
+    uri: localUri,
+    name: `avatar.${ext}`,
+    type: mimeType,
+  } as any);
+
+  const origin = getApiOrigin();
+  if (!origin) throw new Error('API URL is not configured.');
+  const response = await fetch(`${origin}/api/v1/users/me/avatar`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: form,
+  });
+
+  if (!response.ok) {
+    let message = 'Could not upload profile photo.';
+    try {
+      const body = await response.json();
+      if (typeof body?.message === 'string') message = body.message;
+      else if (Array.isArray(body?.message) && body.message[0]) message = String(body.message[0]);
+    } catch {
+      // ignore non-json error body
+    }
+    throw new Error(message);
+  }
+
+  const user = (await response.json()) as ApiUser;
+  await setCachedUser(user);
+  return user;
+}
+
+/** Removes the current user's profile photo from the backend. */
+export async function deleteMyAvatar(): Promise<ApiUser> {
+  const user = await apiRequest<ApiUser>('/api/v1/users/me/avatar', {
+    method: 'DELETE',
+    authenticated: true,
+  });
+  await setCachedUser(user);
+  return user;
 }

@@ -139,7 +139,7 @@ export function ReportDisputeModal({
 
       Alert.alert(
         'Disagreement Report Submitted',
-        'Your statement has been submitted to the Fundi Support team. An administrator on the web dashboard will review submissions from both parties and mediate.',
+        'Your statement has been submitted to the TapFundi Support team. An administrator on the web dashboard will review submissions from both parties and mediate.',
         [
           {
             text: 'OK',

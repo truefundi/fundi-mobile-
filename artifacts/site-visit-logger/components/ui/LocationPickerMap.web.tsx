@@ -11,14 +11,16 @@ export type { MapCoordinates };
 
 type MapWindow = Window & {
   setSelectedLocation?: (latitude: number, longitude: number) => void;
+  centerMap?: (latitude: number, longitude: number, zoom?: number) => void;
   clearSelectedLocation?: () => void;
 };
 
 // Browser map: the same Leaflet page as the native WebView, in an iframe.
-export function LocationPickerMap({ value, onChange }: LocationPickerMapProps) {
+export function LocationPickerMap({ value, center, onChange }: LocationPickerMapProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [isLoaded, setIsLoaded] = React.useState(false);
   const lastApplied = useRef<MapCoordinates | null>(null);
+  const lastCentered = useRef<MapCoordinates | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
@@ -37,6 +39,18 @@ export function LocationPickerMap({ value, onChange }: LocationPickerMapProps) {
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
+
+  useEffect(() => {
+    if (!isLoaded || !center) return;
+    if (
+      lastCentered.current?.latitude === center.latitude &&
+      lastCentered.current.longitude === center.longitude
+    ) {
+      return;
+    }
+    lastCentered.current = center;
+    (frame.current?.contentWindow as MapWindow | null | undefined)?.centerMap?.(center.latitude, center.longitude, 15);
+  }, [isLoaded, center]);
 
   useEffect(() => {
     if (!isLoaded) return;

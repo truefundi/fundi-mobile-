@@ -71,7 +71,7 @@ export default function EditProfileScreen() {
 
   return (
     <StageScreen
-      eyebrow="Your Fundi account"
+      eyebrow="Your TapFundi account"
       title="Edit profile"
       subtitle="Change your picture, name and the area you usually need help in."
       onBack={() => (changed ? setConfirmDiscard(true) : leave())}

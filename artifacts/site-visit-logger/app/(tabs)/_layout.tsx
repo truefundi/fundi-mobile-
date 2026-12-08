@@ -1,5 +1,6 @@
 import React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { isLiquidGlassAvailable } from 'expo-glass-effect';
@@ -7,7 +8,9 @@ import { Tabs } from 'expo-router';
 import { NativeTabs } from 'expo-router/native-tabs';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { useWork } from '@/context/WorkContext';
+import { isWorkVerified } from '@/constants/work';
 import { useTheme } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 /**
@@ -27,23 +30,24 @@ type TabSpec = {
 
 function useTabSpecs(): TabSpec[] {
   const { mode } = useWork();
+  const { t } = useLanguage();
   const working = mode === 'working';
   return [
-    { name: 'index', title: 'Home', sf: 'house', sfSelected: 'house.fill', feather: 'home' },
+    { name: 'index', title: t.tabHome, sf: 'house', sfSelected: 'house.fill', feather: 'home' },
     working
-      ? { name: 'services', title: 'Work', sf: 'slider.horizontal.3', sfSelected: 'slider.horizontal.3', feather: 'sliders' }
-      : { name: 'services', title: 'Services', sf: 'wrench.and.screwdriver', sfSelected: 'wrench.and.screwdriver.fill', feather: 'tool' },
+      ? { name: 'services', title: t.tabWork, sf: 'slider.horizontal.3', sfSelected: 'slider.horizontal.3', feather: 'sliders' }
+      : { name: 'services', title: t.tabServices, sf: 'wrench.and.screwdriver', sfSelected: 'wrench.and.screwdriver.fill', feather: 'tool' },
     {
       name: 'chat',
-      title: 'Chats',
+      title: t.tabChats,
       sf: 'bubble.left.and.bubble.right',
       sfSelected: 'bubble.left.and.bubble.right.fill',
       feather: 'message-square',
     },
     working
-      ? { name: 'activity', title: 'Jobs', sf: 'briefcase', sfSelected: 'briefcase.fill', feather: 'briefcase' }
-      : { name: 'activity', title: 'Activity', sf: 'clock', sfSelected: 'clock.fill', feather: 'clock' },
-    { name: 'profile', title: 'Profile', sf: 'person', sfSelected: 'person.fill', feather: 'user' },
+      ? { name: 'activity', title: t.tabJobs, sf: 'briefcase', sfSelected: 'briefcase.fill', feather: 'briefcase' }
+      : { name: 'activity', title: t.tabActivity, sf: 'clock', sfSelected: 'clock.fill', feather: 'clock' },
+    { name: 'profile', title: t.tabProfile, sf: 'person', sfSelected: 'person.fill', feather: 'user' },
   ];
 }
 
@@ -75,13 +79,15 @@ function NativeTabLayout() {
 }
 
 /** Older iOS, Android and web: a JS tab bar in the app's own colours. */
-function ClassicTabLayout() {
+function ClassicTabLayout({ hideTabBar = false }: { hideTabBar?: boolean }) {
   const colors = useColors();
   const { isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const tabs = useTabSpecs();
 
   const isIOS = Platform.OS === 'ios';
   const isWeb = Platform.OS === 'web';
+  const androidBottom = Math.max(insets.bottom, 8);
 
   return (
     <Tabs
@@ -90,17 +96,24 @@ function ClassicTabLayout() {
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.mutedForeground,
         tabBarLabelStyle: styles.label,
+        tabBarAllowFontScaling: false,
         tabBarItemStyle: isWeb ? styles.webItem : styles.item,
-        tabBarStyle: {
-          position: 'absolute',
-          backgroundColor: isIOS ? 'transparent' : colors.background,
-          borderTopWidth: StyleSheet.hairlineWidth,
-          borderTopColor: colors.border,
-          elevation: 0,
-          // Native heights come from the safe area (home indicator included);
-          // only web needs a fixed one.
-          ...(isWeb ? { height: 68, paddingBottom: 10, paddingTop: 6 } : {}),
-        },
+        tabBarStyle: hideTabBar
+          ? { display: 'none' }
+          : {
+              position: 'absolute',
+              backgroundColor: isIOS ? 'transparent' : colors.background,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: colors.border,
+              elevation: 0,
+              // Native iOS heights come from the safe area; Android edge-to-edge & web
+              // need explicit bottom padding so tabs never sit behind 3-button or gesture nav.
+              ...(isWeb
+                ? { height: 68, paddingBottom: 10, paddingTop: 6 }
+                : !isIOS
+                  ? { height: 58 + androidBottom, paddingBottom: androidBottom, paddingTop: 6 }
+                  : {}),
+            },
         tabBarBackground: () =>
           isIOS ? (
             <BlurView intensity={90} tint={isDark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />
@@ -130,6 +143,12 @@ function ClassicTabLayout() {
 }
 
 export default function TabLayout() {
+  const { mode, status } = useWork();
+  const unapprovedWorker = mode === 'working' && !isWorkVerified(status);
+
+  if (unapprovedWorker) {
+    return <ClassicTabLayout hideTabBar />;
+  }
   if (Platform.OS === 'ios' && isLiquidGlassAvailable()) {
     return <NativeTabLayout />;
   }

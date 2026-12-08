@@ -8,12 +8,12 @@ import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { ModeSlider } from '@/components/ui/ModeSlider';
-import { PageHeading } from '@/components/ui/PageHeading';
 import { formatPhone, initialsOf } from '@/constants/auth';
 import { isClosed } from '@/constants/jobs';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
 import { useTheme } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useTabScreenPadding } from '@/hooks/useTabScreenPadding';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { profileKey } from '@/constants/storage';
@@ -61,10 +61,11 @@ type PendingAction = 'signOut' | 'delete';
 export default function ProfileScreen() {
   const colors = useColors();
   const { isDark, toggleTheme } = useTheme();
+  const { t } = useLanguage();
   const bottomPadding = useTabScreenPadding();
   // No app header here, so the page clears the status bar itself.
-  const insets = useSafeAreaInsets();
-  const topInset = Platform.OS === 'web' ? 0 : insets.top;
+  const { safeTop, gutter } = useResponsive();
+  const topInset = safeTop;
   const router = useRouter();
   const { jobs } = useFundi();
   const {
@@ -339,7 +340,7 @@ export default function ProfileScreen() {
         isWorkPending(status) ? colors.warning : colors.mutedForeground;
   
   const modeHint = !working
-    ? 'Find and hire a technician'
+    ? t.hiringHint
     : isWorkVerified(status)
       ? `Taking jobs${approvedTrades ? ` · ${approvedTrades} ${approvedTrades === 1 ? 'trade' : 'trades'}` : ''}`
       : isWorkPending(status)
@@ -348,34 +349,25 @@ export default function ProfileScreen() {
           ? 'Update your documents to continue'
           : 'Documents needed before you can go online';
 
+  const surfaceBg = isDark ? '#1c1c1e' : '#f1f5f9';
+
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: topInset + 18, paddingBottom: bottomPadding }}
+        contentContainerStyle={{ paddingHorizontal: gutter, paddingTop: topInset + 20, paddingBottom: bottomPadding }}
         showsVerticalScrollIndicator={false}
       >
-      <PageHeading eyebrow="Your Fundi account" title="Profile" />
-
-      <View
-        style={[
-          styles.profileCard,
-          {
-            backgroundColor: isDark ? '#000000' : colors.primary,
-            borderWidth: isDark ? 1.5 : 0,
-            borderColor: colors.primary,
-          },
-        ]}
-      >
+      <View style={styles.heroWrap}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={effectivePhotoUri ? 'Change your profile picture' : 'Add a profile picture'}
           accessibilityState={{ busy: isSavingPhoto }}
           testID="profile-photo-button"
           onPress={isSavingPhoto ? undefined : changePhoto}
-          hitSlop={4}
+          hitSlop={6}
           style={({ pressed }) => [styles.avatarButton, { opacity: pressed ? 0.85 : 1 }]}
         >
-          <View style={[styles.avatar, { backgroundColor: isDark ? '#000000' : colors.primaryForeground, borderWidth: isDark ? 1.5 : 0, borderColor: colors.primary }]}>
+          <View style={[styles.avatar, { backgroundColor: colors.secondary, borderWidth: 2.5, borderColor: colors.primary }]}>
             {effectivePhotoUri && !imageError ? (
               <Image
                 testID="profile-photo"
@@ -390,89 +382,83 @@ export default function ProfileScreen() {
               </Text>
             )}
             {isSavingPhoto ? (
-              <View style={[styles.avatarBusy, { backgroundColor: isDark ? '#000000' : colors.primaryForeground }]}>
+              <View style={[styles.avatarBusy, { backgroundColor: colors.background }]}>
                 <ActivityIndicator color={colors.primary} />
               </View>
             ) : null}
           </View>
-          {/* With a picture in place or initials, the camera badge stays visible so user can update */}
-          {/* Dark: an orange badge ringed in the page colour; light: dark navy ringed in white on the orange header. */}
           <View
             style={[
               styles.cameraBadge,
               {
-                backgroundColor: isDark ? colors.primary : colors.foreground,
-                borderColor: isDark ? colors.background : colors.primaryForeground,
+                backgroundColor: colors.primary,
+                borderColor: colors.background,
               },
             ]}
           >
-            <Ionicons name="camera" size={12} color="#ffffff" />
+            <Ionicons name="camera" size={13} color="#ffffff" />
           </View>
         </Pressable>
-        <View style={styles.profileCopy}>
-          <Text testID="profile-name" numberOfLines={2} style={[styles.name, { color: isDark ? colors.foreground : colors.primaryForeground }]}>{account.name}</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={phoneVerified ? 'Phone number verified. Change it' : 'Verify your phone number'}
-            testID="profile-phone-row"
-            onPress={() => router.push('/verify-number' as Href)}
-            hitSlop={4}
-            style={({ pressed }) => [styles.verifiedRow, { opacity: pressed ? 0.7 : 1 }]}
-          >
-            <Ionicons
-              name={phoneVerified ? 'checkmark-circle' : 'call-outline'}
-              size={13}
-              color={isDark ? colors.primary : colors.primaryForeground}
-            />
-            <Text testID="profile-phone" style={[styles.contact, { color: isDark ? colors.mutedForeground : colors.secondary }]}>{formatPhone(account.phone)}</Text>
-            {phoneVerified === false ? (
-              <View
-                testID="profile-verify-phone"
-                style={[styles.verifyChip, { backgroundColor: isDark ? colors.primary : colors.primaryForeground }]}
-              >
-                <Text style={[styles.verifyChipText, { color: isDark ? colors.primaryForeground : colors.primary }]}>Verify</Text>
-              </View>
-            ) : null}
-          </Pressable>
-          {account.email ? (
-            <View style={styles.verifiedRow}>
-              <Ionicons name="mail-outline" size={13} color={isDark ? colors.primary : colors.primaryForeground} />
-              <Text testID="profile-email" numberOfLines={1} style={[styles.contact, styles.contactFlex, { color: isDark ? colors.mutedForeground : colors.secondary }]}>
-                {account.email}
-              </Text>
+        <Text testID="profile-name" numberOfLines={1} style={[styles.name, { color: colors.foreground }]}>
+          {account.name}
+        </Text>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={phoneVerified ? 'Phone number verified. Change it' : 'Verify your phone number'}
+          testID="profile-phone-row"
+          onPress={() => router.push('/verify-number' as Href)}
+          hitSlop={4}
+          style={({ pressed }) => [styles.metaRow, { opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Ionicons
+            name={phoneVerified ? 'checkmark-circle' : 'call-outline'}
+            size={15}
+            color={colors.primary}
+          />
+          <Text testID="profile-phone" style={[styles.contact, { color: colors.mutedForeground }]}>
+            {formatPhone(account.phone)}
+          </Text>
+          {phoneVerified === false ? (
+            <View
+              testID="profile-verify-phone"
+              style={[styles.verifyChip, { backgroundColor: colors.primary }]}
+            >
+              <Text style={[styles.verifyChipText, { color: colors.primaryForeground }]}>{t.verify}</Text>
             </View>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Edit your usual service area"
-            testID="profile-location-edit"
-            onPress={() => router.push('/edit-profile')}
-            style={styles.verifiedRow}
-          >
-            <Ionicons name="location-outline" size={13} color={isDark ? colors.primary : colors.primaryForeground} />
-            <Text numberOfLines={1} style={[styles.contact, styles.contactFlex, { color: isDark ? colors.mutedForeground : colors.secondary }]}>{account.location}</Text>
-            <Feather name="edit-2" size={12} color={isDark ? colors.primary : colors.primaryForeground} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Update profile"
-            testID="profile-edit-button"
-            onPress={() => router.push('/profile-edit')}
-            hitSlop={6}
-            style={({ pressed }) => [
-              styles.editButton,
-              {
-                backgroundColor: isDark ? '#000000' : colors.primaryForeground,
-                borderWidth: isDark ? 1.5 : 0,
-                borderColor: colors.primary,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            <Feather name="edit-2" size={13} color={colors.primary} />
-            <Text style={[styles.editText, { color: colors.primary }]}>Update profile</Text>
-          </Pressable>
+        </Pressable>
+
+        {account.email ? (
+          <View style={styles.locationRow}>
+            <Ionicons name="mail-outline" size={14} color={colors.primary} />
+            <Text testID="profile-email" numberOfLines={1} style={[styles.contact, { color: colors.mutedForeground }]}>
+              {account.email}
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={styles.locationRow}>
+          <Ionicons name="location-sharp" size={14} color={colors.primary} />
+          <Text numberOfLines={1} style={[styles.contact, { color: colors.mutedForeground }]}>
+            {account.location}
+          </Text>
         </View>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Update profile"
+          testID="profile-edit-button"
+          onPress={() => router.push('/edit-profile')}
+          hitSlop={6}
+          style={({ pressed }) => [
+            styles.editPill,
+            { backgroundColor: surfaceBg, opacity: pressed ? 0.76 : 1 },
+          ]}
+        >
+          <Feather name="edit-2" size={13} color={colors.primary} />
+          <Text style={[styles.editText, { color: colors.foreground }]}>{t.editProfile}</Text>
+        </Pressable>
       </View>
       {photoError ? (
         <View style={styles.photoErrorRow} accessibilityLiveRegion="polite">
@@ -522,35 +508,43 @@ export default function ProfileScreen() {
         </View>
       ) : null}
 
-      {/* The role reads as a card here — what you are now, then the slider that
-          moves you — so the same drag as the home screen sits under a label
-          that spells out where it leaves you. */}
-      <View style={[styles.modeCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <View
+        style={[
+          styles.modeCard,
+          {
+            backgroundColor: working ? (isDark ? '#181108' : '#fff7ed') : surfaceBg,
+            borderColor: working ? colors.primary + '55' : 'transparent',
+          },
+        ]}
+      >
         <View style={styles.modeTop}>
-          <View style={[styles.modeIcon, { backgroundColor: working ? colors.primary : colors.muted }]}>
-            <Feather name={working ? 'tool' : 'search'} size={17} color={working ? colors.primaryForeground : colors.mutedForeground} />
+          <View style={[styles.modeIcon, { backgroundColor: working ? colors.primary : colors.card }]}>
+            <Feather name={working ? 'tool' : 'search'} size={18} color={working ? colors.primaryForeground : colors.primary} />
           </View>
           <View style={styles.modeCopy}>
-            <Text style={[styles.modeTitle, { color: colors.foreground }]}>{working ? 'Working' : 'Hiring'}</Text>
+            <Text style={[styles.modeTitle, { color: colors.foreground }]}>{working ? t.workingMode : t.hiringMode}</Text>
             <Text style={[styles.modeHintText, { color: colors.mutedForeground }]}>{modeHint}</Text>
           </View>
+          <View style={[styles.modeBadge, { backgroundColor: colors.primary + '1F' }]}>
+            <View style={[styles.modeDot, { backgroundColor: colors.primary }]} />
+            <Text style={[styles.modeBadgeText, { color: colors.primary }]}>{t.activeBadge}</Text>
+          </View>
         </View>
-        <ModeSlider testID="profile-mode-slider" />
       </View>
 
       {/* The numbers answer to the switch: jobs you asked for, or jobs you took. */}
       {working ? (
         <View style={styles.statRow}>
-          <Stat value={String(mine.length + done.length)} label={mine.length + done.length === 1 ? 'Job taken' : 'Jobs taken'} />
+          <Stat value={String(mine.length + done.length)} label={mine.length + done.length === 1 ? t.jobTakenSingular : t.jobsTakenPlural} />
           {/* The currency sits in the label so the figure stays on one line in the small tile. */}
-          <Stat value={Math.round(earnings).toLocaleString('en-US')} label="Earned (RWF)" />
-          <Stat value={profile ? `${profile.yearsExperience}y` : '—'} label="Experience" />
+          <Stat value={Math.round(earnings).toLocaleString('en-US')} label={t.earnedRwf} />
+          <Stat value={profile ? `${profile.yearsExperience}y` : '—'} label={t.experience} />
         </View>
       ) : (
         <View style={styles.statRow}>
-          <Stat value={String(active)} label={active === 1 ? 'Active job' : 'Active jobs'} />
-          <Stat value={String(completed)} label="Completed" />
-          <Stat value={String(jobs.length)} label="Total requests" />
+          <Stat value={String(active)} label={active === 1 ? t.activeJobSingular : t.activeJobsPlural} />
+          <Stat value={String(completed)} label={t.completed} />
+          <Stat value={String(jobs.length)} label={t.totalRequests} />
         </View>
       )}
 
@@ -592,7 +586,7 @@ export default function ProfileScreen() {
                   ) : null}
                   {manage && !isRejected ? (
                     <Text style={[styles.tradeMeta, { color: colors.mutedForeground }]}>
-                      No {name} jobs until Fundi approves it.
+                      No {name} jobs until TapFundi approves it.
                     </Text>
                   ) : null}
                   {manage ? (
@@ -664,7 +658,7 @@ export default function ProfileScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={[styles.addServiceTitle, { color: colors.primary }]}>Add a service</Text>
                 <Text style={[styles.tradeMeta, { color: colors.mutedForeground }]}>
-                  Offer another trade. Fundi reviews it on its own.
+                  Offer another trade. TapFundi reviews it on its own.
                 </Text>
               </View>
               <Feather name="chevron-right" size={18} color={colors.primary} />
@@ -711,7 +705,7 @@ export default function ProfileScreen() {
         </>
       ) : null}
 
-      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Appearance</Text>
+      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>{t.appearanceSection}</Text>
       <View style={[styles.linkCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Pressable
           accessibilityRole="button"
@@ -722,29 +716,37 @@ export default function ProfileScreen() {
         >
           <Ionicons name={isDark ? 'moon' : 'sunny'} size={20} color={colors.primary} />
           <Text style={[styles.linkText, { color: colors.foreground }]}>
-            {isDark ? 'Dark mode' : 'Light mode'}
+            {isDark ? t.darkMode : t.lightMode}
           </Text>
           <View style={{ backgroundColor: colors.secondary, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}>
             <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 12, color: colors.secondaryForeground }}>
-              {isDark ? 'Dark' : 'Light'}
+              {isDark ? t.darkShort : t.lightShort}
             </Text>
           </View>
         </Pressable>
       </View>
 
-      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Account</Text>
+      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>{t.accountSection}</Text>
       <View style={[styles.linkCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         {links.map((link, index) => {
           const available = !!link.href;
+          const localizedLabel =
+            link.href === '/activity' ? t.myServicesTitle :
+            link.href === '/payments' ? t.payments :
+            link.href === '/notifications' ? t.notifications :
+            link.href === '/saved-locations' ? t.savedLocations :
+            link.href === '/help' ? t.helpAndSupport :
+            link.href === '/settings' ? t.settings :
+            link.label;
           const row = (
             <>
               <Ionicons name={link.icon} size={20} color={available ? colors.primary : colors.mutedForeground} />
-              <Text style={[styles.linkText, { color: available ? colors.foreground : colors.mutedForeground }]}>{link.label}</Text>
+              <Text style={[styles.linkText, { color: available ? colors.foreground : colors.mutedForeground }]}>{localizedLabel}</Text>
               {available ? (
                 <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
               ) : (
                 <View style={[styles.soonTag, { backgroundColor: colors.muted }]}>
-                  <Text style={[styles.soonText, { color: colors.mutedForeground }]}>Soon</Text>
+                  <Text style={[styles.soonText, { color: colors.mutedForeground }]}>{t.soon}</Text>
                 </View>
               )}
             </>
@@ -774,11 +776,11 @@ export default function ProfileScreen() {
         })}
       </View>
 
-      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Session</Text>
+      <Text style={[styles.sectionTitle, { color: colors.foreground }]}>{t.sessionSection}</Text>
       <View style={[styles.linkCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Log out"
+          accessibilityLabel={t.logOut}
           testID="profile-logout-button"
           onPress={() => {
             setActionError('');
@@ -787,12 +789,12 @@ export default function ProfileScreen() {
           style={({ pressed }) => [styles.linkRow, { borderBottomColor: colors.border, borderBottomWidth: 1, opacity: pressed ? 0.65 : 1 }]}
         >
           <Feather name="log-out" size={19} color={colors.foreground} />
-          <Text style={[styles.linkText, { color: colors.foreground }]}>Log out</Text>
+          <Text style={[styles.linkText, { color: colors.foreground }]}>{t.logOut}</Text>
           <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Delete account"
+          accessibilityLabel={t.deleteAccount}
           testID="profile-delete-button"
           onPress={() => {
             setActionError('');
@@ -801,15 +803,15 @@ export default function ProfileScreen() {
           style={({ pressed }) => [styles.linkRow, { opacity: pressed ? 0.65 : 1 }]}
         >
           <Feather name="trash-2" size={19} color={colors.destructive} />
-          <Text style={[styles.linkText, { color: colors.destructive }]}>Delete account</Text>
+          <Text style={[styles.linkText, { color: colors.destructive }]}>{t.deleteAccount}</Text>
           <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
         </Pressable>
       </View>
       <Text style={[styles.sectionNote, { color: colors.mutedForeground }]}>
-        Logging out keeps your account and jobs on this device. Deleting removes both for good.
+        {t.sessionNote}
       </Text>
 
-      <Text style={[styles.legal, { color: colors.mutedForeground }]}>Fundi · Terms & Privacy</Text>
+      <Text style={[styles.legal, { color: colors.mutedForeground }]}>{t.legalFooter}</Text>
 
       <ConfirmDialog
         visible={Boolean(withdrawing)}
@@ -836,7 +838,7 @@ export default function ProfileScreen() {
       <ConfirmDialog
         visible={pendingAction === 'delete'}
         title="Delete your account?"
-        message={actionError || 'This permanently deletes your Fundi account and local requests, invoices and ratings. It cannot be undone.'}
+        message={actionError || 'This permanently deletes your TapFundi account and local requests, invoices and ratings. It cannot be undone.'}
         confirmLabel="Delete account"
         destructive
         busy={isBusy}
@@ -871,18 +873,23 @@ function ProfileDetail({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  profileCard: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 18, padding: 18, marginTop: 20 },
-  avatarButton: { width: 64, height: 64 },
-  avatar: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  avatarImage: { width: 64, height: 64 },
-  avatarInitialText: { fontFamily: 'Inter_700Bold', fontSize: 22 },
-  avatarBusy: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', opacity: 0.85 },
-  cameraBadge: { position: 'absolute', right: -2, bottom: -2, width: 24, height: 24, borderRadius: 12, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  editButton: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', borderRadius: 16, paddingHorizontal: 13, minHeight: 32, marginTop: 12 },
-  editText: { fontFamily: 'Inter_700Bold', fontSize: 12 },
+  heroWrap: { alignItems: 'center', paddingTop: 4, paddingBottom: 4 },
+  avatarButton: { width: 88, height: 88 },
+  avatar: { width: 88, height: 88, borderRadius: 44, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatarImage: { width: 88, height: 88 },
+  avatarInitialText: { fontFamily: 'Inter_700Bold', fontSize: 28 },
+  avatarBusy: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', opacity: 0.85 },
+  cameraBadge: { position: 'absolute', right: -1, bottom: -1, width: 28, height: 28, borderRadius: 14, borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
+  name: { fontFamily: 'Inter_700Bold', fontSize: 24, letterSpacing: -0.4, marginTop: 14, textAlign: 'center' },
+  metaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 6 },
+  locationRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: 4 },
+  contact: { fontFamily: 'Inter_400Regular', fontSize: 13.5 },
+  verifyChip: { borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, marginLeft: 2 },
+  verifyChipText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
+  editPill: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 999, paddingHorizontal: 16, height: 36, marginTop: 14 },
+  editText: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
   photoErrorRow: { flexDirection: 'row', gap: 7, alignItems: 'flex-start', marginTop: 10 },
   photoError: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 13, lineHeight: 18 },
-  profileCopy: { flex: 1 },
   technicianProfileCard: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 12, marginTop: 14 },
   technicianProfileHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   technicianProfileCopy: { flex: 1, gap: 3 },
@@ -890,20 +897,17 @@ const styles = StyleSheet.create({
   technicianEditButton: { minHeight: 34, borderWidth: 1, borderRadius: 16, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
   approvalNeeds: { borderRadius: 12, padding: 11, gap: 4 },
   approvalNeedsTitle: { fontFamily: 'Inter_700Bold', fontSize: 12 },
-  name: { fontFamily: 'Inter_700Bold', fontSize: 19 },
-  verifiedRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
-  contact: { fontFamily: 'Inter_400Regular', fontSize: 13 },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 6 },
   detailLabel: { fontFamily: 'Inter_400Regular', fontSize: 12 },
   detailValue: { fontFamily: 'Inter_600SemiBold', fontSize: 13, textAlign: 'right', flexShrink: 1 },
-  verifyChip: { borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, marginLeft: 2 },
-  verifyChipText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
-  contactFlex: { flexShrink: 1 },
-  modeCard: { borderRadius: 18, borderWidth: 1, padding: 14, gap: 13, marginTop: 14 },
+  modeCard: { borderRadius: 18, borderWidth: 1, padding: 15, marginTop: 20 },
   modeTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  modeIcon: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  modeCopy: { flex: 1, gap: 3 },
-  modeTitle: { fontFamily: 'Inter_700Bold', fontSize: 15 },
+  modeIcon: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  modeCopy: { flex: 1, gap: 2 },
+  modeTitle: { fontFamily: 'Inter_700Bold', fontSize: 16, letterSpacing: -0.2 },
+  modeBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  modeDot: { width: 6, height: 6, borderRadius: 3 },
+  modeBadgeText: { fontFamily: 'Inter_600SemiBold', fontSize: 11.5 },
   modeHintText: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18 },
   statRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
   stat: { flex: 1, borderRadius: 14, borderWidth: 1, padding: 13, alignItems: 'center' },
