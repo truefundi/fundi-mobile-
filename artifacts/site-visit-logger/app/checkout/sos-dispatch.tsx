@@ -649,16 +649,13 @@ export default function SosDispatchScreen() {
             {/* Screen Heading */}
             <View style={styles.screenHeadingWrap}>
               <Text style={[styles.screenHeadingTitle, { color: colors.foreground }]}>Emergency Dispatch</Text>
-              <Text style={[styles.screenHeadingSub, { color: colors.mutedForeground }]}>
-                Sent to the nearest available technicians, one at a time, until one accepts.
-              </Text>
             </View>
 
             {/* UPFRONT EMERGENCY DISPATCH FEE CARD */}
             <View style={[styles.feeCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <View style={styles.feeTopRow}>
                 <View>
-                  <Text style={[styles.feeCategoryLabel, { color: colors.mutedForeground }]}>DISPATCH CALLOUT FEE</Text>
+                  <Text style={[styles.feeCategoryLabel, { color: colors.mutedForeground }]}>EMERGENCY FEE</Text>
                   <Text style={[styles.feeAmountText, { color: colors.foreground }]}>{formatBookingFee(dispatchFee)}</Text>
                 </View>
                 <View style={styles.responseBadge}>
@@ -667,13 +664,10 @@ export default function SosDispatchScreen() {
                 </View>
               </View>
               <PriceBreakdown quote={sosQuote} testID="sos-fee-breakdown" />
-              <Text style={[styles.feeSubtext, { color: colors.mutedForeground }]}>
-                Paid once. It covers this emergency until a technician accepts it.
-              </Text>
             </View>
 
             {/* REQUEST DETAILS SUMMARY */}
-            <SectionCard title="Emergency Request Summary">
+            <SectionCard title="Summary">
               <View style={styles.summaryItem}>
                 <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>Service</Text>
                 <Text style={[styles.summaryValue, { color: colors.foreground }]}>{serviceName}</Text>
@@ -696,11 +690,7 @@ export default function SosDispatchScreen() {
             </SectionCard>
 
             {/* PAY BY MOBILE MONEY CODE */}
-            <SectionCard title="Pay with mobile money">
-              <Text style={[styles.paymentSubtext, { color: colors.mutedForeground }]}>
-                Pay the emergency fee to Fundi's code, then tap "I have paid". The emergency is broadcast as soon as the
-                payment is confirmed.
-              </Text>
+            <SectionCard title="Choose how to pay">
               {sosError || paymentClaim.error ? (
                 <Notice tone="warning" icon="alert-circle-outline" text={(sosError || paymentClaim.error)!} />
               ) : null}
@@ -768,7 +758,7 @@ export default function SosDispatchScreen() {
               />
               {__DEV__ ? (
                 <Button
-                  label="Test payment (development only)"
+                  label="Test payment (dev)"
                   variant="outline"
                   size="small"
                   loading={phase === 'AUTHORIZING'}

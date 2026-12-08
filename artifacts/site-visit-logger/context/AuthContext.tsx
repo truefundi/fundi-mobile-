@@ -8,6 +8,7 @@ import { ApiRequestError } from '@/lib/api';
 import { clearTokens, getAccessToken, getRefreshToken, storeTokens } from '@/lib/auth-session';
 import { FundiApiError, fundiApi, type RequestOptions } from '@/services/fundi-api';
 import { signInWithGoogle, signOutGoogle, type GoogleSignInResult } from '@/services/google-auth';
+import { signInWithApple } from '@/services/apple-auth';
 import {
   cleanAndNormalizePhone,
   deleteCurrentAccount,
@@ -34,6 +35,7 @@ export type Account = {
   phone: string;
   name: string;
   email?: string | null;
+  avatarUrl?: string | null;
   role?: "CUSTOMER" | "TECHNICIAN";
   location: string;
   createdAt: string;
@@ -80,6 +82,8 @@ type AuthContextValue = {
     phone?: string,
   ) => Promise<void>;
   googleLogin: () => Promise<void>;
+  appleLogin: () => Promise<void>;
+  appleRegister: (fallbackName?: string) => Promise<void>;
   linkGoogleAccount: () => Promise<void>;
   updateAccount: (input: {
     fullName: string;
@@ -113,6 +117,7 @@ function accountFromApi(user: ApiUser): Account {
     phone: user.phoneNumber ?? '',
     name: user.fullName,
     email: user.email ?? null,
+    avatarUrl: user.avatarUrl ?? null,
     location: DEFAULT_LOCATION,
     createdAt: user.createdAt ?? new Date().toISOString(),
     role: user.role === 'ADMIN' ? undefined : user.role,
@@ -411,6 +416,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await persistSession(result);
   }, [persistSession]);
 
+  const appleLogin = useCallback(async () => {
+    const { idToken } = await signInWithApple();
+    const result = await fundiApi<TokenPair>('/api/v1/auth/apple/login', {
+      body: { idToken },
+    });
+    await persistSession(result);
+  }, [persistSession]);
+
+  const appleRegister = useCallback(
+    async (fallbackName?: string) => {
+      const { idToken, displayName } = await signInWithApple();
+      const fullName =
+        normaliseName(displayName || fallbackName || '') || 'TapFundi User';
+      const result = await fundiApi<TokenPair>('/api/v1/auth/apple/register', {
+        body: { idToken, fullName },
+      });
+      await persistSession(result);
+    },
+    [persistSession],
+  );
+
   const linkGoogleAccount = useCallback(async () => {
     if (!account) throw new Error("Sign in before linking a Google account.");
     const { idToken } = await signInWithGoogle();
@@ -564,6 +590,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       startGoogleRegistration,
       completeGoogleRegistration,
       googleLogin,
+      appleLogin,
+      appleRegister,
       linkGoogleAccount,
       updateAccount,
       resendCode,

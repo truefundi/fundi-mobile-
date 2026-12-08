@@ -9,8 +9,15 @@ export type MapCoordinates = {
 
 type Props = {
   value: MapCoordinates | null;
+  /** Optional center to zoom the map to (e.g. current GPS location) when no pin is placed yet. */
+  center?: MapCoordinates | null;
   onChange: (coordinates: MapCoordinates) => void;
 };
+
+// Default to Kigali, Rwanda (zoom 13) instead of world view [0, 0].
+const KIGALI_LAT = -1.9441;
+const KIGALI_LNG = 30.0619;
+const KIGALI_ZOOM = 13;
 
 const MAP_HTML = `<!doctype html>
 <html>
@@ -26,12 +33,13 @@ const MAP_HTML = `<!doctype html>
   <div id="map"></div>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    const map = L.map('map').setView([0, 0], 2);
+    const map = L.map('map').setView([${KIGALI_LAT}, ${KIGALI_LNG}], ${KIGALI_ZOOM});
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors'
     }).addTo(map);
     let marker = null;
+    let userDot = null;
     function choose(latitude, longitude, move) {
       if (marker) marker.setLatLng([latitude, longitude]);
       else marker = L.marker([latitude, longitude]).addTo(map);
@@ -40,6 +48,19 @@ const MAP_HTML = `<!doctype html>
     }
     map.on('click', event => choose(event.latlng.lat, event.latlng.lng, false));
     window.setSelectedLocation = (latitude, longitude) => choose(latitude, longitude, true);
+    window.centerMap = (latitude, longitude, zoom) => {
+      if (userDot) userDot.setLatLng([latitude, longitude]);
+      else {
+        userDot = L.circleMarker([latitude, longitude], {
+          radius: 7,
+          color: '#ffffff',
+          weight: 2,
+          fillColor: '#f97316',
+          fillOpacity: 1
+        }).addTo(map);
+      }
+      if (!marker) map.setView([latitude, longitude], zoom || 15);
+    };
     window.clearSelectedLocation = () => {
       if (marker) map.removeLayer(marker);
       marker = null;
@@ -49,10 +70,25 @@ const MAP_HTML = `<!doctype html>
 </body>
 </html>`;
 
-export function LocationPickerMap({ value, onChange }: Props) {
+export function LocationPickerMap({ value, center, onChange }: Props) {
   const webView = useRef<WebView<object>>(null);
   const [isLoaded, setIsLoaded] = React.useState(false);
   const lastApplied = useRef<MapCoordinates | null>(null);
+  const lastCentered = useRef<MapCoordinates | null>(null);
+
+  useEffect(() => {
+    if (!isLoaded || !center) return;
+    if (
+      lastCentered.current?.latitude === center.latitude &&
+      lastCentered.current?.longitude === center.longitude
+    ) {
+      return;
+    }
+    lastCentered.current = center;
+    webView.current?.injectJavaScript(
+      `window.centerMap?.(${center.latitude}, ${center.longitude}, 15); true;`,
+    );
+  }, [isLoaded, center]);
 
   useEffect(() => {
     if (!isLoaded) return;

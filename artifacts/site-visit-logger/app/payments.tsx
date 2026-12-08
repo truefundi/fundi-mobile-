@@ -73,7 +73,7 @@ export default function PaymentsScreen() {
           key: `payment-${payment.id}`,
           job,
           label: payment.requestType === 'SOS' ? 'Emergency booking fee' : 'Service Booking Fee',
-          detail: `${payment.service} · Paid via Fundi`,
+          detail: `${payment.service} · Paid via TapFundi`,
           reference: job?.reference ?? payment.externalPaymentId,
           amount: payment.amount,
           viaFundi: true,
@@ -90,7 +90,7 @@ export default function PaymentsScreen() {
           key: `${job.id}-booking`,
           job,
           label: 'Service Booking Fee',
-          detail: `${job.service} · Paid via Fundi`,
+          detail: `${job.service} · Paid via TapFundi`,
           reference: job.reference,
           amount: job.bookingFee.amount,
           viaFundi: true,
@@ -138,8 +138,8 @@ export default function PaymentsScreen() {
       ) : (
         <>
         <SectionCard title="Totals">
-          <MoneyRow label="Paid through Fundi" value={formatBookingFee(throughFundi)} />
-          <MoneyRow label="Settled outside Fundi" value={formatBookingFee(outside)} />
+          <MoneyRow label="Paid through TapFundi" value={formatBookingFee(throughFundi)} />
+          <MoneyRow label="Settled outside TapFundi" value={formatBookingFee(outside)} />
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
           <MoneyRow label="Total spent" value={formatBookingFee(throughFundi + outside)} strong />
         </SectionCard>

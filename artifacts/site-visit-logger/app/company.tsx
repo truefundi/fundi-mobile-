@@ -112,7 +112,7 @@ export default function CompanyScreen() {
             <Text style={[styles.statusHint, { color: colors.mutedForeground }]}>{status.hint}</Text>
             {company?.verificationStatus === 'REJECTED' && company.rejectionReason ? (
               <View style={[styles.reasonBox, { backgroundColor: colors.card, borderColor: colors.destructive }]}>
-                <Text style={[styles.reasonTitle, { color: colors.destructive }]}>Reason from Fundi</Text>
+                <Text style={[styles.reasonTitle, { color: colors.destructive }]}>Reason from TapFundi</Text>
                 <Text style={[styles.reasonText, { color: colors.foreground }]} testID="company-rejection-reason">
                   {company.rejectionReason}
                 </Text>

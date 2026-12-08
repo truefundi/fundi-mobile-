@@ -48,7 +48,7 @@ export function ChatbotButton({
   iconSize,
   style,
   accessibilityLabel = 'Open AI Assistant',
-  accessibilityHint = 'Chat with Fundi AI for instant support, job estimates, and recommendations',
+  accessibilityHint = 'Chat with TapFundi AI for instant support, job estimates, and recommendations',
   testID = 'chatbot-fab-button',
 }: ChatbotButtonProps) {
   const colors = useColors();

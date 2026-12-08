@@ -14,6 +14,8 @@ import {
 import { Feather } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui/Button';
+import { useTheme } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import type { CatalogGroup } from '@/lib/categories-api';
 import { vibrate } from '@/lib/haptics';
@@ -27,7 +29,7 @@ export function ServiceSearchBar({
   onChange,
   filterCount,
   onOpenFilters,
-  placeholder = 'Search a service, e.g. leak, wiring',
+  placeholder,
   testID = 'service-search',
   onFocus,
 }: {
@@ -40,17 +42,34 @@ export function ServiceSearchBar({
   onFocus?: () => void;
 }) {
   const colors = useColors();
+  const { isDark } = useTheme();
+  const { t } = useLanguage();
+  const resolvedPlaceholder = placeholder ?? t.searchHomePlaceholder;
+  const [focused, setFocused] = useState(false);
   const active = value.trim().length > 0;
+  const barBg = isDark ? '#18181b' : '#f1f5f9';
   return (
-    <View style={[styles.bar, { backgroundColor: colors.card, borderColor: active ? colors.primary : colors.border }]}>
-      <Feather name="search" size={19} color={active ? colors.primary : colors.mutedForeground} />
+    <View
+      style={[
+        styles.bar,
+        {
+          backgroundColor: barBg,
+          borderColor: focused || active ? colors.primary : 'transparent',
+        },
+      ]}
+    >
+      <Feather name="search" size={18} color={focused || active ? colors.primary : colors.mutedForeground} />
       <TextInput
         accessibilityLabel="Search services"
         testID={`${testID}-input`}
         value={value}
         onChangeText={onChange}
-        onFocus={onFocus}
-        placeholder={placeholder}
+        onFocus={() => {
+          setFocused(true);
+          onFocus?.();
+        }}
+        onBlur={() => setFocused(false)}
+        placeholder={resolvedPlaceholder}
         placeholderTextColor={colors.mutedForeground}
         returnKeyType="search"
         autoCorrect={false}
@@ -93,17 +112,39 @@ export function ServiceSearchBar({
 function Chip({
   label,
   selected,
+  subtle,
+  leadingIcon,
   onPress,
   onRemove,
   testID,
 }: {
   label: string;
   selected?: boolean;
+  subtle?: boolean;
+  leadingIcon?: keyof typeof Feather.glyphMap;
   onPress?: () => void;
   onRemove?: () => void;
   testID?: string;
 }) {
   const colors = useColors();
+  const { isDark } = useTheme();
+  const active = Boolean(selected || onRemove);
+  const bg = active
+    ? colors.primary + '1A'
+    : subtle
+      ? isDark ? '#18181b' : '#f1f5f9'
+      : colors.card;
+  const borderColor = active
+    ? colors.primary
+    : subtle
+      ? 'transparent'
+      : colors.border;
+  const textColor = active
+    ? colors.primary
+    : subtle
+      ? colors.mutedForeground
+      : colors.foreground;
+
   return (
     <Pressable
       accessibilityRole="button"
@@ -114,13 +155,14 @@ function Chip({
       style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor: selected || onRemove ? colors.primary + '1A' : colors.card,
-          borderColor: selected || onRemove ? colors.primary : colors.border,
+          backgroundColor: bg,
+          borderColor,
           opacity: pressed ? 0.75 : 1,
         },
       ]}
     >
-      <Text style={[styles.chipText, { color: selected || onRemove ? colors.primary : colors.foreground }]} numberOfLines={1}>
+      {leadingIcon ? <Feather name={leadingIcon} size={12} color={textColor} /> : null}
+      <Text style={[styles.chipText, subtle && styles.chipTextSubtle, { color: textColor }]} numberOfLines={1}>
         {label}
       </Text>
       {onRemove ? <Feather name="x" size={13} color={colors.primary} /> : null}
@@ -139,6 +181,7 @@ export function ActiveFilterChips({
   onChange: (next: ServiceFilters) => void;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const chips: { key: string; label: string; next: ServiceFilters }[] = [];
   for (const id of filters.groupIds) {
     chips.push({
@@ -168,7 +211,7 @@ export function ActiveFilterChips({
         <Chip key={chip.key} label={chip.label} onRemove={() => onChange(chip.next)} testID={`active-filter-${chip.key}`} />
       ))}
       <Pressable onPress={() => onChange(DEFAULT_FILTERS)} hitSlop={6} style={styles.clearAll} testID="active-filter-clear">
-        <Text style={[styles.clearAllText, { color: colors.mutedForeground }]}>Clear all</Text>
+        <Text style={[styles.clearAllText, { color: colors.mutedForeground }]}>{t.clearAll}</Text>
       </Pressable>
     </ScrollView>
   );
@@ -177,13 +220,14 @@ export function ActiveFilterChips({
 /** One-tap keyword searches drawn from the catalog. */
 export function KeywordSuggestions({ words, onPick }: { words: string[]; onPick: (word: string) => void }) {
   const colors = useColors();
+  const { t } = useLanguage();
   if (words.length === 0) return null;
   return (
     <View style={styles.suggestBlock}>
-      <Text style={[styles.suggestTitle, { color: colors.mutedForeground }]}>Try searching</Text>
+      <Text style={[styles.suggestTitle, { color: colors.mutedForeground }]}>{t.trySearching}</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scrollRow} contentContainerStyle={styles.scrollRowContent}>
         {words.map((word) => (
-          <Chip key={word} label={word} onPress={() => onPick(word)} testID={`keyword-${word}`} />
+          <Chip key={word} label={word} subtle leadingIcon="search" onPress={() => onPick(word)} testID={`keyword-${word}`} />
         ))}
       </ScrollView>
     </View>
@@ -329,17 +373,17 @@ export function ServiceFilterSheet({
 }
 
 const styles = StyleSheet.create({
-  bar: { minHeight: 52, borderRadius: 14, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 6 },
+  bar: { minHeight: 52, borderRadius: 999, borderWidth: 1.5, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 18, paddingRight: 7 },
   input: {
     flex: 1,
     minWidth: 0,
     fontFamily: 'Inter_500Medium',
-    fontSize: 14,
+    fontSize: 15,
     minHeight: 48,
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
   },
   clear: { padding: 4 },
-  filterBtn: { width: 40, height: 40, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  filterBtn: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   badge: {
     position: 'absolute',
     top: -5,
@@ -355,8 +399,9 @@ const styles = StyleSheet.create({
   badgeText: { fontFamily: 'Inter_700Bold', fontSize: 10 },
   chipScroll: { marginTop: 10, flexGrow: 0 },
   chipRow: { gap: 8, alignItems: 'center', paddingRight: 8 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 18, paddingHorizontal: 13, height: 34 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 13, height: 34 },
   chipText: { fontFamily: 'Inter_600SemiBold', fontSize: 13, maxWidth: 180 },
+  chipTextSubtle: { fontFamily: 'Inter_500Medium', fontSize: 12.5 },
   clearAll: { paddingHorizontal: 6, height: 34, justifyContent: 'center' },
   clearAllText: { fontFamily: 'Inter_600SemiBold', fontSize: 13, textDecorationLine: 'underline' },
   suggestBlock: { marginTop: 12 },

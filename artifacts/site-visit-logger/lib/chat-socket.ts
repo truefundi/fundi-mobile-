@@ -38,7 +38,12 @@ function setStatus(next: ChatSocketStatus) {
 }
 
 function socketUrl(): string | null {
-  const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
+  const raw =
+    process.env.EXPO_PUBLIC_API_URL ||
+    process.env.EXPO_PUBLIC_API_BASE_URL ||
+    process.env.EXPO_PUBLIC_BACKEND_BASE_URL;
+  if (!raw) return null;
+  const base = raw.trim().replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
   return base ? `${base}/chat` : null;
 }
 
@@ -82,7 +87,7 @@ function ensureSocket(): Socket | null {
   }
 
   socket = io(url, {
-    transports: ['websocket'],
+    transports: ['websocket', 'polling'],
     autoConnect: false,
     reconnection: true,
     reconnectionDelay: RETRY_BASE_MS,

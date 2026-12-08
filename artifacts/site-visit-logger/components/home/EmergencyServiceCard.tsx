@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 
 type Props = {
   onPress?: () => void;
@@ -10,6 +11,7 @@ type Props = {
 
 export function EmergencyServiceCard({ onPress }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const router = useRouter();
 
   const handlePress = onPress ?? (() => {
@@ -24,23 +26,25 @@ export function EmergencyServiceCard({ onPress }: Props) {
       onPress={handlePress}
       style={({ pressed }) => [styles.emergency, { backgroundColor: colors.primary, opacity: pressed ? 0.88 : 1 }]}
     >
+      <View style={styles.iconBadge}>
+        <Ionicons name="flash" size={18} color={colors.primaryForeground} />
+      </View>
       <View style={styles.emergencyCopy}>
-        <Text style={[styles.emergencyKicker, { color: colors.secondary }]}>NEED HELP NOW?</Text>
-        <Text style={[styles.emergencyTitle, { color: colors.primaryForeground }]}>Emergency service</Text>
-        <Text style={[styles.emergencyText, { color: colors.secondary }]}>Find an available technician near you.</Text>
+        <Text numberOfLines={1} style={[styles.emergencyTitle, { color: colors.primaryForeground }]}>{t.emergencyTitle}</Text>
+        <Text numberOfLines={1} style={[styles.emergencyText, { color: colors.secondary }]}>{t.emergencyText}</Text>
       </View>
       <View style={[styles.emergencyButton, { backgroundColor: colors.primaryForeground }]}>
-        <Ionicons name="arrow-forward" size={20} color={colors.primary} />
+        <Ionicons name="arrow-forward" size={17} color={colors.primary} />
       </View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  emergency: { minHeight: 112, borderRadius: 18, padding: 17, flexDirection: 'row', alignItems: 'center', gap: 12, overflow: 'hidden' },
-  emergencyCopy: { flex: 1 },
-  emergencyKicker: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1.3 },
-  emergencyTitle: { fontFamily: 'Inter_700Bold', fontSize: 19, marginTop: 6 },
-  emergencyText: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18, marginTop: 5 },
-  emergencyButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  emergency: { minHeight: 66, borderRadius: 16, paddingVertical: 11, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12, overflow: 'hidden' },
+  iconBadge: { width: 36, height: 36, borderRadius: 11, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
+  emergencyCopy: { flex: 1, minWidth: 0 },
+  emergencyTitle: { fontFamily: 'Inter_700Bold', fontSize: 15.5, letterSpacing: -0.2 },
+  emergencyText: { fontFamily: 'Inter_400Regular', fontSize: 12.5, lineHeight: 16, marginTop: 2 },
+  emergencyButton: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
 });

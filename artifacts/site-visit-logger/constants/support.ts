@@ -17,7 +17,7 @@ export type Faq = { question: string; answer: string };
 /** Answers that match how the app behaves today. Update them when the flow changes. */
 export const FAQS: Faq[] = [
   {
-    question: 'How does Fundi work?',
+    question: 'How does TapFundi work?',
     answer:
       'Describe your problem and location, then choose an available technician or request emergency dispatch. After confirming the Service Booking Fee, your request opens in chat to coordinate and negotiate agreed service pricing before work begins.',
   },
@@ -38,7 +38,7 @@ export const FAQS: Faq[] = [
   {
     question: 'How can I pay?',
     answer:
-      'The Service Booking Fee is paid securely via Mobile Money or Card through Fundi. Agreed service balances can be paid through Fundi or settled directly with your technician.',
+      'The Service Booking Fee is paid securely via Mobile Money or Card through TapFundi. Agreed service balances can be paid through TapFundi or settled directly with your technician.',
   },
   {
     question: 'Are technicians checked?',

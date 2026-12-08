@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Truefundi",
+    "name": "TapFundi",
     "slug": "truefundi",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -21,6 +21,12 @@
     "android": {
       "package": "com.truefundi.app",
       "googleServicesFile": "./google-services.json",
+      "edgeToEdgeEnabled": true,
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#000000"
+      },
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.ACCESS_COARSE_LOCATION",

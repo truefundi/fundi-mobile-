@@ -9,5 +9,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
  */
 export function useTabScreenPadding(): number {
   const insets = useSafeAreaInsets();
-  return Platform.OS === 'web' ? 108 : insets.bottom + 92;
+  const safeBottom = Math.max(insets.bottom, Platform.OS === 'android' ? 12 : 0);
+  return Platform.OS === 'web' ? 108 : safeBottom + 94;
 }

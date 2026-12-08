@@ -6,6 +6,7 @@ import { BackButton } from '@/components/ui/BackButton';
 import { PageHeading } from '@/components/ui/PageHeading';
 import { FloatingActionGroup, type FloatingActionGroupProps } from '@/components/ui/FloatingActionGroup';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
 
 type Props = {
   eyebrow?: string;
@@ -39,18 +40,22 @@ export function StageScreen({
   floatingActionOptions,
 }: Props) {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
+  const { safeTop, safeBottom, gutter } = useResponsive();
   const router = useRouter();
 
   const goBack = onBack ?? (() => (router.canGoBack() ? router.back() : router.replace('/activity')));
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
-      <View style={[styles.topBar, { paddingTop: Platform.OS === 'web' ? 8 : insets.top + 8 }]}>
+      <View style={[styles.topBar, { paddingTop: safeTop + 8, paddingHorizontal: gutter }]}>
         {hideBack ? <View style={styles.backSpacer} /> : <BackButton onPress={goBack} testID="stage-back-button" />}
       </View>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: footer ? 24 : Platform.OS === 'web' ? 34 : insets.bottom + 28 }]}
+        contentContainerStyle={[
+          styles.content,
+          { paddingHorizontal: gutter, paddingBottom: footer ? 24 : safeBottom + 28 },
+        ]}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <PageHeading eyebrow={eyebrow} title={title} subtitle={subtitle} />
@@ -60,7 +65,7 @@ export function StageScreen({
         <View
           style={[
             styles.footer,
-            { backgroundColor: colors.card, borderTopColor: colors.border, paddingBottom: Platform.OS === 'web' ? 18 : insets.bottom + 14 },
+            { backgroundColor: colors.card, borderTopColor: colors.border, paddingHorizontal: gutter, paddingBottom: safeBottom + 14 },
           ]}
         >
           {footer}
@@ -72,7 +77,7 @@ export function StageScreen({
       ) : showFloatingActions ? (
         <FloatingActionGroup
           isTabScreen={false}
-          bottomOffset={footer ? (Platform.OS === 'web' ? 88 : insets.bottom + 80) : undefined}
+          bottomOffset={footer ? safeBottom + 80 : undefined}
           {...floatingActionOptions}
         />
       ) : null}

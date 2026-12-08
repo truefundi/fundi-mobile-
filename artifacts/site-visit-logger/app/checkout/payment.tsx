@@ -636,13 +636,13 @@ export default function CheckoutPaymentScreen() {
         {/* Amount Summary Banner */}
         <SectionCard emphasis>
           <Text style={[styles.amountLabel, { color: colors.primaryForeground }]}>
-            TOTAL SERVICE BOOKING FEE
+            BOOKING FEE
           </Text>
           <Text style={[styles.amountValue, { color: colors.primaryForeground }]}>
             {formatBookingFee(bookingAmount, bookingCurrency)}
           </Text>
           <Text style={[styles.amountDesc, { color: colors.secondary }]}>
-            Sends your request to the technician and opens the chat. This is not the job price.
+            Opens technician chat · Not the repair price
           </Text>
           <PriceBreakdown quote={quote} onEmphasis testID="payment-breakdown" />
         </SectionCard>
@@ -654,16 +654,15 @@ export default function CheckoutPaymentScreen() {
           style={styles.termsToggle}
           testID="booking-fee-terms-toggle"
         >
-          <Text style={[styles.termsToggleText, { color: colors.primary }]}>How the booking fee works</Text>
+          <Text style={[styles.termsToggleText, { color: colors.primary }]}>How it works</Text>
           <Ionicons name={showTerms ? 'chevron-up' : 'chevron-down'} size={15} color={colors.primary} />
         </Pressable>
         {showTerms ? (
         <View style={[styles.termsCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {[
-            { icon: 'time-outline' as const, text: 'Valid for 7 days from payment. The clock pauses while a technician is working with you.' },
-            { icon: 'swap-horizontal-outline' as const, text: 'If the technician declines or does not answer, the same fee covers sending the request to someone else.' },
-            { icon: 'chatbubbles-outline' as const, text: 'You agree the job price with the technician in the chat. Agreeing a price confirms the job and uses the fee.' },
-            { icon: 'close-circle-outline' as const, text: 'You can pull out before a price is agreed and keep the remaining validity for another technician.' },
+            { icon: 'time-outline' as const, text: 'Valid for 7 days from payment.' },
+            { icon: 'swap-horizontal-outline' as const, text: 'Reusable with another technician if declined.' },
+            { icon: 'chatbubbles-outline' as const, text: 'Agree on the final repair price directly in chat.' },
           ].map((term) => (
             <View key={term.text} style={styles.termRow}>
               <Ionicons name={term.icon} size={16} color={colors.primary} />
@@ -682,7 +681,7 @@ export default function CheckoutPaymentScreen() {
             tone="success"
             icon="checkmark-circle-outline"
             testID="unused-payment-notice"
-            text={`You already paid ${formatBookingFee(unusedPayment.amount, unusedPayment.currency)} for ${unusedPayment.service} and it has not been used yet. Send this request with it: no need to pay again.`}
+            text={`Unused ${formatBookingFee(unusedPayment.amount, unusedPayment.currency)} payment found for ${unusedPayment.service}. Tap below to send without paying again.`}
           />
         ) : null}
 
@@ -702,7 +701,7 @@ export default function CheckoutPaymentScreen() {
 
         {/* Payment Methods */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Payment methods</Text>
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Choose how to pay</Text>
         </View>
         <PayByCode
           method={payMethod}
@@ -738,7 +737,7 @@ export default function CheckoutPaymentScreen() {
         >
           {unusedPayment ? (
             <Button
-              label="Send my request (already paid)"
+              label="Send request"
               icon="send"
               onPress={payWithUnused}
               loading={isProcessing}
@@ -762,7 +761,7 @@ export default function CheckoutPaymentScreen() {
           )}
           {__DEV__ && !unusedPayment ? (
             <Button
-              label="Test payment (development only)"
+              label="Test payment (dev)"
               variant="outline"
               size="small"
               onPress={() => void handlePay({ kind: 'test' })}

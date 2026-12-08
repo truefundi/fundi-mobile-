@@ -317,7 +317,7 @@ export default function TechnicianProfileScreen() {
           <View style={styles.trustHeader}>
             <Ionicons name="shield-checkmark-outline" size={18} color={colors.primary} />
             <Text style={[styles.trustHeaderTitle, { color: colors.foreground }]}>
-              Verified Fundi Specialist
+              Verified TapFundi Specialist
             </Text>
           </View>
           <View style={styles.trustList}>
@@ -370,7 +370,7 @@ export default function TechnicianProfileScreen() {
           <View style={styles.pricingHeader}>
             <Ionicons name="pricetag-outline" size={18} color={colors.primary} />
             <Text style={[styles.pricingTitle, { color: colors.foreground }]}>
-              Transparent Fundi Pricing
+              Transparent TapFundi Pricing
             </Text>
           </View>
           <Text style={[styles.pricingBody, { color: colors.mutedForeground }]}>

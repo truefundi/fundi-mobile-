@@ -26,6 +26,7 @@ import { NotificationProvider } from '@/context/NotificationContext';
 import { AdsProvider } from '@/context/AdsContext';
 import { DisputeProvider } from '@/context/DisputeContext';
 import { ThemeProvider, useTheme } from '@/context/ThemeContext';
+import { LanguageProvider } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -60,7 +61,7 @@ function StartupLoader() {
   }, [progress]);
 
   return (
-    <View style={[styles.startup, { backgroundColor: colors.background }]} accessibilityLabel="Loading Truefundi" accessibilityRole="progressbar">
+    <View style={[styles.startup, { backgroundColor: colors.background }]} accessibilityLabel="Loading TapFundi" accessibilityRole="progressbar">
       <Image
         source={require('../assets/images/fundilogo-transparent.png')}
         style={styles.logo}
@@ -194,6 +195,7 @@ export default function RootLayout() {
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
           <ThemeProvider>
+            <LanguageProvider>
             <AuthProvider>
             <NotificationProvider>
               <ProfileProvider>
@@ -215,6 +217,7 @@ export default function RootLayout() {
               </ProfileProvider>
             </NotificationProvider>
             </AuthProvider>
+            </LanguageProvider>
           </ThemeProvider>
         </QueryClientProvider>
       </ErrorBoundary>

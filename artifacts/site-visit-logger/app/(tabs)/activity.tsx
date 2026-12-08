@@ -19,6 +19,7 @@ import { useDisputes, type DisputeRecord } from '@/context/DisputeContext';
 import { ReportDisputeModal } from '@/components/dispute/ReportDisputeModal';
 import { DisputeDetailsModal } from '@/components/dispute/DisputeDetailsModal';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { useTabScreenPadding } from '@/hooks/useTabScreenPadding';
 import { lastActive, newestJobFirst, summarizeClientJob } from '@/lib/job-summary';
 import { openClientJob } from '@/lib/checkout-nav';
@@ -34,6 +35,7 @@ const newestFirst = newestJobFirst;
  */
 export default function ActivityScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const bottomPadding = useTabScreenPadding();
   const { mode, status } = useWork();
   const inWork = mode === 'working';
@@ -46,7 +48,10 @@ export default function ActivityScreen() {
         contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: bottomPadding }}
         showsVerticalScrollIndicator={false}
       >
-        <PageHeading eyebrow={inWork ? 'Your work' : 'Your requests'} title={inWork ? 'My jobs' : 'My services'} />
+        <PageHeading
+          eyebrow={inWork ? t.yourWorkEyebrow : t.yourRequestsEyebrow}
+          title={inWork ? t.myJobsTitle : t.myServicesTitle}
+        />
         <View style={styles.content}>{working ? <WorkJobs /> : inWork ? <WorkLocked /> : <ClientJobs />}</View>
       </ScrollView>
     </View>
@@ -56,6 +61,7 @@ export default function ActivityScreen() {
 function ClientJobs() {
   const router = useRouter();
   const colors = useColors();
+  const { t } = useLanguage();
   const { jobs, isHydrated, refreshJobs } = useFundi();
   // Requests move on elsewhere (a technician accepts, a payment is confirmed,
   // a job is cancelled from its chat): show where each one is now.
@@ -98,17 +104,17 @@ function ClientJobs() {
       />
 
       {!isHydrated ? (
-        <LoadingState label="Loading your services…" />
+        <LoadingState label={t.loadingYourServices} />
       ) : rows.length === 0 ? (
         tab === 'Ongoing' ? (
           <EmptyState
             icon="clipboard"
-            title="No ongoing services"
-            text="Requests you send appear here until the job is done."
-            action={{ label: 'Browse services', onPress: () => router.navigate('/services'), testID: 'activity-browse-button' }}
+            title={t.noOngoingServices}
+            text={t.noOngoingServicesText}
+            action={{ label: t.browseServices, onPress: () => router.navigate('/services'), testID: 'activity-browse-button' }}
           />
         ) : (
-          <EmptyState icon="clock" title="No history yet" text="Completed and cancelled services are kept here." />
+          <EmptyState icon="clock" title={t.noHistoryYet} text={t.noHistoryText} />
         )
       ) : (
         <View style={styles.list}>

@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useTheme } from '@/context/ThemeContext';
 import { BackButton } from '@/components/ui/BackButton';
 import { PageHeading } from '@/components/ui/PageHeading';
 import { reviewsLabel, type MarketplaceTechnician } from '@/constants/technicians';
@@ -43,6 +44,11 @@ const FILTERS: Array<{ key: FilterKey; label: string }> = [
 
 export default function SelectTechnicianScreen() {
   const colors = useColors();
+  const { isDark } = useTheme();
+  const cardBg = isDark ? '#141416' : '#f8fafc';
+  const cardBorder = isDark ? '#27272a' : '#e2e8f0';
+  const chipBg = isDark ? '#1c1c1e' : '#f1f5f9';
+  const chipBorder = isDark ? '#2e2e34' : '#e2e8f0';
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const {
@@ -299,9 +305,13 @@ export default function SelectTechnicianScreen() {
             disabled={!item.isAvailable || booking}
             onPress={() => handleSelectTech(item, offline)}
             testID={offline ? `offline-tech-${item.id}` : `tech-card-${item.id}`}
-            style={[
+            style={({ pressed }) => [
               styles.card,
-              { backgroundColor: colors.card, borderColor: colors.border, opacity: item.isAvailable ? 1 : 0.6 },
+              {
+                backgroundColor: cardBg,
+                borderColor: pressed ? colors.primary : cardBorder,
+                opacity: !item.isAvailable ? 0.6 : pressed ? 0.9 : 1,
+              },
             ]}
           >
             <View style={styles.cardHeader}>
@@ -408,64 +418,40 @@ export default function SelectTechnicianScreen() {
         contentContainerStyle={styles.content}
         ListHeaderComponent={
           <View style={styles.listHeader}>
-            <PageHeading
-              eyebrow={service || 'Available Specialists'}
-              title="Select an available technician"
-              subtitle="Everyone here can take this job now. Sort or narrow the list; distance is a straight line."
-            />
             {bookingError ? <Notice tone="warning" icon="alert-circle-outline" text={bookingError} /> : null}
-            {(service || problem || locationLabel) && (
-              <View style={[styles.prefillBanner, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <View style={styles.prefillBannerTop}>
-                  <View style={[styles.prefillIconWrap, { backgroundColor: colors.primary + '18' }]}>
-                    <Ionicons name="repeat" size={16} color={colors.primary} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.prefillTitle, { color: colors.foreground }]}>
-                      {requestJob?.status === 'CANCELLED' || requestJob?.status === 'DECLINED'
-                        ? 'Rebooking Service Request'
-                        : 'Pre-filled Request Details'}
-                    </Text>
-                    <Text style={[styles.prefillSub, { color: colors.mutedForeground }]}>
-                      Select the next available technician to continue your request.
+            {(service || locationLabel) && (
+              <View style={[styles.compactSummary, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+                {service ? (
+                  <View style={styles.summaryChip}>
+                    <MaterialCommunityIcons
+                      name={getServiceIcon(service) as any}
+                      size={15}
+                      color={colors.primary}
+                    />
+                    <Text numberOfLines={1} style={[styles.summaryChipText, { color: colors.foreground }]}>
+                      {service}
                     </Text>
                   </View>
-                </View>
-                <View style={[styles.prefillContent, { borderTopColor: colors.border }]}>
-                  {service ? (
-                    <View style={styles.prefillItem}>
-                      <Text style={[styles.prefillLabel, { color: colors.mutedForeground }]}>Category:</Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                        <MaterialCommunityIcons
-                          name={getServiceIcon(service) as any}
-                          size={15}
-                          color={colors.primary}
-                        />
-                        <Text style={[styles.prefillValue, { color: colors.foreground }]}>{service}</Text>
-                      </View>
-                    </View>
-                  ) : null}
-                  {problem ? (
-                    <View style={styles.prefillItem}>
-                      <Text style={[styles.prefillLabel, { color: colors.mutedForeground }]}>Description:</Text>
-                      <Text numberOfLines={2} style={[styles.prefillValue, { color: colors.foreground, flex: 1 }]}>
-                        {problem}
-                      </Text>
-                    </View>
-                  ) : null}
-                  {locationLabel ? (
-                    <View style={styles.prefillItem}>
-                      <Text style={[styles.prefillLabel, { color: colors.mutedForeground }]}>Location:</Text>
-                      <Text numberOfLines={1} style={[styles.prefillValue, { color: colors.foreground, flex: 1 }]}>
-                        {locationLabel}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
+                ) : null}
+                {locationLabel ? (
+                  <View style={[styles.summaryChip, { flex: 1 }]}>
+                    <Ionicons name="location-sharp" size={14} color={colors.primary} />
+                    <Text numberOfLines={1} style={[styles.summaryChipMuted, { color: colors.mutedForeground }]}>
+                      {locationLabel}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
             )}
             <View style={styles.controls}>
-              <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>Sort by</Text>
+              <View style={styles.controlHeaderRow}>
+                <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>Sort</Text>
+                {!loadingTechs ? (
+                  <Text style={[styles.resultText, { color: colors.mutedForeground }]} testID="tech-result-count">
+                    {technicians.length} available
+                  </Text>
+                ) : null}
+              </View>
               <View style={styles.filters} accessibilityRole="radiogroup">
                 {SORTS.map((option) => {
                   const selected = sortBy === option.key;
@@ -476,9 +462,13 @@ export default function SelectTechnicianScreen() {
                       accessibilityState={{ checked: selected }}
                       onPress={() => setSortBy(option.key)}
                       testID={`tech-sort-${option.key}`}
-                      style={[
+                      style={({ pressed }) => [
                         styles.filterChip,
-                        { backgroundColor: selected ? colors.primary : colors.card, borderColor: selected ? colors.primary : colors.border },
+                        {
+                          backgroundColor: selected ? colors.primary : chipBg,
+                          borderColor: selected ? colors.primary : chipBorder,
+                          opacity: pressed ? 0.8 : 1,
+                        },
                       ]}
                     >
                       <Ionicons name={option.icon} size={13} color={selected ? colors.primaryForeground : colors.mutedForeground} />
@@ -489,7 +479,14 @@ export default function SelectTechnicianScreen() {
                   );
                 })}
               </View>
-              <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>Show only</Text>
+              <View style={styles.controlHeaderRow}>
+                <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>Filter</Text>
+                {activeFilters.length ? (
+                  <Pressable accessibilityRole="button" onPress={clearFilters} hitSlop={6} testID="tech-clear-filters">
+                    <Text style={[styles.clearText, { color: colors.primary }]}>Clear</Text>
+                  </Pressable>
+                ) : null}
+              </View>
               <View style={styles.filters}>
                 {FILTERS.map((option) => {
                   const on = only[option.key];
@@ -500,9 +497,13 @@ export default function SelectTechnicianScreen() {
                       accessibilityState={{ checked: on }}
                       onPress={() => toggleFilter(option.key)}
                       testID={`tech-filter-${option.key}`}
-                      style={[
+                      style={({ pressed }) => [
                         styles.filterChip,
-                        { backgroundColor: on ? colors.primary + '18' : colors.card, borderColor: on ? colors.primary : colors.border },
+                        {
+                          backgroundColor: on ? colors.primary + '1F' : chipBg,
+                          borderColor: on ? colors.primary : chipBorder,
+                          opacity: pressed ? 0.8 : 1,
+                        },
                       ]}
                     >
                       <Ionicons
@@ -515,19 +516,6 @@ export default function SelectTechnicianScreen() {
                   );
                 })}
               </View>
-              {!loadingTechs ? (
-                <View style={styles.resultRow}>
-                  <Text style={[styles.resultText, { color: colors.mutedForeground }]} testID="tech-result-count">
-                    {technicians.length} {technicians.length === 1 ? 'technician' : 'technicians'}
-                    {activeFilters.length ? (technicians.length === 1 ? ' matches your filters' : ' match your filters') : ' for this request'}
-                  </Text>
-                  {activeFilters.length ? (
-                    <Pressable accessibilityRole="button" onPress={clearFilters} hitSlop={6} testID="tech-clear-filters">
-                      <Text style={[styles.clearText, { color: colors.primary }]}>Clear filters</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              ) : null}
             </View>
           </View>
         }
@@ -577,6 +565,19 @@ export default function SelectTechnicianScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  compactSummary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+  },
+  summaryChip: { flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 },
+  summaryChipText: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
+  summaryChipMuted: { fontFamily: 'Inter_400Regular', fontSize: 12.5, flexShrink: 1 },
+  controlHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
   topBar: { paddingHorizontal: 20, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   titleTop: { fontFamily: 'Inter_600SemiBold', fontSize: 16 },
   content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 32, gap: 12 },

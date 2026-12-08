@@ -2,7 +2,9 @@ import React, { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, type TextInputInstance, View } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { PIN_LENGTH } from '@/constants/auth';
+import { useTheme } from '@/context/ThemeContext';
 import { useColors } from '@/hooks/useColors';
+import { useResponsive } from '@/hooks/useResponsive';
 
 type PinFieldProps = {
   value: string;
@@ -30,6 +32,10 @@ export function PinField({
   masked = true,
 }: PinFieldProps) {
   const colors = useColors();
+  const { isDark } = useTheme();
+  const { isCompact, isShort } = useResponsive();
+  const cellHeight = isCompact || isShort ? 54 : 62;
+  const cellGap = isCompact || length > 5 ? 7 : 10;
   const inputRef = useRef<TextInputInstance>(null);
   const [isSecure, setIsSecure] = useState(masked);
   const [isFocused, setIsFocused] = useState(false);
@@ -38,19 +44,23 @@ export function PinField({
 
   return (
     <View style={styles.container}>
-      {label ? (
-        <View style={styles.labelRow}>
-          <Text style={[styles.label, { color: colors.foreground }]}>{label}</Text>
-          {allowToggleVisibility && masked && cleanDigits.length > 0 ? (
+      {label || (allowToggleVisibility && masked) ? (
+        <View style={[styles.labelRow, !label && styles.iconOnlyRow]}>
+          {label ? <Text style={[styles.label, { color: colors.foreground }]}>{label}</Text> : null}
+          {allowToggleVisibility && masked ? (
             <Pressable
               onPress={() => setIsSecure(!isSecure)}
-              hitSlop={8}
-              style={styles.toggleBtn}
+              hitSlop={10}
+              style={({ pressed }) => [styles.toggleBtn, { opacity: pressed ? 0.65 : 1 }]}
               accessibilityRole="button"
               accessibilityLabel={isSecure ? 'Show PIN' : 'Hide PIN'}
+              testID={`${testID}-toggle-visibility`}
             >
-              <Feather name={isSecure ? 'eye' : 'eye-off'} size={15} color={colors.primary} />
-              <Text style={[styles.toggleText, { color: colors.primary }]}>{isSecure ? 'Show' : 'Hide'}</Text>
+              <Feather
+                name={isSecure ? 'eye' : 'eye-off'}
+                size={18}
+                color={isSecure ? colors.mutedForeground : colors.primary}
+              />
             </Pressable>
           ) : null}
         </View>
@@ -60,7 +70,7 @@ export function PinField({
         accessibilityRole="button"
         accessibilityLabel={label ?? `Enter ${length} digit PIN`}
         onPress={() => inputRef.current?.focus()}
-        style={styles.cellRow}
+        style={[styles.cellRow, { gap: cellGap }]}
       >
         {Array.from({ length }).map((_, index) => {
           const char = cleanDigits[index] ?? '';
@@ -73,19 +83,23 @@ export function PinField({
               style={[
                 styles.cell,
                 {
-                  backgroundColor: colors.card,
+                  height: cellHeight,
+                  backgroundColor: isDark ? '#1c1c1e' : '#f1f5f9',
                   borderColor: error
                     ? colors.destructive
                     : active
                     ? colors.primary
                     : filled
                     ? colors.primary + '80'
-                    : colors.border,
+                    : isDark
+                    ? '#2e2e32'
+                    : '#e2e8f0',
+                  borderWidth: active || error ? 1.5 : 1,
                 },
               ]}
             >
               {char ? (
-                <Text style={[styles.cellText, { color: colors.foreground }]}>
+                <Text maxFontSizeMultiplier={1.2} style={[styles.cellText, isCompact && { fontSize: 19 }, { color: colors.foreground }]}>
                   {isSecure ? '●' : char}
                 </Text>
               ) : null}
@@ -125,7 +139,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 10,
+  },
+  iconOnlyRow: {
+    justifyContent: 'flex-end',
   },
   label: {
     fontFamily: 'Inter_600SemiBold',
@@ -146,15 +163,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     position: 'relative',
-    height: 58,
-    gap: 8,
+    height: 62,
+    gap: 10,
   },
   cell: {
     flex: 1,
-    height: 58,
-    maxWidth: 62,
-    borderWidth: 1.5,
-    borderRadius: 14,
+    height: 62,
+    maxWidth: 66,
+    borderWidth: 1,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
