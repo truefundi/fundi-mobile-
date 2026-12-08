@@ -100,7 +100,7 @@ export function cachedRequestMediaUri(uri: string): string | undefined {
   return protectedResolved.get(uri);
 }
 
-async function loadProtectedMedia(uri: string): Promise<string> {
+async function loadProtectedMedia(uri: string, extension?: string): Promise<string> {
   const token = await getAccessToken();
   const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
   if (Platform.OS === 'web') {
@@ -110,18 +110,20 @@ async function loadProtectedMedia(uri: string): Promise<string> {
   }
   const directory = new Directory(Paths.cache, 'fundi-job-media');
   if (!directory.exists) directory.create();
-  const name = uri.match(PROTECTED_MEDIA)?.[0].split('/').slice(-3).join('-') ?? `${Date.now()}`;
+  const baseName = uri.match(PROTECTED_MEDIA)?.[0].split('/').slice(-3).join('-') ?? `${Date.now()}`;
+  // Native video players pick the format from the file name.
+  const name = extension ? `${baseName}.${extension}` : baseName;
   const destination = new File(directory, name);
   if (destination.exists) return destination.uri;
   const file = await File.downloadFileAsync(uri, destination, { headers });
   return file.uri;
 }
 
-export async function resolveRequestMediaUri(uri: string): Promise<string> {
+export async function resolveRequestMediaUri(uri: string, extension?: string): Promise<string> {
   if (isProtectedMediaUri(uri)) {
     let pending = protectedCache.get(uri);
     if (!pending) {
-      pending = loadProtectedMedia(uri).then((resolved) => {
+      pending = loadProtectedMedia(uri, extension).then((resolved) => {
         protectedResolved.set(uri, resolved);
         return resolved;
       });

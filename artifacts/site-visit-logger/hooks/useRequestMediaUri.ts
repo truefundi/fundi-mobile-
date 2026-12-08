@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { cachedRequestMediaUri, isProtectedMediaUri, resolveRequestMediaUri } from '@/lib/requestMedia';
 
-export function useRequestMediaUri(uri: string): string | null {
+/** `extension` names the cached file on a phone (for example 'mp4', which video players need). */
+export function useRequestMediaUri(uri: string, extension?: string): string | null {
   const [resolvedUri, setResolvedUri] = useState<string | null>(() => cachedRequestMediaUri(uri) ?? null);
   // Loaded API attachments are shared and cached for the session, so they are never revoked here.
   const shared = isProtectedMediaUri(uri);
@@ -10,7 +11,7 @@ export function useRequestMediaUri(uri: string): string | null {
     let active = true;
     let objectUrl: string | null = null;
     setResolvedUri(cachedRequestMediaUri(uri) ?? null);
-    resolveRequestMediaUri(uri)
+    resolveRequestMediaUri(uri, extension)
       .then((resolved) => {
         if (!active) {
           if (!shared && resolved.startsWith('blob:')) URL.revokeObjectURL(resolved);
@@ -27,7 +28,7 @@ export function useRequestMediaUri(uri: string): string | null {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [uri, shared]);
+  }, [uri, shared, extension]);
 
   return resolvedUri;
 }
