@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   ScrollView,
@@ -23,6 +22,7 @@ import { formatBookingFee, isTerminated } from '@/constants/jobs';
 import { getServiceBookingFee } from '@/constants/services';
 import { getServiceIcon } from '@/lib/categories-api';
 import { fetchPublicTechnicianById, fetchTechnicianReviews, type TechnicianReviews } from '@/lib/technicians-api';
+import { SkeletonLines, SkeletonProfile } from '@/components/ui/Skeleton';
 
 export default function TechnicianProfileScreen() {
   const colors = useColors();
@@ -158,12 +158,7 @@ export default function TechnicianProfileScreen() {
           <Text style={[styles.titleTop, { color: colors.foreground }]}>Technician Profile</Text>
           <View style={{ width: 34 }} />
         </View>
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={[styles.loadingText, { color: colors.mutedForeground }]}>
-            Loading specialist profile…
-          </Text>
-        </View>
+        <SkeletonProfile label="Loading specialist profile" testID="technician-loading" style={{ paddingHorizontal: 20 }} />
       </View>
     );
   }
@@ -425,13 +420,13 @@ export default function TechnicianProfileScreen() {
                 </Text>
               </View>
             ))
+          ) : !reviews && !reviewsError ? (
+            <SkeletonLines count={3} label="Loading reviews" testID="technician-reviews-loading" />
           ) : (
             <Text style={[styles.feedbackQuote, { color: colors.mutedForeground }]} testID="technician-no-reviews">
               {reviewsError
                 ? 'Reviews could not be loaded right now.'
-                : reviews
-                  ? 'No reviews yet. Ratings from customers appear here after their jobs are done.'
-                  : 'Loading reviews…'}
+                : 'No reviews yet. Ratings from customers appear here after their jobs are done.'}
             </Text>
           )}
           {reviewCount > (reviews?.data.length ?? 0) && reviews?.data.length ? (

@@ -2,7 +2,6 @@ import { Feather } from '@expo/vector-icons';
 import { Stack, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -14,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { useAuth } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 
 type ChatRoom = {
   id: string;
@@ -123,9 +123,7 @@ export default function ChatsScreen() {
         </Text>
 
         {loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={colors.primary} />
-          </View>
+          <SkeletonRows count={5} label="Loading your chats" testID="chats-loading" />
         ) : error && rooms.length === 0 ? (
           <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Feather name="alert-circle" size={23} color={colors.destructive} />

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -21,6 +21,7 @@ import { Notice } from '@/components/ui/Notice';
 import { distanceMeters, formatDistance } from '@/lib/location';
 import { getServiceIcon, resolveServiceCategoryId } from '@/lib/categories-api';
 import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
+import { SkeletonCards } from '@/components/ui/Skeleton';
 
 
 type SortKey = 'distance' | 'rating' | 'jobs' | 'experience';
@@ -98,6 +99,9 @@ export default function SelectTechnicianScreen() {
   // someone the request would never reach.
   const categoryHint = requestJob?.serviceCategoryId || categoryId;
   const [eligibleIds, setEligibleIds] = useState<Set<string> | null>(null);
+  // Until this answer is in, the list is not known: showing the public list first
+  // made cards appear and then vanish once the eligible set arrived.
+  const [loadingMatches, setLoadingMatches] = useState(true);
   // Offline technicians can still be sent a request; they have two hours to reply.
   const [offlineMatches, setOfflineMatches] = useState<MatchingTechnicianItem[]>([]);
   // Technicians who work as an approved company: the request goes to the company.
@@ -111,9 +115,11 @@ export default function SelectTechnicianScreen() {
     ) {
       setEligibleIds(null);
       setOfflineMatches([]);
+      setLoadingMatches(false);
       return;
     }
     let mounted = true;
+    setLoadingMatches(true);
     resolveServiceCategoryId(service, categoryHint)
       .then((serviceCategoryId) =>
         locationLatitude !== undefined && locationLongitude !== undefined
@@ -146,6 +152,9 @@ export default function SelectTechnicianScreen() {
           setEligibleIds(null);
           setOfflineMatches([]);
         }
+      })
+      .finally(() => {
+        if (mounted) setLoadingMatches(false);
       });
     return () => {
       mounted = false;
@@ -276,6 +285,8 @@ export default function SelectTechnicianScreen() {
         .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity)),
     [offlineMatches, only, service],
   );
+
+  const loading = loadingTechs || loadingMatches;
 
   // Booking goes through one shared path so a request is never created twice.
   const { book, booking, error: bookingError } = useBookTechnician();
@@ -413,7 +424,7 @@ export default function SelectTechnicianScreen() {
       </View>
 
       <FlatList
-        data={technicians}
+        data={loading ? [] : technicians}
         keyExtractor={(item) => item.technician.id}
         contentContainerStyle={styles.content}
         ListHeaderComponent={
@@ -446,7 +457,7 @@ export default function SelectTechnicianScreen() {
             <View style={styles.controls}>
               <View style={styles.controlHeaderRow}>
                 <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>Sort</Text>
-                {!loadingTechs ? (
+                {!loading ? (
                   <Text style={[styles.resultText, { color: colors.mutedForeground }]} testID="tech-result-count">
                     {technicians.length} available
                   </Text>
@@ -520,13 +531,8 @@ export default function SelectTechnicianScreen() {
           </View>
         }
         ListEmptyComponent={
-          loadingTechs ? (
-            <View style={{ paddingVertical: 40, alignItems: 'center' }}>
-              <ActivityIndicator size="small" color={colors.primary} />
-              <Text style={[styles.emptyText, { color: colors.mutedForeground, marginTop: 8 }]}>
-                Finding verified technicians…
-              </Text>
-            </View>
+          loading ? (
+            <SkeletonCards count={3} label="Finding verified technicians" testID="tech-loading" />
           ) : (
             <View style={{ alignItems: 'center', gap: 10, paddingVertical: 24 }}>
               <Text style={[styles.emptyText, { color: colors.mutedForeground, paddingVertical: 0 }]}>
@@ -546,7 +552,7 @@ export default function SelectTechnicianScreen() {
         }
         renderItem={({ item: { technician, distance } }) => renderCard(technician, distance)}
         ListFooterComponent={
-          offlineTechnicians.length ? (
+          !loading && offlineTechnicians.length ? (
             <View style={styles.offlineSection} testID="offline-technicians">
               <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>Offline technicians</Text>
               <Text style={[styles.offlineHint, { color: colors.mutedForeground }]}>

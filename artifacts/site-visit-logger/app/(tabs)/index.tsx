@@ -35,6 +35,7 @@ import { AdsCarousel } from '@/components/home/AdsCarousel';
 import { ActionDeck } from '@/components/home/ActionDeck';
 import { newestJobFirst, summarizeClientJob } from '@/lib/job-summary';
 import { openClientJob } from '@/lib/checkout-nav';
+import { SkeletonBanner } from '@/components/ui/Skeleton';
 
 const SCREEN_GUTTER = 20;
 const GRID_GAP = 10;
@@ -293,7 +294,11 @@ export default function HomeScreen({
 
               {isSearching ? null : (
                 <>
-                  {!isLoading && ads && ads.length > 0 ? <AdsCarousel ads={ads} /> : null}
+                  {isLoading ? (
+                    <SkeletonBanner label="Loading offers" testID="ads-loading" />
+                  ) : ads && ads.length > 0 ? (
+                    <AdsCarousel ads={ads} />
+                  ) : null}
                   {!computedHideSos ? <EmergencyServiceCard onPress={onPressSos} /> : null}
                 </>
               )}

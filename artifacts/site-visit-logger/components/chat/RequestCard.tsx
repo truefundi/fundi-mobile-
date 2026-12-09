@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { useColors } from '@/hooks/useColors';
 import { useRequestMediaUri } from '@/hooks/useRequestMediaUri';
 import { getServiceIcon } from '@/lib/categories-api';
@@ -249,12 +250,19 @@ export function RequestCard({ summary, badge, cancelLabel, cancelHint, onCancel,
                   </ScrollView>
                 </>
               ) : null}
-              {summary.videos.length || summary.documents.length ? (
+              {summary.videos.length ? (
+                <>
+                  <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>
+                    {summary.videos.length === 1 ? 'Video' : `Videos (${summary.videos.length})`}
+                  </Text>
+                  {summary.videos.map((url) => (
+                    <RequestVideo key={url} url={url} />
+                  ))}
+                </>
+              ) : null}
+              {summary.documents.length ? (
                 <>
                   <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>Other attachments</Text>
-                  {summary.videos.map((url, i) => (
-                    <AttachmentLink key={url} url={url} label={`Video ${i + 1}`} icon="video-outline" />
-                  ))}
                   {summary.documents.map((doc) => (
                     <AttachmentLink key={doc.url} url={doc.url} label={doc.label} icon="file-document-outline" />
                   ))}
@@ -279,6 +287,22 @@ function DetailRow({ label, value }: { label: string; value: string }) {
       <Text style={[styles.detailValue, { color: colors.foreground }]}>{value}</Text>
     </View>
   );
+}
+
+/** Plays a request video in place. The API stores every request video as MP4. */
+function RequestVideo({ url }: { url: string }) {
+  const colors = useColors();
+  const resolved = useRequestMediaUri(url, 'mp4');
+  const player = useVideoPlayer(resolved);
+  if (!resolved) {
+    return (
+      <View style={[styles.video, styles.videoLoading, { backgroundColor: colors.secondary }]} testID="request-video-loading">
+        <MaterialCommunityIcons name="video-outline" size={26} color={colors.primary} />
+        <Text style={[styles.detailLabel, { color: colors.mutedForeground }]}>Loading video…</Text>
+      </View>
+    );
+  }
+  return <VideoView player={player} style={styles.video} nativeControls contentFit="contain" testID="request-video" />;
 }
 
 function AttachmentLink({ url, label, icon }: { url: string; label: string; icon: string }) {
@@ -359,6 +383,8 @@ const styles = StyleSheet.create({
   inlineLinkText: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
   galleryItem: { marginRight: 8 },
   galleryThumb: { width: 96, height: 96, borderRadius: 10 },
+  video: { width: '100%', height: 200, borderRadius: 10, backgroundColor: '#000000', marginBottom: 8, overflow: 'hidden' },
+  videoLoading: { alignItems: 'center', justifyContent: 'center', gap: 6 },
   attachment: {
     flexDirection: 'row',
     alignItems: 'center',

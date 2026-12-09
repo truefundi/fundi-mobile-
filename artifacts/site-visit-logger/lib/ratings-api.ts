@@ -48,3 +48,32 @@ export async function fetchMyTechnicianRatingSummary(): Promise<TechnicianRating
   );
   return result.summary;
 }
+
+/** One rating a technician received. The API leaves the client's identity out. */
+export type MyTechnicianRating = {
+  id: string;
+  jobId: string | null;
+  submittedAt: string;
+  comment: string | null;
+  averageScore: number | null;
+  job: { id: string; completedAt: string | null; serviceCategory: { id: string; name: string } | null } | null;
+  responses: { itemId: string; item: string; score: number }[];
+};
+
+export type MyTechnicianRatings = {
+  summary: {
+    ratingCount: number;
+    averageScore: number | null;
+    /** The average per thing scored, e.g. "Punctuality". */
+    items: { name: string; averageScore: number | null; responseCount: number }[];
+  };
+  data: MyTechnicianRating[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+};
+
+/** The signed-in technician's own ratings and comments, newest first. */
+export function fetchMyTechnicianRatings(page = 1, limit = 20): Promise<MyTechnicianRatings> {
+  return apiRequest<MyTechnicianRatings>(`/api/v1/technicians/profile/ratings?page=${page}&limit=${limit}`, {
+    authenticated: true,
+  });
+}

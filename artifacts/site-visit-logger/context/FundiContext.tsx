@@ -1,7 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { jobsKey, LEGACY_JOBS_KEY } from '@/constants/storage';
-import { inferUploadMimeType, MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_LABEL } from '@/constants/uploads';
+import {
+  inferUploadMimeType,
+  MAX_UPLOAD_SIZE_BYTES,
+  MAX_UPLOAD_SIZE_LABEL,
+  MAX_VIDEO_SIZE_BYTES,
+  MAX_VIDEO_SIZE_LABEL,
+} from '@/constants/uploads';
 import { getServiceBookingFee } from '@/constants/services';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -647,10 +653,10 @@ export function FundiProvider({ children }: { children: ReactNode }) {
     }
     for (const video of videos) {
       if (video.sizeBytes === undefined || !Number.isFinite(video.sizeBytes) || video.sizeBytes < 0) {
-        throw new Error(`Choose the video again so its size can be checked (maximum ${MAX_UPLOAD_SIZE_LABEL}).`);
+        throw new Error(`Choose the video again so its size can be checked (maximum ${MAX_VIDEO_SIZE_LABEL}).`);
       }
-      if (video.sizeBytes > MAX_UPLOAD_SIZE_BYTES) {
-        throw new Error(`Video must be no larger than ${MAX_UPLOAD_SIZE_LABEL}.`);
+      if (video.sizeBytes > MAX_VIDEO_SIZE_BYTES) {
+        throw new Error(`Video must be no larger than ${MAX_VIDEO_SIZE_LABEL}.`);
       }
       if (!inferUploadMimeType(video.uri, video.mimeType)?.startsWith('video/')) {
         throw new Error('Choose a video, not a photo or document.');

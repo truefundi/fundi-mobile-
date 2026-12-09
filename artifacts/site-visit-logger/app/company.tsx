@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { Notice } from '@/components/ui/Notice';
 import { StageScreen } from '@/components/ui/StageScreen';
@@ -15,6 +15,7 @@ import {
   type CompanyDraft,
   type MyCompany,
 } from '@/lib/companies-api';
+import { SkeletonCards } from '@/components/ui/Skeleton';
 
 
 /** The technician's registered company: review status and details, editable until approved. */
@@ -98,7 +99,7 @@ export default function CompanyScreen() {
         ) : undefined
       }
     >
-      {loading && !company ? <ActivityIndicator color={colors.primary} /> : null}
+      {loading && !company ? <SkeletonCards count={2} label="Loading your company" testID="company-loading" /> : null}
       {loadError ? <Notice tone="warning" icon="alert-circle-outline" text={loadError} /> : null}
       {!loading && !company && !loadError ? (
         <Notice tone="info" icon="information-circle-outline" text="You applied as an individual, so there is no company on file." />
