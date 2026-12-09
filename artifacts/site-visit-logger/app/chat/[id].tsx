@@ -49,8 +49,9 @@ import { IncomingRequestIntro, buildOfferSummary, formatCountdown, useSecondsLef
 import { formatWait, useSecondsUntil } from '@/hooks/useCountdown';
 import { ActionDialog, type DialogRequest } from '@/components/ui/ActionDialog';
 import { RatingBar, RatingSheet } from '@/components/chat/RatingPanel';
-import { fetchJobRating, submitJobRating, updateJobRating, type JobRatingState } from '@/lib/ratings-api';
+import { fetchJobRating, submitJobRating, type JobRatingState } from '@/lib/ratings-api';
 import { retryJobDispatch, type TechnicianOfferItem } from '@/lib/jobs-api';
+import { useRequestMediaUri } from '@/hooks/useRequestMediaUri';
 
 type DialogButton = { text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void };
 
@@ -136,6 +137,21 @@ function actionLabelFor(action: LifecycleAction, workStatus: string): string {
   if (action.kind !== 'work-step') return ACTION_LABEL[action.kind];
   // From on hold, the same step reads as resuming.
   return workStatus === 'ON_HOLD' ? 'Resume work' : WORK_STEP_LABEL[action.next];
+}
+
+function ChatPhoto({ uri, onPress }: { uri: string; onPress: (uri: string) => void }) {
+  const resolvedUri = useRequestMediaUri(uri);
+  return (
+    <Pressable onPress={() => resolvedUri && onPress(resolvedUri)} disabled={!resolvedUri}>
+      {resolvedUri ? (
+        <Image source={{ uri: resolvedUri }} style={styles.chatPhoto} resizeMode="cover" />
+      ) : (
+        <View style={[styles.chatPhoto, styles.chatPhotoLoading]}>
+          <ActivityIndicator size="small" />
+        </View>
+      )}
+    </Pressable>
+  );
 }
 
 export default function JobChatScreen() {
@@ -313,7 +329,7 @@ export default function JobChatScreen() {
         if (cancelled) return;
         setRatingState(state);
         // Ask once, right after the job is done; afterwards the bar at the bottom stays.
-        if (!ratingPrompted.current && (rate === '1' || !state.rating)) {
+        if (!ratingPrompted.current && !state.rating) {
           ratingPrompted.current = true;
           if (rate === '1' || !promptedRatings.has(jobId)) {
             promptedRatings.add(jobId);
@@ -891,7 +907,7 @@ export default function JobChatScreen() {
     const textColor = isMe ? colors.primaryForeground : colors.foreground;
     const metaColor = isMe ? colors.primaryForeground + 'B3' : colors.mutedForeground;
     const hidden = item.isTombstone || item.isBlocked;
-    const imageUri = item.type === 'IMAGE' ? item.localUri ?? item.downloadUrl : null;
+    const imageUri = item.type === 'IMAGE' ? item.localUri ?? item.downloadPath ?? item.downloadUrl : null;
 
     const deliveryIcon = !isMe ? null : item.delivery === 'sending' ? (
       <Ionicons name="time-outline" size={12} color={metaColor} />
@@ -909,11 +925,7 @@ export default function JobChatScreen() {
         </Text>
       );
     } else if (imageUri) {
-      content = (
-        <Pressable onPress={() => openAttachment(item)} disabled={!item.downloadUrl}>
-          <Image source={{ uri: imageUri }} style={styles.chatPhoto} resizeMode="cover" />
-        </Pressable>
-      );
+      content = <ChatPhoto uri={imageUri} onPress={setPreviewUri} />;
     } else if (item.type === 'FILE' || item.type === 'VIDEO' || item.type === 'VOICE_NOTE') {
       const icon = item.type === 'VIDEO' ? 'video-outline' : item.type === 'VOICE_NOTE' ? 'microphone-outline' : 'file-document-outline';
       const label = item.type === 'VOICE_NOTE' ? 'Voice note' : item.fileName || (item.type === 'VIDEO' ? 'Video' : 'Document');
@@ -1140,22 +1152,24 @@ export default function JobChatScreen() {
               <Ionicons name="call" size={17} color={colors.primary} />
             </Pressable>
           ) : null}
-          <Pressable
-            accessibilityLabel={chatDispute ? 'View dispute' : 'Report disagreement'}
-            onPress={() => {
-              if (chatDispute) setShowDisputeDetails(true);
-              else setShowDisputeReport(true);
-            }}
-            style={[
-              styles.headerIconBtn,
-              {
-                backgroundColor: chatDispute ? colors.primary + '20' : colors.secondary,
-                borderColor: chatDispute ? colors.primary : colors.border,
-              },
-            ]}
-          >
-            <Feather name="shield" size={16} color={colors.primary} />
-          </Pressable>
+          {chatDispute || (job?.status === 'CANCELLED' && Boolean(job.currentTechnician)) ? (
+            <Pressable
+              accessibilityLabel={chatDispute ? 'View dispute' : 'Report disagreement'}
+              onPress={() => {
+                if (chatDispute) setShowDisputeDetails(true);
+                else setShowDisputeReport(true);
+              }}
+              style={[
+                styles.headerIconBtn,
+                {
+                  backgroundColor: chatDispute ? colors.primary + '20' : colors.secondary,
+                  borderColor: chatDispute ? colors.primary : colors.border,
+                },
+              ]}
+            >
+              <Feather name="shield" size={16} color={colors.primary} />
+            </Pressable>
+          ) : null}
           <ProgressToggle
             expanded={progressOpen}
             onPress={() => setProgressOpen((open) => !open)}
@@ -1432,9 +1446,9 @@ export default function JobChatScreen() {
           state={ratingState}
           initialScore={ratingSheet?.initialScore}
           onClose={() => setRatingSheet(null)}
-          onSubmit={async (input, existing) => {
+          onSubmit={async (input) => {
             if (!jobId) return;
-            const saved = existing ? await updateJobRating(jobId, input) : await submitJobRating(jobId, input);
+            const saved = await submitJobRating(jobId, input);
             setRatingState((current) => (current ? { ...current, rating: saved } : { items: [], rating: saved }));
           }}
         />
@@ -1545,6 +1559,7 @@ const styles = StyleSheet.create({
   bubbleTime: { fontFamily: 'Inter_400Regular', fontSize: 10 },
   failedText: { fontFamily: 'Inter_500Medium', fontSize: 11, marginTop: 2 },
   chatPhoto: { width: 200, height: 200, borderRadius: 10 },
+  chatPhotoLoading: { alignItems: 'center', justifyContent: 'center' },
   attachmentRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 160 },
   attachmentName: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
   attachmentDetail: { fontFamily: 'Inter_400Regular', fontSize: 11 },

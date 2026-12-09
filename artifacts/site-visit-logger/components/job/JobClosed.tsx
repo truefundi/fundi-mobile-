@@ -52,12 +52,14 @@ export function JobClosed({ job, hideBack = false, onRebook }: { job: Job; hideB
         ) : (
           <>
             <Button label="View invoice" onPress={() => router.push(`/invoice/${job.id}`)} testID="closed-invoice-button" />
-            <Button
-              label={job.rating ? 'Edit your rating' : 'Rate technician'}
-              variant="outline"
-              onPress={() => router.push({ pathname: '/chat/[id]', params: { id: job.id, rate: '1' } })}
-              testID="closed-rate-button"
-            />
+            {!job.rating ? (
+              <Button
+                label="Rate technician"
+                variant="outline"
+                onPress={() => router.push({ pathname: '/chat/[id]', params: { id: job.id, rate: '1' } })}
+                testID="closed-rate-button"
+              />
+            ) : null}
           </>
         )
       }
@@ -90,28 +92,29 @@ export function JobClosed({ job, hideBack = false, onRebook }: { job: Job; hideB
         )}
       </SectionCard>
 
-      {/* Disagreement / Dispute Section */}
-      <SectionCard title="Need Help or Have a Disagreement?">
-        <Text style={[styles.problem, { color: colors.mutedForeground, marginTop: 0 }]}>
-          {existingDispute
-            ? 'You have submitted a disagreement statement for this job. Our support team on the web admin dashboard will review and mediate.'
-            : 'If you experienced poor quality, an overcharging dispute, or an issue with the technician, you can submit a statement for web admin review.'}
-        </Text>
-        <Button
-          label={existingDispute ? 'View Dispute Details' : 'Report Disagreement with Technician'}
-          variant="outline"
-          size="small"
-          icon="shield-outline"
-          onPress={() => {
-            if (existingDispute) {
-              setShowDisputeDetails(true);
-            } else {
-              setShowDisputeReport(true);
-            }
-          }}
-          style={{ marginTop: 12 }}
-        />
-      </SectionCard>
+      {(cancelled && Boolean(job.technician)) || existingDispute ? (
+        <SectionCard title="Need Help or Have a Disagreement?">
+          <Text style={[styles.problem, { color: colors.mutedForeground, marginTop: 0 }]}>
+            {existingDispute
+              ? 'You have submitted a disagreement statement for this job. Our support team on the web admin dashboard will review and mediate.'
+              : 'You can report a disagreement for a cancelled job for web admin review.'}
+          </Text>
+          <Button
+            label={existingDispute ? 'View Dispute Details' : 'Report Disagreement with Technician'}
+            variant="outline"
+            size="small"
+            icon="shield-outline"
+            onPress={() => {
+              if (existingDispute) {
+                setShowDisputeDetails(true);
+              } else {
+                setShowDisputeReport(true);
+              }
+            }}
+            style={{ marginTop: 12 }}
+          />
+        </SectionCard>
+      ) : null}
 
       {job.rating ? (
         <SectionCard title="Your rating">

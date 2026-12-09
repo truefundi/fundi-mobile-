@@ -19,6 +19,12 @@ export type JobRatingState = {
   rating: JobRating | null;
 };
 
+export type TechnicianRatingSummary = {
+  ratingCount: number;
+  responseCount: number;
+  averageScore: number | null;
+};
+
 export type RatingInput = { responses: { itemId: string; score: number }[]; comment?: string | null };
 
 const base = (jobId: string) => `/api/v1/jobs/mine/${jobId}`;
@@ -35,6 +41,10 @@ export function submitJobRating(jobId: string, input: RatingInput): Promise<JobR
   return apiRequest<JobRating>(`${base(jobId)}/rating`, { method: 'POST', authenticated: true, body: input });
 }
 
-export function updateJobRating(jobId: string, input: RatingInput): Promise<JobRating> {
-  return apiRequest<JobRating>(`${base(jobId)}/rating`, { method: 'PATCH', authenticated: true, body: input });
+export async function fetchMyTechnicianRatingSummary(): Promise<TechnicianRatingSummary> {
+  const result = await apiRequest<{ summary: TechnicianRatingSummary }>(
+    '/api/v1/technicians/profile/ratings',
+    { authenticated: true },
+  );
+  return result.summary;
 }

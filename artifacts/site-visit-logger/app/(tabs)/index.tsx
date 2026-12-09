@@ -17,7 +17,6 @@ import { useServiceSearch } from '@/hooks/useServiceSearch';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { ModeSlider } from '@/components/ui/ModeSlider';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { FloatingActionGroup } from '@/components/ui/FloatingActionGroup';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { WorkHome } from '@/components/work/WorkHome';
 import { useColors } from '@/hooks/useColors';
@@ -115,7 +114,7 @@ export default function HomeScreen({
   const shownServices = isSearching ? search.results : search.services.slice(0, HOME_SERVICE_COUNT);
 
   // Compute visibility based on mode, active job state, search input, and explicit overrides
-  const { hideBot: computedHideBot, hideSos: computedHideSos } = useFloatingActionVisibility({
+  const { hideSos: computedHideSos } = useFloatingActionVisibility({
     hideAll: hideFloatingActions,
     hideBot,
     hideSos,
@@ -292,11 +291,12 @@ export default function HomeScreen({
               </Pressable>
             ) : null}
 
-              {isSearching ? null : !isLoading && ads && ads.length > 0 ? (
-                <AdsCarousel ads={ads} />
-            ) : (
-              <EmergencyServiceCard />
-            )}
+              {isSearching ? null : (
+                <>
+                  {!isLoading && ads && ads.length > 0 ? <AdsCarousel ads={ads} /> : null}
+                  {!computedHideSos ? <EmergencyServiceCard onPress={onPressSos} /> : null}
+                </>
+              )}
 
             <View style={styles.sectionHeader}>
               <Text style={[styles.sectionTitle, { color: colors.foreground }]} numberOfLines={1}>

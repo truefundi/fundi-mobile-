@@ -9,7 +9,7 @@ import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { formatPhone, initialsOf } from '@/constants/auth';
-import { isClosed } from '@/constants/jobs';
+import { formatCompactAmount, isClosed } from '@/constants/jobs';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useTheme } from '@/context/ThemeContext';
@@ -533,7 +533,7 @@ export default function ProfileScreen() {
         <View style={styles.statRow}>
           <Stat value={String(mine.length + done.length)} label={mine.length + done.length === 1 ? t.jobTakenSingular : t.jobsTakenPlural} />
           {/* The currency sits in the label so the figure stays on one line in the small tile. */}
-          <Stat value={Math.round(earnings).toLocaleString('en-US')} label={t.earnedRwf} />
+          <Stat value={formatCompactAmount(earnings)} label={t.earnedRwf} />
           <Stat value={profile ? `${profile.yearsExperience}y` : '—'} label={t.experience} />
         </View>
       ) : (

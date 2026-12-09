@@ -86,18 +86,27 @@ export async function persistRequestMedia(media: RequestMediaInput[]): Promise<s
   );
 }
 
-/** Job attachments served by the API need the user's token, so an <Image> cannot load them directly. */
-const PROTECTED_MEDIA = /\/api\/v1\/jobs\/[^/]+\/media\/[^/?#]+/;
+/** Protected job and chat media need the user's token, so an <Image> cannot load them directly. */
+const PROTECTED_MEDIA =
+  /\/api\/v1\/(?:jobs\/[^/]+\/media\/[^/?#]+|chat\/rooms\/[^/]+\/messages\/[^/?#]+\/media)/;
 const protectedCache = new Map<string, Promise<string>>();
 const protectedResolved = new Map<string, string>();
 
+function absoluteApiUri(uri: string): string {
+  if (/^https?:\/\//i.test(uri)) return uri;
+  if (!uri.startsWith('/api/v1/')) return uri;
+  const baseUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
+  if (!baseUrl) throw new Error('Set EXPO_PUBLIC_API_URL before loading protected media.');
+  return `${baseUrl}${uri}`;
+}
+
 export function isProtectedMediaUri(uri: string): boolean {
-  return PROTECTED_MEDIA.test(uri);
+  return PROTECTED_MEDIA.test(absoluteApiUri(uri));
 }
 
 /** The loaded local address of an attachment, when it has been loaded already. */
 export function cachedRequestMediaUri(uri: string): string | undefined {
-  return protectedResolved.get(uri);
+  return protectedResolved.get(absoluteApiUri(uri));
 }
 
 async function loadProtectedMedia(uri: string): Promise<string> {
@@ -118,20 +127,21 @@ async function loadProtectedMedia(uri: string): Promise<string> {
 }
 
 export async function resolveRequestMediaUri(uri: string): Promise<string> {
-  if (isProtectedMediaUri(uri)) {
-    let pending = protectedCache.get(uri);
+  const absoluteUri = absoluteApiUri(uri);
+  if (isProtectedMediaUri(absoluteUri)) {
+    let pending = protectedCache.get(absoluteUri);
     if (!pending) {
-      pending = loadProtectedMedia(uri).then((resolved) => {
-        protectedResolved.set(uri, resolved);
+      pending = loadProtectedMedia(absoluteUri).then((resolved) => {
+        protectedResolved.set(absoluteUri, resolved);
         return resolved;
       });
       // A failed load can be retried the next time the attachment is shown.
-      pending.catch(() => protectedCache.delete(uri));
-      protectedCache.set(uri, pending);
+      pending.catch(() => protectedCache.delete(absoluteUri));
+      protectedCache.set(absoluteUri, pending);
     }
     return pending;
   }
-  if (!uri.startsWith(WEB_MEDIA_PREFIX)) return uri;
+  if (!absoluteUri.startsWith(WEB_MEDIA_PREFIX)) return absoluteUri;
   const database = await openWebMediaDatabase();
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(WEB_STORE, 'readonly');

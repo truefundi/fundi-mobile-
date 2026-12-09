@@ -13,11 +13,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Feather, Ionicons } from '@expo/vector-icons';
+import { Ionicons } from '@expo/vector-icons';
 import { Button } from '@/components/ui/Button';
 import { useColors } from '@/hooks/useColors';
 import { notify, vibrate } from '@/lib/haptics';
-import type { JobRating, JobRatingState, RatingInput, RatingItem } from '@/lib/ratings-api';
+import type { JobRatingState, RatingInput, RatingItem } from '@/lib/ratings-api';
 
 const NATIVE_DRIVER = Platform.OS !== 'web';
 const SCORE_LABEL = ['Tap a star', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
@@ -79,7 +79,7 @@ function StarRow({
 
 /**
  * Sits where the composer was once the job is complete: invites the client to
- * rate, or shows their rating with a way to change it.
+ * rate, or shows their submitted rating.
  */
 export function RatingBar({
   technicianName,
@@ -134,16 +134,7 @@ export function RatingBar({
               </Text>
             </View>
           </View>
-          <Pressable
-            onPress={() => onRate()}
-            accessibilityRole="button"
-            accessibilityLabel="Edit your rating"
-            testID="rating-edit-button"
-            style={({ pressed }) => [styles.editBtn, { borderColor: colors.border, opacity: pressed ? 0.7 : 1 }]}
-          >
-            <Feather name="edit-2" size={14} color={colors.primary} />
-            <Text style={[styles.editLabel, { color: colors.primary }]}>Edit</Text>
-          </Pressable>
+          <Text style={[styles.submittedLabel, { color: colors.mutedForeground }]}>Submitted</Text>
         </View>
       ) : (
         <View style={styles.inviteRow}>
@@ -158,7 +149,7 @@ export function RatingBar({
   );
 }
 
-/** Bottom sheet for giving or changing a rating, one score per rating item. */
+/** Bottom sheet for giving a rating, one score per rating item. */
 export function RatingSheet({
   visible,
   technicianName,
@@ -172,7 +163,7 @@ export function RatingSheet({
   state: JobRatingState | null;
   initialScore?: number;
   onClose: () => void;
-  onSubmit: (input: RatingInput, existing: JobRating | null) => Promise<void>;
+  onSubmit: (input: RatingInput) => Promise<void>;
 }) {
   const colors = useColors();
   const existing = state?.rating ?? null;
@@ -241,7 +232,6 @@ export function RatingSheet({
     try {
       await onSubmit(
         { responses: items.map((item) => ({ itemId: item.id, score: scores[item.id] })), comment: comment.trim() || null },
-        existing,
       );
       void notify('success');
       onClose();
@@ -275,10 +265,10 @@ export function RatingSheet({
           <View style={styles.sheetHeader}>
             <View style={styles.flex1}>
               <Text style={[styles.sheetTitle, { color: colors.foreground }]}>
-                {existing ? 'Edit your rating' : `Rate ${name}`}
+                {existing ? 'Rating already submitted' : `Rate ${name}`}
               </Text>
               <Text style={[styles.sheetHint, { color: colors.mutedForeground }]}>
-                {existing ? 'Change any score or your comment.' : 'Your rating helps other clients choose well.'}
+                {existing ? 'Ratings cannot be changed after submission.' : 'Your rating helps other clients choose well.'}
               </Text>
             </View>
             <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close">
@@ -288,7 +278,7 @@ export function RatingSheet({
 
           <ScrollView style={styles.sheetBody} contentContainerStyle={{ paddingBottom: 6 }} keyboardShouldPersistTaps="handled">
             <View style={[styles.overall, { backgroundColor: colors.background, borderColor: colors.border }]}>
-              <StarRow value={average} size={38} onChange={setAll} label="Overall" testID="rating-overall" />
+              <StarRow value={average} size={38} onChange={existing ? undefined : setAll} label="Overall" testID="rating-overall" />
               <Text style={[styles.overallLabel, { color: average ? colors.foreground : colors.mutedForeground }]}>
                 {average ? `${average.toFixed(1)} · ${SCORE_LABEL[Math.round(average)]}` : SCORE_LABEL[0]}
               </Text>
@@ -311,7 +301,7 @@ export function RatingSheet({
                     value={scores[item.id] ?? 0}
                     size={22}
                     label={item.name}
-                    onChange={(score) => {
+                    onChange={existing ? undefined : (score) => {
                       setScores((current) => ({ ...current, [item.id]: score }));
                       setError(null);
                     }}
@@ -325,6 +315,7 @@ export function RatingSheet({
               onChangeText={setComment}
               maxLength={COMMENT_MAX}
               multiline
+              editable={!existing}
               placeholder="Add a comment (optional)"
               placeholderTextColor={colors.mutedForeground}
               style={[styles.comment, { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground }]}
@@ -334,10 +325,10 @@ export function RatingSheet({
 
           {error ? <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
           <Button
-            label={existing ? 'Save changes' : 'Submit rating'}
-            onPress={() => void submit()}
+            label={existing ? 'Close' : 'Submit rating'}
+            onPress={() => (existing ? onClose() : void submit())}
             loading={busy}
-            disabled={busy || items.length === 0}
+            disabled={busy || (!existing && items.length === 0)}
             testID="rating-submit-button"
           />
         </Animated.View>
@@ -357,8 +348,7 @@ const styles = StyleSheet.create({
   barHint: { fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 2 },
   barStars: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 },
   barScore: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
-  editBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, height: 36 },
-  editLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
+  submittedLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
   backdrop: { backgroundColor: 'rgba(0,0,0,0.5)' },
   sheet: {
     position: 'absolute',

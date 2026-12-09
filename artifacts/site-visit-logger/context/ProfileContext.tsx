@@ -53,13 +53,13 @@ function parse(raw: string | null): LocalProfile {
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const { account } = useAuth();
   const [local, setLocal] = useState<LocalProfile>({});
-  const phone = account?.phone ?? null;
+  const storageIdentity = account ? account.phone || account.id : null;
 
   useEffect(() => {
     let mounted = true;
     setLocal({});
-    if (!phone) return;
-    AsyncStorage.getItem(profileKey(phone))
+    if (!storageIdentity) return;
+    AsyncStorage.getItem(profileKey(storageIdentity))
       .then((raw) => {
         if (mounted) setLocal(parse(raw));
       })
@@ -67,17 +67,17 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     return () => {
       mounted = false;
     };
-  }, [phone]);
+  }, [storageIdentity]);
 
   /** Writes to disk first, so a failure leaves the screen as it was. */
   const write = useCallback(
     async (change: (current: LocalProfile) => LocalProfile) => {
-      if (!phone) throw new Error('Log in again to change your profile.');
+      if (!storageIdentity) throw new Error('Log in again to change your profile.');
       const next = change(local);
-      await AsyncStorage.setItem(profileKey(phone), JSON.stringify(next));
+      await AsyncStorage.setItem(profileKey(storageIdentity), JSON.stringify(next));
       setLocal(next);
     },
-    [local, phone],
+    [local, storageIdentity],
   );
 
   const preferences = useMemo<Preferences>(() => ({ ...DEFAULT_PREFERENCES, ...local.preferences }), [local.preferences]);

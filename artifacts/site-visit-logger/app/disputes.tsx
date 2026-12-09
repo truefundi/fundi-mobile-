@@ -13,7 +13,6 @@ import { useProfile } from '@/context/ProfileContext';
 import { useDisputes, type DisputeRecord } from '@/context/DisputeContext';
 import { ReportDisputeModal } from '@/components/dispute/ReportDisputeModal';
 import { DisputeDetailsModal } from '@/components/dispute/DisputeDetailsModal';
-import { type Job } from '@/constants/jobs';
 
 export default function DisputesScreen() {
   const colors = useColors();
@@ -21,7 +20,7 @@ export default function DisputesScreen() {
   const router = useRouter();
   const { disputes, getDisputeForJob } = useDisputes();
   const { jobs } = useFundi();
-  const { mine: technicianJobs, actingAsTechnician } = useWork();
+  const { cancelled: technicianCancelledJobs, actingAsTechnician } = useWork();
   const { profile } = useProfile();
 
   const isTechnician = actingAsTechnician;
@@ -37,9 +36,9 @@ export default function DisputesScreen() {
     agreedPrice?: number;
   } | null>(null);
 
-  // Pool of available jobs the user can report on
+  // Only cancelled jobs with an assigned technician can be reported.
   const availableJobs = isTechnician
-    ? technicianJobs.map((j) => ({
+    ? technicianCancelledJobs.filter((j) => j.status === 'CANCELLED').map((j) => ({
         id: j.id,
         reference: j.reference,
         service: j.service,
@@ -47,7 +46,7 @@ export default function DisputesScreen() {
         otherPhone: j.clientPhone || '',
         agreedPrice: j.agreedPrice,
       }))
-    : jobs.map((j) => ({
+    : jobs.filter((j) => j.status === 'CANCELLED' && j.technician).map((j) => ({
         id: j.id,
         reference: j.reference,
         service: j.service,
@@ -59,15 +58,6 @@ export default function DisputesScreen() {
   const handleStartReport = () => {
     if (availableJobs.length > 0) {
       setReportJob(availableJobs[0]);
-    } else {
-      // Create a fallback negotiation context so the user can report even before a job is booked
-      setReportJob({
-        id: `dispute_job_${Date.now()}`,
-        reference: `NEG-${Math.floor(1000 + Math.random() * 9000)}`,
-        service: 'Negotiation / Service Inquiry',
-        otherName: isTechnician ? 'Client' : 'Technician',
-        otherPhone: '',
-      });
     }
   };
 
@@ -76,9 +66,7 @@ export default function DisputesScreen() {
       eyebrow="Admin Dispute Settlement"
       title="Disputes & Disagreements"
       subtitle={
-        isTechnician
-          ? 'Report disagreements faced with clients during price negotiation, payment disputes, or safety concerns. The web admin will review your case.'
-          : 'Report issues faced while negotiating with a technician, bad service received, or pricing disagreements. The web admin will review your case.'
+        'Report a disagreement only for a cancelled job with an assigned technician. The web admin will review your case.'
       }
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/profile'))}
     >
@@ -104,12 +92,18 @@ export default function DisputesScreen() {
       </View>
 
       {/* Primary Action Button */}
-      <Button
-        label={isTechnician ? 'Report Issue with Client' : 'Report Issue with Technician'}
-        onPress={handleStartReport}
-        featherIcon="alert-triangle"
-        style={styles.actionBtn}
-      />
+      {availableJobs.length > 0 ? (
+        <Button
+          label={isTechnician ? 'Report Issue with Client' : 'Report Issue with Technician'}
+          onPress={handleStartReport}
+          featherIcon="alert-triangle"
+          style={styles.actionBtn}
+        />
+      ) : (
+        <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
+          You can report an issue after a cancelled job with an assigned technician.
+        </Text>
+      )}
 
       {/* Section Title */}
       <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
@@ -122,7 +116,7 @@ export default function DisputesScreen() {
           <Feather name="shield" size={36} color={colors.mutedForeground} style={{ marginBottom: 10 }} />
           <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No Active Disputes</Text>
           <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
-            If you encounter disagreement while negotiating price or receive bad service, tap the button above to alert the web admin.
+            New disagreements can be reported only for cancelled jobs with an assigned technician.
           </Text>
         </View>
       ) : (
