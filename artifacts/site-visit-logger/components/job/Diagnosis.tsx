@@ -7,38 +7,40 @@ import { StageScreen } from '@/components/ui/StageScreen';
 import { Timeline, type TimelineStep } from '@/components/ui/Timeline';
 import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 
 /** Spec 12 — the on-site inspection, tracked against the rest of the job. */
 export function Diagnosis({ job, onBack }: { job: Job; onBack?: () => void }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const complete = job.status === 'DIAGNOSIS_COMPLETE';
 
   const steps: TimelineStep[] = [
-    { label: 'Technician arrived', state: 'done' },
-    { label: 'Diagnosis in progress', state: complete ? 'done' : 'active' },
-    { label: 'Repair quote', state: complete ? 'active' : 'pending' },
-    { label: 'Your approval', state: 'pending' },
-    { label: 'Repair', state: 'pending' },
-    { label: 'Completion', state: 'pending' },
+    { label: t.job.technicianArrived, state: 'done' },
+    { label: t.job.stages.diagnosisInProgress, state: complete ? 'done' : 'active' },
+    { label: t.job.stages.repairQuote, state: complete ? 'active' : 'pending' },
+    { label: t.job.stages.yourApproval, state: 'pending' },
+    { label: t.job.stages.repair, state: 'pending' },
+    { label: t.job.stages.completion, state: 'pending' },
   ];
 
   return (
     <StageScreen
-      eyebrow="DIAGNOSIS"
-      title={complete ? 'Diagnosis completed' : 'Technician is diagnosing the problem'}
+      eyebrow={t.job.stages.diagnosisEyebrow}
+      title={complete ? t.job.diagnosisCompleted : t.job.stages.diagnosingTitle}
       subtitle={
         complete
-          ? 'Your repair quote is being prepared. It will arrive in a moment.'
-          : 'This usually takes a few minutes. You will get a written quote before any repair starts.'
+          ? t.job.stages.diagnosisDoneSubtitle
+          : t.job.stages.diagnosingSubtitle
       }
       onBack={onBack}
     >
-      <SectionCard title="Job progress">
+      <SectionCard title={t.job.jobProgress}>
         <Timeline steps={steps} />
       </SectionCard>
 
       {job.technician ? (
-        <SectionCard title="On site">
+        <SectionCard title={t.job.stages.onSite}>
           <View style={styles.row}>
             <ProfileAvatar
               uri={job.technician.avatarUrl || job.technician.photoUri}
@@ -55,7 +57,7 @@ export function Diagnosis({ job, onBack }: { job: Job; onBack?: () => void }) {
         </SectionCard>
       ) : null}
 
-      <SectionCard title="Reported problem">
+      <SectionCard title={t.job.stages.reportedProblem}>
         <Text style={[styles.problem, { color: colors.foreground }]}>{job.problem}</Text>
       </SectionCard>
     </StageScreen>

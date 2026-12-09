@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, type ReactNode } from 'react';
 import { Animated, Platform, StyleSheet, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 /**
@@ -31,7 +32,8 @@ type SkeletonProps = {
 };
 
 /** Pulses everything inside it and announces that the content is loading. */
-export function Skeleton({ label = 'Loading', children, style, testID }: SkeletonProps) {
+export function Skeleton({ label, children, style, testID }: SkeletonProps) {
+  const { t } = useLanguage();
   const pulse = useRef(new Animated.Value(0.45)).current;
   useEffect(() => {
     const useNativeDriver = Platform.OS !== 'web';
@@ -48,7 +50,7 @@ export function Skeleton({ label = 'Loading', children, style, testID }: Skeleto
   return (
     <Animated.View
       accessibilityRole="progressbar"
-      accessibilityLabel={label}
+      accessibilityLabel={label ?? t.common.loadingShort}
       testID={testID}
       style={[{ opacity: pulse }, style]}
     >

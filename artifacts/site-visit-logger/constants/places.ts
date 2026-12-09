@@ -1,4 +1,5 @@
 import { type Ionicons } from '@expo/vector-icons';
+import { tr } from '@/i18n';
 
 /** The kinds of place a customer can save. "Other" takes a name of their own. */
 export type PlaceKind = 'Home' | 'Work' | 'School' | 'Other';
@@ -23,13 +24,20 @@ export const PLACE_ICON: Record<PlaceKind, keyof typeof Ionicons.glyphMap> = {
   Other: 'location-outline',
 };
 
-/** One line under the type buttons, so the choice is never a guess. */
-export const PLACE_HINT: Record<PlaceKind, string> = {
-  Home: 'Where you live.',
-  Work: 'Your office, shop or workplace.',
-  School: "Your school, or your child's.",
-  Other: "Any other place, like a relative's house or a second home. Give it a name.",
-};
+/** One line under the type buttons, so the choice is never a guess. In the current language. */
+export function placeHint(kind: PlaceKind): string {
+  const text = tr().home;
+  switch (kind) {
+    case 'Home':
+      return text.placeHintHome;
+    case 'Work':
+      return text.placeHintWork;
+    case 'School':
+      return text.placeHintSchool;
+    default:
+      return text.placeHintOther;
+  }
+}
 
 /** Home, Work and School are one each, so "Home" always means one address; Other can repeat. */
 export function isSingleKind(kind: PlaceKind): boolean {

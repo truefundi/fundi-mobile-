@@ -1,5 +1,6 @@
 import { apiRequest, ApiRequestError } from '@/lib/api';
 import { cleanAndNormalizePhone } from '@/lib/auth-api';
+import { tr } from '@/i18n';
 
 export type BusinessType = 'INDIVIDUAL' | 'COMPANY';
 
@@ -37,18 +38,19 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** Problems the API would refuse, by field ('' when the field is fine). */
 export function companyIssues(draft: CompanyDraft): Partial<Record<keyof CompanyDraft, string>> {
   const issues: Partial<Record<keyof CompanyDraft, string>> = {};
+  const t = tr().work;
   const name = draft.name.trim();
   const location = draft.location.trim();
   const email = draft.email.trim();
-  if (name.length < 2) issues.name = 'Enter the company name.';
-  else if (name.length > 160) issues.name = 'Use at most 160 characters.';
-  if (location.length < 2) issues.location = 'Enter where the company is based.';
-  else if (location.length > 255) issues.location = 'Use at most 255 characters.';
-  if (!email) issues.email = 'Enter the company email.';
-  else if (!EMAIL.test(email) || email.length > 254) issues.email = 'Enter a valid email address.';
+  if (name.length < 2) issues.name = t.issueCompanyName;
+  else if (name.length > 160) issues.name = t.issueMaxChars(160);
+  if (location.length < 2) issues.location = t.issueCompanyLocation;
+  else if (location.length > 255) issues.location = t.issueMaxChars(255);
+  if (!email) issues.email = t.issueCompanyEmail;
+  else if (!EMAIL.test(email) || email.length > 254) issues.email = t.issueValidEmail;
   if (!RWANDA_PHONE.test(cleanAndNormalizePhone(draft.phoneNumber.trim())))
-    issues.phoneNumber = 'Enter a Rwandan number: 078, 079, 072 or 073 and seven digits.';
-  if (draft.description.trim().length > 2000) issues.description = 'Use at most 2000 characters.';
+    issues.phoneNumber = t.issueRwandanPhone;
+  if (draft.description.trim().length > 2000) issues.description = t.issueMaxChars(2000);
   return issues;
 }
 

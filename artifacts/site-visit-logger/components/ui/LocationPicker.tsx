@@ -16,6 +16,8 @@ import {
   type MapCoordinates,
 } from '@/components/ui/LocationPickerMap';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { tr } from '@/i18n';
 import { useColors } from '@/hooks/useColors';
 import { PLACE_ICON, type SavedPlace } from '@/constants/places';
 import {
@@ -57,10 +59,10 @@ function isCoordinateAddress(address: string): boolean {
 }
 
 async function describeCoordinates(position: MapCoordinates) {
-  if (Platform.OS === 'web') return 'Selected map location';
+  if (Platform.OS === 'web') return tr().common.selectedMapLocation;
   try {
     const [place] = await Location.reverseGeocodeAsync(position);
-    if (!place) return 'Selected map location';
+    if (!place) return tr().common.selectedMapLocation;
     const parts = [
       [place.streetNumber, place.street].filter(Boolean).join(' '),
       place.district,
@@ -68,9 +70,9 @@ async function describeCoordinates(position: MapCoordinates) {
       place.region,
     ].filter((part): part is string => !!part && part.trim().length > 0);
     const unique = parts.filter((part, index) => parts.indexOf(part) === index);
-    return unique.length ? unique.join(', ') : 'Selected map location';
+    return unique.length ? unique.join(', ') : tr().common.selectedMapLocation;
   } catch {
-    return 'Selected map location';
+    return tr().common.selectedMapLocation;
   }
 }
 
@@ -83,6 +85,7 @@ export function LocationPicker({
   hideMap = false,
 }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const { apiRequest, account } = useAuth();
   const storageKey = savedLocationsStorageKey(account?.id);
   const [query, setQuery] = useState(value.address);
@@ -229,7 +232,7 @@ export function LocationPicker({
             setSuggestionError(
               failure instanceof Error
                 ? failure.message
-                : 'Could not load matching places. Try again.',
+                : tr().common.couldNotLoadPlaces,
             );
           }
         })
@@ -267,7 +270,7 @@ export function LocationPicker({
     try {
       if (Platform.OS === 'web') {
         if (!navigator.geolocation) {
-          throw new Error('Current location is not available in this browser.');
+          throw new Error(t.common.locationNotInBrowser);
         }
         navigator.geolocation.getCurrentPosition(
           async (position) => {
@@ -280,7 +283,7 @@ export function LocationPicker({
             setIsLocating(false);
           },
           () => {
-            setError('Allow location access to use your current location.');
+            setError(t.common.allowLocationAccess);
             setIsLocating(false);
           },
         );
@@ -289,7 +292,7 @@ export function LocationPicker({
 
       const permission = await Location.requestForegroundPermissionsAsync();
       if (!permission.granted) {
-        throw new Error('Allow location access to use your current location.');
+        throw new Error(t.common.allowLocationAccess);
       }
       const current = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
@@ -304,7 +307,7 @@ export function LocationPicker({
       setError(
         failure instanceof Error
           ? failure.message
-          : 'We could not read your location. Try again.',
+          : t.common.couldNotReadLocation,
       );
     } finally {
       setIsLocating(false);
@@ -341,11 +344,11 @@ export function LocationPicker({
   const locateEnteredAddress = async () => {
     const address = value.address.trim();
     if (address.length < 3) {
-      setError('Enter an address with at least 3 characters first.');
+      setError(t.common.addressTooShort);
       return;
     }
     if (address.length > 200) {
-      setError('Shorten the address or choose an approximate pin on the map.');
+      setError(t.common.addressTooLong);
       return;
     }
     setError('');
@@ -359,8 +362,8 @@ export function LocationPicker({
     } catch (failure) {
       setError(
         failure instanceof Error
-          ? `No map point found. This address can still be saved and used. ${failure.message}`
-          : 'No map point found. This address can still be saved and used.',
+          ? `${t.common.noMapPointFound} ${failure.message}`
+          : t.common.noMapPointFound,
       );
     } finally {
       setIsResolvingAddress(false);
@@ -370,7 +373,7 @@ export function LocationPicker({
   const saveCurrentLocation = async () => {
     const address = value.address.trim();
     if (!address) {
-      setError('Enter an address before saving this location.');
+      setError(t.common.enterAddressBeforeSaving);
       return;
     }
     try {
@@ -381,8 +384,8 @@ export function LocationPicker({
     } catch (failure) {
       setError(
         failure instanceof Error
-          ? `Could not save this location. ${failure.message}`
-          : 'Could not save this location.',
+          ? `${t.common.couldNotSaveLocation} ${failure.message}`
+          : t.common.couldNotSaveLocation,
       );
     }
   };
@@ -452,8 +455,8 @@ export function LocationPicker({
       {!hideMap ? (
         <Text style={[styles.label, { color: colors.foreground }]}>
           {purpose === 'technician'
-            ? 'Search for your base location'
-            : 'Search for the service location'}
+            ? t.common.searchBaseLocation
+            : t.common.searchServiceLocation}
         </Text>
       ) : null}
       <View
@@ -464,7 +467,7 @@ export function LocationPicker({
       >
         <Ionicons name="location-outline" size={19} color={colors.primary} />
         <AppTextInput
-          accessibilityLabel={`Search ${purpose} location`}
+          accessibilityLabel={purpose === 'technician' ? t.common.searchTechnicianLocation : t.common.searchJobLocation}
           testID={`${purpose}-location-search`}
           value={query}
           onChangeText={(text) => {
@@ -479,7 +482,7 @@ export function LocationPicker({
           }}
           returnKeyType="search"
           maxLength={200}
-          placeholder="District, sector, or neighborhood"
+          placeholder={t.common.locationSearchPlaceholder}
           placeholderTextColor={colors.mutedForeground}
           style={[styles.searchInput, { color: colors.foreground }]}
         />
@@ -521,7 +524,7 @@ export function LocationPicker({
         </Text>
       ) : !hideMap && query.trim().length >= 3 && !isLoadingSuggestions ? (
         <Text style={[styles.helper, { color: colors.mutedForeground }]}>
-          No matching places found. Enter the address below or choose a map pin.
+          {t.common.noMatchingPlaces}
         </Text>
       ) : null}
       {!hideMap ? (
@@ -547,7 +550,7 @@ export function LocationPicker({
           <Ionicons name="navigate-outline" size={18} color={colors.primary} />
         )}
         <Text style={[styles.buttonText, { color: colors.primary }]}>
-          {isLocating ? 'Finding your location…' : 'Use current location'}
+          {isLocating ? t.common.findingYourLocation : t.common.useCurrentLocation}
         </Text>
       </Pressable>
 
@@ -558,7 +561,7 @@ export function LocationPicker({
               <View style={[styles.webMapFallback, { backgroundColor: colors.secondary }]}>
                 <Ionicons name="map-outline" size={24} color={colors.primary} />
                 <Text style={[styles.helper, { color: colors.foreground }]}>
-                  Search for a place, use your current location, or locate the address below.
+                  {t.common.webMapHint}
                 </Text>
               </View>
             ) : (
@@ -575,20 +578,20 @@ export function LocationPicker({
           </View>
           <Text style={[styles.helper, { color: colors.mutedForeground }]}>
             {coordinates
-              ? `Map pin selected · ${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}`
-              : 'Tap the map to set an approximate location.'}
+              ? t.common.mapPinSelected(coordinates.latitude.toFixed(5), coordinates.longitude.toFixed(5))
+              : t.common.tapMapHint}
           </Text>
 
           <Text style={[styles.label, { color: colors.foreground }]}>
             {purpose === 'technician'
-              ? 'Base address and directions'
-              : 'Address and directions'}
+              ? t.common.baseAddressAndDirections
+              : t.common.addressAndDirections}
           </Text>
           <AppTextInput
             accessibilityLabel={
               purpose === 'technician'
-                ? 'Technician base address'
-                : 'Service address'
+                ? t.common.technicianBaseAddress
+                : t.common.serviceAddress
             }
             testID={`${purpose}-location-address`}
             value={value.address}
@@ -601,7 +604,7 @@ export function LocationPicker({
               onChange({ address, latitude: null, longitude: null });
             }}
             maxLength={255}
-            placeholder="District, sector, or nearby landmark"
+            placeholder={t.common.addressPlaceholder}
             placeholderTextColor={colors.mutedForeground}
             style={[
               styles.addressInput,
@@ -628,7 +631,7 @@ export function LocationPicker({
                 <ActivityIndicator size="small" color={colors.primaryForeground} />
               ) : null}
               <Text style={[styles.actionText, { color: colors.primaryForeground }]}>
-                {isResolvingAddress ? 'Locating…' : 'Locate entered address'}
+                {isResolvingAddress ? t.common.locating : t.common.locateEnteredAddress}
               </Text>
             </Pressable>
             <Pressable
@@ -641,13 +644,12 @@ export function LocationPicker({
               ]}
             >
               <Text style={[styles.actionText, { color: colors.foreground }]}>
-                Add to saved locations
+                {t.common.addToSavedLocations}
               </Text>
             </Pressable>
           </View>
           <Text style={[styles.helper, { color: colors.mutedForeground }]}>
-            Saved locations stay on this device for future technician applications
-            and job requests.
+            {t.common.savedLocationsHint}
           </Text>
         </>
       ) : null}
@@ -655,7 +657,7 @@ export function LocationPicker({
       {savedLocations.length > 0 ? (
         <View style={styles.savedLocations}>
           <Text style={[styles.label, { color: colors.foreground }]}>
-            Saved and recent locations
+            {t.common.savedAndRecentLocations}
           </Text>
           {savedLocations.map((location, index) => (
             <Pressable

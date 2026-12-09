@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { formatSeconds, useSecondsUntil } from '@/hooks/useCountdown';
 import { Button } from '@/components/ui/Button';
+import { useLanguage } from '@/context/LanguageContext';
 import type { Lifecycle, LifecycleStep } from '@/lib/job-lifecycle';
 
 type Props = {
@@ -30,6 +31,7 @@ const PANEL_HEIGHT = 132;
  */
 export function JobProgressStepper({ lifecycle, expanded, actionLabel, onAction, actionBusy, secondaryLabel, onSecondary }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const open = useRef(new Animated.Value(expanded ? 1 : 0)).current;
 
   useEffect(() => {
@@ -54,7 +56,7 @@ export function JobProgressStepper({ lifecycle, expanded, actionLabel, onAction,
   const hasSecondary = Boolean(secondaryLabel && onSecondary);
   const agreed =
     lifecycle.isPriceAgreed && lifecycle.agreedAmount
-      ? `Agreed ${lifecycle.currency} ${lifecycle.agreedAmount.toLocaleString()} · `
+      ? `${t.chat.agreedAmountPrefix(`${lifecycle.currency} ${lifecycle.agreedAmount.toLocaleString()}`)} · `
       : '';
   // The client's confirmation window, ticking down (the job completes on its own at 0).
   const secondsLeft = useSecondsUntil(lifecycle.completionDueAt);
@@ -62,8 +64,8 @@ export function JobProgressStepper({ lifecycle, expanded, actionLabel, onAction,
     secondsLeft === null
       ? ''
       : secondsLeft > 0
-        ? ` It completes on its own in ${formatSeconds(secondsLeft)}.`
-        : ' Completing now…';
+        ? ` ${t.chat.completesOnItsOwn(formatSeconds(secondsLeft))}`
+        : ` ${t.chat.completingNow}`;
 
   return (
     <View testID="job-progress-stepper">
@@ -94,7 +96,7 @@ export function JobProgressStepper({ lifecycle, expanded, actionLabel, onAction,
               const next = lifecycle.steps[index + 1];
               return (
                 <React.Fragment key={step.key}>
-                  <View style={styles.step} accessibilityLabel={`${step.label}: ${step.state}`}>
+                  <View style={styles.step} accessibilityLabel={`${step.label}: ${t.chat.stepState[step.state]}`}>
                     <StepDot state={step.state} color={color} index={index} open={open} cardColor={colors.card} />
                     <Text
                       numberOfLines={2}
@@ -288,6 +290,7 @@ export function ProgressToggle({
   lifecycle: Lifecycle;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const spin = useRef(new Animated.Value(expanded ? 1 : 0)).current;
   useEffect(() => {
     Animated.spring(spin, { toValue: expanded ? 1 : 0, friction: 7, tension: 80, useNativeDriver: false }).start();
@@ -298,7 +301,7 @@ export function ProgressToggle({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={expanded ? 'Hide job progress' : 'Show job progress'}
+      accessibilityLabel={expanded ? t.chat.hideJobProgress : t.chat.showJobProgress}
       accessibilityState={{ expanded }}
       onPress={onPress}
       testID="chat-progress-toggle"

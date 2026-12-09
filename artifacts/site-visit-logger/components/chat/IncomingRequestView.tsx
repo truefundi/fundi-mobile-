@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 import { RequestCard, type RequestSummary } from '@/components/chat/RequestCard';
+import { useLanguage } from '@/context/LanguageContext';
+import { tr } from '@/i18n';
 import { jobMediaUrl, type TechnicianOfferItem } from '@/lib/jobs-api';
 
 /** Seconds until the request goes back to the client, ticking every second. */
@@ -28,6 +30,7 @@ export function formatCountdown(secondsLeft: number | null) {
 /** The request card contents for a request routed to the technician but not accepted yet. */
 export function buildOfferSummary(offer: TechnicianOfferItem): RequestSummary {
   const job = offer.job;
+  const text = tr().chat;
   return {
     jobId: job.id,
     service: job.service,
@@ -41,7 +44,7 @@ export function buildOfferSummary(offer: TechnicianOfferItem): RequestSummary {
     videos: job.media.filter((m) => m.type === 'VIDEO').map(jobMediaUrl),
     documents: job.media
       .filter((m) => m.type === 'DOCUMENT' || m.type === 'VOICE_NOTE')
-      .map((m, i) => ({ url: jobMediaUrl(m), label: m.type === 'VOICE_NOTE' ? `Voice note ${i + 1}` : `Document ${i + 1}` })),
+      .map((m, i) => ({ url: jobMediaUrl(m), label: m.type === 'VOICE_NOTE' ? text.voiceNoteNumbered(i + 1) : text.documentNumbered(i + 1) })),
     bookingFeePaid: true,
     bookingFee: null,
   };
@@ -63,7 +66,8 @@ type Props = {
  */
 export function IncomingRequestIntro({ offer, secondsLeft, accepted, onPreviewImage }: Props) {
   const colors = useColors();
-  const clientName = offer.customer?.fullName?.trim() || 'New client';
+  const { t } = useLanguage();
+  const clientName = offer.customer?.fullName?.trim() || t.chat.newClient;
   const job = offer.job;
   const expired = !accepted && secondsLeft === 0;
   const countdown = formatCountdown(secondsLeft);
@@ -84,11 +88,11 @@ export function IncomingRequestIntro({ offer, secondsLeft, accepted, onPreviewIm
         <View style={[styles.bubble, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.bubbleName, { color: colors.primary }]}>{clientName}</Text>
           <Text style={[styles.bubbleText, { color: colors.foreground }]}>
-            Hi, I need help with {job.service.toLowerCase()}. {job.description}
+            {t.chat.incomingGreeting(job.service.toLowerCase())} {job.description}
           </Text>
           <Text style={[styles.bubbleMeta, { color: colors.mutedForeground }]}>
             📍 {job.locationAddress}
-            {distanceKm ? ` · ${distanceKm} km from you` : ''}
+            {distanceKm ? ` · ${t.chat.kmFromYou(distanceKm)}` : ''}
           </Text>
         </View>
       </View>
@@ -98,10 +102,10 @@ export function IncomingRequestIntro({ offer, secondsLeft, accepted, onPreviewIm
           <Ionicons name={expired ? 'alert-circle-outline' : 'time-outline'} size={16} color={expired ? colors.destructive : colors.warning} />
           <Text style={[styles.timerText, { color: colors.foreground }]}>
             {expired
-              ? 'This request expired before it was answered.'
+              ? t.chat.requestExpired
               : countdown
-                ? `Respond within ${countdown} or the request goes back to the client.`
-                : 'Respond soon or the request goes back to the client.'}
+                ? t.chat.respondWithin(countdown)
+                : t.chat.respondSoon}
           </Text>
         </View>
       )}

@@ -24,6 +24,7 @@ import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useTheme } from '@/context/ThemeContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { localeTag } from '@/i18n';
 import { useFloatingActionVisibility } from '@/hooks/useFloatingActionVisibility';
 import { useTabScreenPadding } from '@/hooks/useTabScreenPadding';
 import { useAuth } from '@/context/AuthContext';
@@ -66,7 +67,7 @@ export default function HomeScreen({
   onPressSos,
 }: HomeScreenProps = {}) {
   const colors = useColors();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const bottomPadding = useTabScreenPadding();
   // Card widths are computed from the real screen width rather than percentages,
   // which overflowed once the gaps were added and broke the grid on most phones.
@@ -167,7 +168,7 @@ export default function HomeScreen({
           <View style={[styles.searchBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Feather name="search" size={19} color={colors.mutedForeground} />
             <TextInput
-              accessibilityLabel="Search jobs"
+              accessibilityLabel={t.home.searchJobsA11y}
               testID="home-job-search-input"
               value={jobQuery}
               onChangeText={setJobQuery}
@@ -191,7 +192,7 @@ export default function HomeScreen({
               {!hideBot && !hideFloatingActions ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Ask TapFundi AI Assistant"
+                  accessibilityLabel={t.home.askAssistantA11y}
                   testID="home-ai-assistant-button"
                   onPress={onPressBot ?? (() => router.push('/chatbot'))}
                   style={({ pressed }) => [
@@ -217,28 +218,28 @@ export default function HomeScreen({
             {mine.length > 0 ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Back to your technician jobs"
+                accessibilityLabel={t.home.backToJobsA11y}
                 testID="home-open-work-button"
                 onPress={() => {
                   setSwitchError(null);
                   setMode('working').catch((error: unknown) =>
-                    setSwitchError(error instanceof Error ? error.message : 'Could not switch to working mode.'),
+                    setSwitchError(error instanceof Error ? error.message : t.home.couldNotSwitchToWorking),
                   );
                 }}
                 style={({ pressed }) => [styles.activeCard, { backgroundColor: colors.card, borderColor: colors.warning, opacity: pressed ? 0.8 : 1 }]}
               >
                 <Ionicons name="alert-circle" size={26} color={colors.warning} />
                 <View style={styles.activeCopy}>
-                  <Text style={[styles.activeKicker, { color: colors.warning }]}>STILL WORKING</Text>
+                  <Text style={[styles.activeKicker, { color: colors.warning }]}>{t.home.stillWorkingKicker}</Text>
                   <Text style={[styles.activeTitle, { color: colors.foreground }]}>
-                    {mine.length === 1 ? '1 technician job is open' : `${mine.length} technician jobs are open`}
+                    {t.home.openTechnicianJobs(mine.length)}
                   </Text>
                   <Text style={[styles.approvedHint, { color: switchError ? colors.destructive : colors.mutedForeground }]}>
-                    {switchError ?? 'You can hire while it runs. Switch back any time to carry on.'}
+                    {switchError ?? t.home.hireWhileWorking}
                   </Text>
                 </View>
                 <View style={[styles.activeOpen, { backgroundColor: colors.secondary }]}>
-                  <Text style={[styles.activeOpenText, { color: colors.primary }]}>Jobs</Text>
+                  <Text style={[styles.activeOpenText, { color: colors.primary }]}>{t.tabJobs}</Text>
                   <Ionicons name="chevron-forward" size={16} color={colors.primary} />
                 </View>
               </Pressable>
@@ -246,25 +247,25 @@ export default function HomeScreen({
             {canStartWorking ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Start working"
+                accessibilityLabel={t.home.startWorkingA11y}
                 testID="home-start-working-button"
                 onPress={() => {
                   setSwitchError(null);
                   setMode('working').catch((error: unknown) =>
-                    setSwitchError(error instanceof Error ? error.message : 'Could not switch to working mode.'),
+                    setSwitchError(error instanceof Error ? error.message : t.home.couldNotSwitchToWorking),
                   );
                 }}
                 style={({ pressed }) => [styles.activeCard, { backgroundColor: colors.card, borderColor: colors.success, opacity: pressed ? 0.8 : 1 }]}
               >
                 <View style={styles.activeCopy}>
-                  <Text style={[styles.activeKicker, { color: colors.success }]}>APPLICATION APPROVED</Text>
-                  <Text style={[styles.activeTitle, { color: colors.foreground }]}>You can now take jobs</Text>
+                  <Text style={[styles.activeKicker, { color: colors.success }]}>{t.home.applicationApprovedKicker}</Text>
+                  <Text style={[styles.activeTitle, { color: colors.foreground }]}>{t.home.canNowTakeJobs}</Text>
                   <Text style={[styles.approvedHint, { color: switchError ? colors.destructive : colors.mutedForeground }]}>
-                    {switchError ?? 'Switch to working mode to receive requests.'}
+                    {switchError ?? t.home.switchToWorkingHint}
                   </Text>
                 </View>
                 <View style={[styles.activeOpen, { backgroundColor: colors.secondary }]}>
-                  <Text style={[styles.activeOpenText, { color: colors.primary }]}>Start</Text>
+                  <Text style={[styles.activeOpenText, { color: colors.primary }]}>{t.home.start}</Text>
                   <Ionicons name="chevron-forward" size={16} color={colors.primary} />
                 </View>
               </Pressable>
@@ -274,27 +275,27 @@ export default function HomeScreen({
             ) : activeJob ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Open your ${activeJob.service} job`}
+                accessibilityLabel={t.home.openJobA11y(activeJob.service)}
                 testID="home-active-job-button"
                 onPress={() => openClientJob(router, activeJob)}
                 style={({ pressed }) => [styles.activeCard, { backgroundColor: colors.card, borderColor: colors.primary, opacity: pressed ? 0.8 : 1 }]}
               >
                 <View style={styles.activeCopy}>
-                  <Text style={[styles.activeKicker, { color: colors.primary }]}>JOB IN PROGRESS</Text>
+                  <Text style={[styles.activeKicker, { color: colors.primary }]}>{t.home.jobInProgressKicker}</Text>
                   <Text style={[styles.activeTitle, { color: colors.foreground }]} numberOfLines={1}>{activeJob.service}</Text>
                   <View style={styles.activeBadgeRow}>
                     <StatusBadge status={activeJob.status} />
                   </View>
                 </View>
                 <View style={[styles.activeOpen, { backgroundColor: colors.secondary }]}>
-                  <Text style={[styles.activeOpenText, { color: colors.primary }]}>Open</Text>
+                  <Text style={[styles.activeOpenText, { color: colors.primary }]}>{t.home.open}</Text>
                   <Ionicons name="chevron-forward" size={16} color={colors.primary} />
                 </View>
               </Pressable>
             ) : null}
 
               {isSearching ? null : isLoading ? (
-                <SkeletonBanner label="Loading offers" testID="ads-loading" />
+                <SkeletonBanner label={t.home.loadingOffers} testID="ads-loading" />
               ) : ads && ads.length > 0 ? (
                 <AdsCarousel ads={ads} />
             ) : (
@@ -304,9 +305,9 @@ export default function HomeScreen({
             <View style={styles.sectionHeader}>
               <Text style={[styles.sectionTitle, { color: colors.foreground }]} numberOfLines={1}>
                 {hasQuery
-                  ? `Results for "${search.query.trim()}"`
+                  ? t.home.resultsFor(search.query.trim())
                   : isSearching
-                    ? `${shownServices.length} service${shownServices.length === 1 ? '' : 's'}`
+                    ? t.home.serviceCount(shownServices.length)
                     : t.whatServiceDoYouNeed}
               </Text>
               <Pressable onPress={() => router.navigate('/services')} testID="see-all-services-button" hitSlop={10}>
@@ -319,8 +320,8 @@ export default function HomeScreen({
                 title={search.filterCount ? t.noServiceMatchesFilters : t.noServiceMatchesThat}
                 text={
                   search.filterCount
-                    ? 'Loosen a filter, or describe the problem in a general request and we will match you with the right technician.'
-                    : 'Describe the problem in a general request and we will match you with the right technician.'
+                    ? t.home.noMatchFiltersText
+                    : t.home.noMatchText
                 }
                 action={{ label: t.startGeneralRequest, onPress: () => requestService('General Maintenance'), testID: 'home-search-general-request' }}
               />
@@ -355,7 +356,7 @@ export default function HomeScreen({
                       <Pressable
                         key={job.id}
                         accessibilityRole="button"
-                        accessibilityLabel={`Open ${job.service}`}
+                        accessibilityLabel={t.home.openServiceA11y(job.service)}
                         testID={`home-recent-${job.reference}`}
                         onPress={() => router.push(`/job/${job.id}`)}
                         style={({ pressed }) => [styles.recentCard, { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.75 : 1 }]}
@@ -366,7 +367,7 @@ export default function HomeScreen({
                         <View style={styles.recentCopy}>
                           <Text style={[styles.recentTitle, { color: colors.foreground }]} numberOfLines={1}>{job.service}</Text>
                           <Text style={[styles.recentMeta, { color: colors.mutedForeground }]} numberOfLines={1}>
-                            {job.technician?.name ?? 'Unmatched'} Â· Completed
+                            {job.technician?.name ?? t.home.unmatched} · {t.completed}
                           </Text>
                         </View>
                         <View style={styles.recentAmount}>
@@ -374,7 +375,7 @@ export default function HomeScreen({
                             {formatMoney(repairTotal(job) > 0 ? repairTotal(job) : (job.bookingFee?.amount ?? getServiceBookingFee(job.service)))}
                           </Text>
                           <Text style={[styles.recentMeta, { color: colors.mutedForeground }]}>
-                            {new Date(job.completedAt ?? job.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                            {new Date(job.completedAt ?? job.createdAt).toLocaleDateString(localeTag(language), { month: 'short', day: 'numeric' })}
                           </Text>
                         </View>
                       </Pressable>

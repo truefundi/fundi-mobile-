@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { resolveServiceCategoryId } from '@/lib/categories-api';
 import { fetchPaymentQuote, type BookingRequestType, type PaymentQuote } from '@/lib/payments-api';
+import { tr } from '@/i18n';
 
 /**
  * Loads what the API will charge for booking a service: the base fee plus any
@@ -33,7 +34,7 @@ export function usePaymentQuote(params: {
         if (!cancelled) setQuote(next);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load the booking price.');
+        if (!cancelled) setError(err instanceof Error ? err.message : tr().booking.hooks.quoteFailed);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

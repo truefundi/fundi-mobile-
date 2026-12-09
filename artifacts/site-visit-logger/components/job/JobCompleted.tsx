@@ -7,20 +7,23 @@ import { MoneyRow } from '@/components/ui/MoneyRow';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
+import { localeTag } from '@/i18n';
 import { useRequestMediaUri } from '@/hooks/useRequestMediaUri';
 
 /** Spec 16 — the repair is done and the balance is ready to settle. */
 export function JobCompleted({ job, onContinue, onBack }: { job: Job; onContinue: () => void; onBack?: () => void }) {
   const colors = useColors();
+  const { t, language } = useLanguage();
   const finishedAt = new Date(job.statusSince);
   const photoUri = useRequestMediaUri(job.photoUri ?? '');
 
   return (
     <StageScreen
-      eyebrow="COMPLETED"
-      title="Job completed"
+      eyebrow={t.job.completedEyebrow}
+      title={t.job.jobCompleted}
       onBack={onBack}
-      footer={<Button label="Continue to payment" onPress={onContinue} testID="completed-continue-button" />}
+      footer={<Button label={t.job.continueToPayment} onPress={onContinue} testID="completed-continue-button" />}
     >
       <View style={styles.hero}>
         <View style={[styles.iconRing, { borderColor: colors.successMuted }]}>
@@ -30,27 +33,27 @@ export function JobCompleted({ job, onContinue, onBack }: { job: Job; onContinue
         </View>
       </View>
 
-      <SectionCard title="Service summary">
-        <MoneyRow label="Service" value={job.service} />
-        <MoneyRow label="Technician" value={job.technician?.name ?? '—'} />
+      <SectionCard title={t.job.stages.serviceSummary}>
+        <MoneyRow label={t.job.service} value={job.service} />
+        <MoneyRow label={t.job.technician} value={job.technician?.name ?? '—'} />
         <MoneyRow
-          label="Completed"
-          value={finishedAt.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+          label={t.job.stages.completed}
+          value={finishedAt.toLocaleString(localeTag(language), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
         />
-        <MoneyRow label="Job ID" value={job.reference} />
+        <MoneyRow label={t.job.jobId} value={job.reference} />
       </SectionCard>
 
-      <SectionCard title="Work done">
+      <SectionCard title={t.job.stages.workDone}>
         <Text style={[styles.diagnosis, { color: colors.foreground }]}>{job.quote?.diagnosis}</Text>
         {job.additionalWork ? (
           <Text style={[styles.extra, { color: colors.mutedForeground }]}>
-            {job.additionalWorkApproved ? 'Plus approved extra work: ' : 'Extra work declined: '}
+            {job.additionalWorkApproved ? t.job.stages.plusApprovedExtra : t.job.stages.extraDeclined}
             {job.additionalWork.reason}
           </Text>
         ) : null}
       </SectionCard>
 
-      <SectionCard title="Before & after">
+      <SectionCard title={t.job.stages.beforeAfter}>
         <View style={styles.photoRow}>
           <View style={styles.photo}>
             {photoUri ? (
@@ -60,22 +63,22 @@ export function JobCompleted({ job, onContinue, onBack }: { job: Job; onContinue
                 <Ionicons name="image-outline" size={20} color={colors.mutedForeground} />
               </View>
             )}
-            <Text style={[styles.photoLabel, { color: colors.mutedForeground }]}>Before</Text>
+            <Text style={[styles.photoLabel, { color: colors.mutedForeground }]}>{t.job.stages.before}</Text>
           </View>
           <View style={styles.photo}>
             <View style={[styles.photoEmpty, { backgroundColor: colors.muted, borderColor: colors.border }]}>
               <Ionicons name="camera-outline" size={20} color={colors.mutedForeground} />
             </View>
-            <Text style={[styles.photoLabel, { color: colors.mutedForeground }]}>After · your technician adds this</Text>
+            <Text style={[styles.photoLabel, { color: colors.mutedForeground }]}>{t.job.stages.afterTechAdds}</Text>
           </View>
         </View>
       </SectionCard>
 
-      <SectionCard title="Amount">
-        <MoneyRow label="Repair total" value={formatMoney(repairTotal(job))} />
-        <MoneyRow label="Booking fee paid" value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} credit />
+      <SectionCard title={t.job.stages.amount}>
+        <MoneyRow label={t.job.repairTotal} value={formatMoney(repairTotal(job))} />
+        <MoneyRow label={t.job.bookingFeePaid} value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} credit />
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
-        <MoneyRow label="Balance to settle" value={formatMoney(balanceDue(job))} strong />
+        <MoneyRow label={t.job.stages.balanceToSettle} value={formatMoney(balanceDue(job))} strong />
       </SectionCard>
     </StageScreen>
   );

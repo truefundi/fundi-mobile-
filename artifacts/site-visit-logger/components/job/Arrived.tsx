@@ -6,14 +6,16 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { TechnicianCard } from '@/components/ui/TechnicianCard';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 
 /** Spec 11 — arrival confirmation, shown briefly before diagnosis starts. */
 export function Arrived({ job, onBack }: { job: Job; onBack?: () => void }) {
   const colors = useColors();
+  const { t } = useLanguage();
   if (!job.technician) return null;
 
   return (
-    <StageScreen eyebrow="ARRIVED" title="Your technician has arrived" onBack={onBack}>
+    <StageScreen eyebrow={t.job.stages.arrivedEyebrow} title={t.job.stages.arrivedTitle} onBack={onBack}>
       <View style={styles.hero}>
         <View style={[styles.iconRing, { borderColor: colors.successMuted }]}>
           <View style={[styles.iconCore, { backgroundColor: colors.success }]}>
@@ -25,10 +27,9 @@ export function Arrived({ job, onBack }: { job: Job; onBack?: () => void }) {
       <TechnicianCard requestId={job.id} technician={job.technician} compact />
 
       <SectionCard>
-        <Text style={[styles.next, { color: colors.foreground }]}>Diagnosis will begin shortly.</Text>
+        <Text style={[styles.next, { color: colors.foreground }]}>{t.job.stages.diagnosisSoon}</Text>
         <Text style={[styles.nextText, { color: colors.mutedForeground }]}>
-          {job.technician.name.split(' ')[0]} will inspect the problem and send you a written diagnosis with a repair
-          quote. You approve the cost before any repair work starts.
+          {t.job.stages.inspectText(job.technician.name.split(' ')[0])}
         </Text>
       </SectionCard>
     </StageScreen>

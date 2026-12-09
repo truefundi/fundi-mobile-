@@ -1,10 +1,13 @@
 import React, { useRef } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 export type DialogAction = {
   label: string;
+  /** Stable name for tests; defaults from the style or the label. Labels change with the language, this does not. */
+  id?: string;
   /** 'cancel' closes the dialog only; 'destructive' paints the action red. */
   style?: 'default' | 'cancel' | 'destructive';
   onPress?: () => void;
@@ -28,18 +31,19 @@ type Props = {
  */
 export function ActionDialog({ request, onClose }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   // Keep the last content while the dialog fades out, so it never redraws empty.
   const lastRequest = useRef<DialogRequest | null>(null);
   if (request) lastRequest.current = request;
   const shown = request ?? lastRequest.current;
-  const actions = shown?.actions.length ? shown.actions : [{ label: 'OK', style: 'cancel' as const }];
+  const actions = shown?.actions.length ? shown.actions : [{ label: t.common.ok, id: 'ok', style: 'cancel' as const }];
   // Primary actions first, the cancel action last.
   const ordered = [...actions.filter((a) => a.style !== 'cancel'), ...actions.filter((a) => a.style === 'cancel')];
 
   return (
     <Modal visible={Boolean(request)} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={onClose} style={StyleSheet.absoluteFill} />
+        <Pressable accessibilityRole="button" accessibilityLabel={t.common.dismiss} onPress={onClose} style={StyleSheet.absoluteFill} />
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]} testID="action-dialog">
           <Text style={[styles.title, { color: colors.foreground }]}>{shown?.title}</Text>
           {shown?.message ? (
@@ -52,7 +56,7 @@ export function ActionDialog({ request, onClose }: Props) {
                 label={action.label}
                 size="small"
                 variant={action.style === 'cancel' || (index > 0 && action.style !== 'destructive') ? 'outline' : undefined}
-                testID={`dialog-action-${action.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                testID={`dialog-action-${action.id ?? (action.style === 'cancel' ? 'cancel' : action.label.toLowerCase().replace(/[^a-z0-9]+/g, '-'))}`}
                 style={
                   action.style === 'destructive'
                     ? { backgroundColor: colors.destructive, borderColor: colors.destructive }

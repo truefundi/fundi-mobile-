@@ -6,6 +6,7 @@ import { profileKey } from '@/constants/storage';
 import { type Account, useAuth } from '@/context/AuthContext';
 import { deleteMyAvatar, resolveServerAssetUrl, uploadMyAvatar } from '@/lib/auth-api';
 import { setHapticsEnabled } from '@/lib/haptics';
+import { tr } from '@/i18n';
 
 /** What the customer changed on this device. Anything missing falls back to the server's account. */
 type LocalProfile = {
@@ -72,7 +73,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   /** Writes to disk first, so a failure leaves the screen as it was. */
   const write = useCallback(
     async (change: (current: LocalProfile) => LocalProfile) => {
-      if (!phone) throw new Error('Log in again to change your profile.');
+      if (!phone) throw new Error(tr().home.logInAgainToChange);
       const next = change(local);
       await AsyncStorage.setItem(profileKey(phone), JSON.stringify(next));
       setLocal(next);
@@ -89,9 +90,9 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const updateProfile = useCallback(
     async (changes: ProfileChanges) => {
       const name = normaliseName(changes.name);
-      if (!name) throw new Error('Enter your full name, first and last.');
+      if (!name) throw new Error(tr().home.profileNameRequired);
       const location = changes.location.trim().replace(/\s+/g, ' ');
-      if (location.length < 2) throw new Error('Enter the area you usually need services in.');
+      if (location.length < 2) throw new Error(tr().home.profileAreaRequired);
 
       let persistedPhotoUri = changes.photoUri;
       const isLocalFile =

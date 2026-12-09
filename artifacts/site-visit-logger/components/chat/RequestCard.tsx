@@ -10,6 +10,8 @@ import type { BackendChatRoom } from '@/lib/chat-rooms-api';
 import type { BackendConversation } from '@/lib/conversations-api';
 import { jobMediaUrl, type BackendJob } from '@/lib/jobs-api';
 import { cachedRequestMediaUri } from '@/lib/requestMedia';
+import { useLanguage } from '@/context/LanguageContext';
+import { localeTag, tr } from '@/i18n';
 import type { RequestResponseBadge } from '@/lib/job-lifecycle';
 
 /** Everything the request card and its details modal show, merged from backend records. */
@@ -36,9 +38,10 @@ export function buildRequestSummary(
   room: BackendChatRoom | null,
 ): RequestSummary {
   const media = job?.media ?? [];
+  const text = tr().chat;
   return {
     jobId,
-    service: job?.service || conversation?.request.service || room?.job.service || 'Service request',
+    service: job?.service || conversation?.request.service || room?.job.service || text.serviceRequest,
     description: job?.description || conversation?.request.description || room?.job.description || '',
     address: job?.location.address || conversation?.request.locationAddress || null,
     latitude: job?.location.latitude ?? conversation?.request.latitude,
@@ -49,18 +52,18 @@ export function buildRequestSummary(
     videos: media.filter((m) => m.type === 'VIDEO').map(jobMediaUrl),
     documents: media
       .filter((m) => m.type === 'DOCUMENT' || m.type === 'VOICE_NOTE')
-      .map((m, i) => ({ url: jobMediaUrl(m), label: m.type === 'VOICE_NOTE' ? `Voice note ${i + 1}` : `Document ${i + 1}` })),
+      .map((m, i) => ({ url: jobMediaUrl(m), label: m.type === 'VOICE_NOTE' ? text.voiceNoteNumbered(i + 1) : text.documentNumbered(i + 1) })),
     bookingFeePaid: Boolean(job?.bookingPayment),
     bookingFee: job?.bookingPayment ? { amount: job.bookingPayment.amount, currency: job.bookingPayment.currency } : null,
   };
 }
 
-const BADGE_COPY: Record<RequestResponseBadge, { label: string; icon: keyof typeof Ionicons.glyphMap }> = {
-  pending: { label: 'Pending', icon: 'time-outline' },
-  accepted: { label: 'Accepted', icon: 'checkmark-circle-outline' },
-  denied: { label: 'Denied', icon: 'close-circle-outline' },
-  cancelled: { label: 'Cancelled', icon: 'ban-outline' },
-  completed: { label: 'Completed', icon: 'trophy-outline' },
+const BADGE_ICON: Record<RequestResponseBadge, keyof typeof Ionicons.glyphMap> = {
+  pending: 'time-outline',
+  accepted: 'checkmark-circle-outline',
+  denied: 'close-circle-outline',
+  cancelled: 'ban-outline',
+  completed: 'trophy-outline',
 };
 
 function MediaImage({ uri, style, fallbackIcon }: { uri: string; style: object; fallbackIcon: string }) {
@@ -94,6 +97,8 @@ type Props = {
  */
 export function RequestCard({ summary, badge, cancelLabel, cancelHint, onCancel, onPreviewImage }: Props) {
   const colors = useColors();
+  const { t, language } = useLanguage();
+  const badgeLabel = t.chat.requestBadge[badge];
   const [showDetails, setShowDetails] = useState(false);
   const icon = getServiceIcon(summary.service);
   const badgeTone =
@@ -105,9 +110,9 @@ export function RequestCard({ summary, badge, cancelLabel, cancelHint, onCancel,
   const created = useMemo(
     () =>
       summary.createdAt
-        ? new Date(summary.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+        ? new Date(summary.createdAt).toLocaleDateString(localeTag(language), { day: 'numeric', month: 'short' })
         : null,
-    [summary.createdAt],
+    [summary.createdAt, language],
   );
   const mediaCount = summary.photos.length + summary.videos.length + summary.documents.length;
 
@@ -144,9 +149,9 @@ export function RequestCard({ summary, badge, cancelLabel, cancelHint, onCancel,
           ) : null}
           <Text style={[styles.meta, { color: colors.mutedForeground }]} numberOfLines={1}>
             {[
-              created ? `Requested ${created}` : null,
-              summary.bookingFeePaid ? 'Booking fee paid' : 'Booking fee pending',
-              mediaCount ? `${mediaCount} attachment${mediaCount === 1 ? '' : 's'}` : null,
+              created ? t.chat.requestedOn(created) : null,
+              summary.bookingFeePaid ? t.chat.bookingFeePaid : t.chat.bookingFeePending,
+              mediaCount ? t.chat.attachmentCount(mediaCount) : null,
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -157,8 +162,8 @@ export function RequestCard({ summary, badge, cancelLabel, cancelHint, onCancel,
       {/* Row 1: technician response + cancel */}
       <View style={[styles.row1, { borderTopColor: colors.border }]}>
         <View style={[styles.badge, { backgroundColor: badgeTone + '1A' }]} testID="request-response-badge">
-          <Ionicons name={BADGE_COPY[badge].icon} size={13} color={badgeTone} />
-          <Text style={[styles.badgeText, { color: badgeTone }]}>{BADGE_COPY[badge].label}</Text>
+          <Ionicons name={BADGE_ICON[badge]} size={13} color={badgeTone} />
+          <Text style={[styles.badgeText, { color: badgeTone }]}>{badgeLabel}</Text>
         </View>
         {cancelLabel ? (
           <Pressable
@@ -183,7 +188,7 @@ export function RequestCard({ summary, badge, cancelLabel, cancelHint, onCancel,
         testID="request-view-details"
         style={({ pressed }) => [styles.row2, { borderTopColor: colors.border, opacity: pressed ? 0.7 : 1 }]}
       >
-        <Text style={[styles.detailsText, { color: colors.primary }]}>View Details</Text>
+        <Text style={[styles.detailsText, { color: colors.primary }]}>{t.chat.viewDetails}</Text>
         {/* arrow-up-right points 45°; rotate -30° so it points 75° up from horizontal */}
         <Feather name="arrow-up-right" size={15} color={colors.primary} style={styles.arrow75} />
       </Pressable>
@@ -198,41 +203,41 @@ export function RequestCard({ summary, badge, cancelLabel, cancelHint, onCancel,
               <Text style={[styles.modalTitle, { color: colors.foreground }]} numberOfLines={1}>
                 {summary.service}
               </Text>
-              <Pressable onPress={() => setShowDetails(false)} accessibilityLabel="Close details" hitSlop={10}>
+              <Pressable onPress={() => setShowDetails(false)} accessibilityLabel={t.chat.closeDetails} hitSlop={10}>
                 <Ionicons name="close" size={24} color={colors.mutedForeground} />
               </Pressable>
             </View>
             <ScrollView style={{ maxHeight: 480 }} showsVerticalScrollIndicator={false}>
-              <DetailRow label="Request type" value={summary.isSos ? 'SOS (urgent)' : 'Standard'} />
+              <DetailRow label={t.chat.requestType} value={summary.isSos ? t.chat.sosUrgent : t.chat.standard} />
               {summary.createdAt ? (
-                <DetailRow label="Requested" value={new Date(summary.createdAt).toLocaleString()} />
+                <DetailRow label={t.chat.requested} value={new Date(summary.createdAt).toLocaleString(localeTag(language))} />
               ) : null}
-              <DetailRow label="Status" value={BADGE_COPY[badge].label} />
+              <DetailRow label={t.chat.status} value={badgeLabel} />
               <DetailRow
-                label="Booking fee"
+                label={t.chat.bookingFee}
                 value={
                   summary.bookingFee
-                    ? `${summary.bookingFee.currency} ${summary.bookingFee.amount.toLocaleString()} · paid`
-                    : 'Not paid yet'
+                    ? t.chat.feePaidAmount(`${summary.bookingFee.currency} ${summary.bookingFee.amount.toLocaleString()}`)
+                    : t.chat.notPaidYet
                 }
               />
-              <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>Problem description</Text>
+              <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>{t.chat.problemDescription}</Text>
               <Text style={[styles.body, { color: colors.foreground }]}>
-                {summary.description || 'No description provided.'}
+                {summary.description || t.chat.noDescription}
               </Text>
-              <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>Service address</Text>
-              <Text style={[styles.body, { color: colors.foreground }]}>{summary.address || 'Not provided'}</Text>
+              <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>{t.chat.serviceAddress}</Text>
+              <Text style={[styles.body, { color: colors.foreground }]}>{summary.address || t.chat.notProvided}</Text>
               {canOpenMapNavigation(summary) ? (
                 <Pressable onPress={() => void openMapNavigation(summary)} style={styles.inlineLink}>
                   <Feather name="navigation" size={13} color={colors.primary} />
-                  <Text style={[styles.inlineLinkText, { color: colors.primary }]}>Open in maps</Text>
+                  <Text style={[styles.inlineLinkText, { color: colors.primary }]}>{t.chat.openInMaps}</Text>
                 </Pressable>
               ) : null}
 
               {summary.photos.length ? (
                 <>
                   <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>
-                    Photos ({summary.photos.length})
+                    {t.chat.photosCount(summary.photos.length)}
                   </Text>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                     {summary.photos.map((uri, index) => (
@@ -253,7 +258,7 @@ export function RequestCard({ summary, badge, cancelLabel, cancelHint, onCancel,
               {summary.videos.length ? (
                 <>
                   <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>
-                    {summary.videos.length === 1 ? 'Video' : `Videos (${summary.videos.length})`}
+                    {summary.videos.length === 1 ? t.chat.video : t.chat.videosCount(summary.videos.length)}
                   </Text>
                   {summary.videos.map((url) => (
                     <RequestVideo key={url} url={url} />
@@ -262,14 +267,14 @@ export function RequestCard({ summary, badge, cancelLabel, cancelHint, onCancel,
               ) : null}
               {summary.documents.length ? (
                 <>
-                  <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>Other attachments</Text>
+                  <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>{t.chat.otherAttachments}</Text>
                   {summary.documents.map((doc) => (
                     <AttachmentLink key={doc.url} url={doc.url} label={doc.label} icon="file-document-outline" />
                   ))}
                 </>
               ) : null}
               {!mediaCount ? (
-                <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>No attachments</Text>
+                <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>{t.chat.noAttachments}</Text>
               ) : null}
             </ScrollView>
           </View>
@@ -292,13 +297,14 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 /** Plays a request video in place. The API stores every request video as MP4. */
 function RequestVideo({ url }: { url: string }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const resolved = useRequestMediaUri(url, 'mp4');
   const player = useVideoPlayer(resolved);
   if (!resolved) {
     return (
       <View style={[styles.video, styles.videoLoading, { backgroundColor: colors.secondary }]} testID="request-video-loading">
         <MaterialCommunityIcons name="video-outline" size={26} color={colors.primary} />
-        <Text style={[styles.detailLabel, { color: colors.mutedForeground }]}>Loading video…</Text>
+        <Text style={[styles.detailLabel, { color: colors.mutedForeground }]}>{t.chat.loadingVideo}</Text>
       </View>
     );
   }

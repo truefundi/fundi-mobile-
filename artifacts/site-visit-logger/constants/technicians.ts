@@ -1,5 +1,6 @@
 import type { Coordinates } from '@/lib/location';
 import type { Technician } from '@/constants/jobs';
+import { tr } from '@/i18n';
 
 export type MarketplaceTechnician = {
   id: string;
@@ -28,8 +29,8 @@ export const MOCK_MARKETPLACE_TECHNICIANS: MarketplaceTechnician[] = [];
 
 /** "4.6 (12 reviews)", or "No reviews yet" for a technician nobody has rated. */
 export function reviewsLabel(rating: number | null | undefined, count: number | null | undefined): string {
-  if (rating === null || rating === undefined || !count) return 'No reviews yet';
-  return `${rating.toFixed(1)} (${count} ${count === 1 ? 'review' : 'reviews'})`;
+  if (rating === null || rating === undefined || !count) return tr().booking.technicians.noReviews;
+  return tr().booking.technicians.ratingWithReviews(rating.toFixed(1), count);
 }
 
 export function toJobTechnician(tech: MarketplaceTechnician, distanceKm?: number): Technician {

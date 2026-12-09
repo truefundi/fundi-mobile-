@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { apiRequest, apiUpload } from '@/lib/api';
 import { inferUploadMimeType, MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_LABEL } from '@/constants/uploads';
+import { tr } from '@/i18n';
 
 export type TechnicianServiceStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
@@ -20,7 +21,7 @@ export interface TechnicianService {
 const BASE = '/api/v1/technicians/profile/services';
 
 export function serviceName(service: Pick<TechnicianService, 'category' | 'customName'>): string {
-  return service.category?.name ?? service.customName ?? 'Service';
+  return service.category?.name ?? service.customName ?? tr().work.serviceFallback;
 }
 
 export async function fetchMyServices(): Promise<TechnicianService[]> {
@@ -46,11 +47,11 @@ export async function withdrawMyService(id: string): Promise<void> {
 }
 
 export const CERTIFICATE_TYPES = [
-  { value: 'TVET_CERTIFICATE', label: 'TVET certificate' },
-  { value: 'DIPLOMA', label: 'Diploma' },
-  { value: 'DEGREE', label: 'Degree' },
-  { value: 'SHORT_COURSE', label: 'Short course' },
-  { value: 'OTHER', label: 'Other' },
+  { value: 'TVET_CERTIFICATE', get label() { return tr().work.certTypeTvet; } },
+  { value: 'DIPLOMA', get label() { return tr().work.certTypeDiploma; } },
+  { value: 'DEGREE', get label() { return tr().work.certTypeDegree; } },
+  { value: 'SHORT_COURSE', get label() { return tr().work.certTypeShortCourse; } },
+  { value: 'OTHER', get label() { return tr().work.certTypeOther; } },
 ] as const;
 export type CertificateType = (typeof CERTIFICATE_TYPES)[number]['value'];
 
@@ -58,10 +59,10 @@ export type PickedFile = { uri: string; name?: string; size?: number; mimeType?:
 
 /** Problems with a chosen certificate, or null when it can be sent. */
 export function certificateIssue(file: PickedFile): string | null {
-  if (file.size === undefined || !Number.isFinite(file.size)) return 'Choose the file again so its size can be checked.';
-  if (file.size > MAX_UPLOAD_SIZE_BYTES) return `The certificate must be no larger than ${MAX_UPLOAD_SIZE_LABEL}.`;
+  if (file.size === undefined || !Number.isFinite(file.size)) return tr().work.certIssueSizeUnknown;
+  if (file.size > MAX_UPLOAD_SIZE_BYTES) return tr().work.certIssueTooLarge(MAX_UPLOAD_SIZE_LABEL);
   const type = inferUploadMimeType(file.uri, file.mimeType);
-  if (!type?.startsWith('image/') && type !== 'application/pdf') return 'Choose a photo or PDF of the certificate.';
+  if (!type?.startsWith('image/') && type !== 'application/pdf') return tr().work.certIssueType;
   return null;
 }
 
@@ -73,7 +74,8 @@ export async function uploadServiceCertificate(
 ): Promise<void> {
   const mimeType = inferUploadMimeType(file.uri, file.mimeType) ?? 'application/octet-stream';
   const extension = mimeType === 'application/pdf' ? 'pdf' : mimeType === 'image/jpeg' ? 'jpg' : mimeType.split('/')[1] || 'img';
-  const name = serviceName(service);
+  // Sent to the API as data, so it stays in English whatever the app language.
+  const name = service.category?.name ?? service.customName ?? 'Service';
   const form = new FormData();
   form.append('type', 'CERTIFICATE');
   // Titles are unique per technician; the date keeps a later certificate for the same service distinct.
@@ -84,7 +86,7 @@ export async function uploadServiceCertificate(
   const fileName = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-certificate.${extension}`;
   if (Platform.OS === 'web') {
     const response = await fetch(file.uri);
-    if (!response.ok) throw new Error('Could not read the selected certificate.');
+    if (!response.ok) throw new Error(tr().work.certReadFailed);
     form.append('file', await response.blob(), fileName);
   } else {
     form.append('file', {
@@ -138,5 +140,5 @@ export async function reuseCertificate(documentId: string, categoryId: string): 
 }
 
 export function certificateTypeLabel(type: CertificateType | null): string {
-  return CERTIFICATE_TYPES.find((option) => option.value === type)?.label ?? 'Certificate';
+  return CERTIFICATE_TYPES.find((option) => option.value === type)?.label ?? tr().work.certificate;
 }

@@ -3,6 +3,7 @@ import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { Technician } from '@/constants/jobs';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import { getServiceIcon } from '@/lib/categories-api';
 import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
@@ -20,6 +21,7 @@ type Props = {
 
 export function TechnicianCard({ technician, caption, compact, onPress, showProfileLink = true, requestId }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const router = useRouter();
 
   const handleOpenProfile = () => {
@@ -85,13 +87,13 @@ export function TechnicianCard({ technician, caption, compact, onPress, showProf
           ) : null}
           {technician.jobsCompleted !== null ? (
             <Text style={[styles.jobs, { color: colors.mutedForeground }]}>
-              {technician.jobsCompleted.toLocaleString('en-US')} {technician.jobsCompleted === 1 ? 'job' : 'jobs'}
+              {t.common.jobsCount(technician.jobsCompleted, technician.jobsCompleted.toLocaleString('en-US'))}
             </Text>
           ) : null}
           {showProfileLink && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, marginTop: 4 }}>
               <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.primary }}>
-                View Profile
+                {t.common.viewProfile}
               </Text>
               <Feather name="arrow-right" size={11} color={colors.primary} />
             </View>
@@ -120,13 +122,13 @@ export function TechnicianCard({ technician, caption, compact, onPress, showProf
       )}
       {!compact && (
         <View style={[styles.stats, { borderTopColor: colors.border }]}>
-          <Stat icon="clock" label="ETA" value={`${technician.etaMinutes} min`} />
+          <Stat icon="clock" label={t.common.eta} value={t.common.minutesShort(technician.etaMinutes)} />
           <Stat
             icon="map-pin"
-            label="Distance"
-            value={technician.distanceKm === undefined ? 'Unavailable' : `${technician.distanceKm} km`}
+            label={t.common.distance}
+            value={technician.distanceKm === undefined ? t.common.unavailable : `${technician.distanceKm} km`}
           />
-          <Stat icon="award" label="Experience" value={`${technician.yearsExperience} yrs`} />
+          <Stat icon="award" label={t.experience} value={t.common.yearsShort(technician.yearsExperience)} />
         </View>
       )}
     </Pressable>

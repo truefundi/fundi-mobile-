@@ -11,6 +11,8 @@ import {
   useAudioRecorderState,
 } from 'expo-audio';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
+import { tr } from '@/i18n';
 
 /** The API accepts voice notes of up to five minutes. */
 export const MAX_VOICE_NOTE_SECONDS = 5 * 60;
@@ -55,6 +57,7 @@ type RecorderProps = {
  */
 export function VoiceRecorderBar({ onSend, onCancel, onError }: RecorderProps) {
   const colors = useColors();
+  const { t } = useLanguage();
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const state = useAudioRecorderState(recorder, 250);
   const [started, setStarted] = useState(false);
@@ -69,7 +72,7 @@ export function VoiceRecorderBar({ onSend, onCancel, onError }: RecorderProps) {
         const permission = await requestRecordingPermissionsAsync();
         if (cancelled) return;
         if (!permission.granted) {
-          onError('Allow microphone access to record a voice note.');
+          onError(tr().chat.allowMicrophone);
           onCancel();
           return;
         }
@@ -80,7 +83,7 @@ export function VoiceRecorderBar({ onSend, onCancel, onError }: RecorderProps) {
         setStarted(true);
       } catch {
         if (cancelled) return;
-        onError('The microphone could not be started. Check that no other app is using it.');
+        onError(tr().chat.microphoneFailed);
         onCancel();
       }
     })();
@@ -111,13 +114,13 @@ export function VoiceRecorderBar({ onSend, onCancel, onError }: RecorderProps) {
         return;
       }
       if (!uri || length < 1) {
-        onError('That voice note was too short. Record for at least a second.');
+        onError(tr().chat.voiceNoteTooShort);
         onCancel();
         return;
       }
       onSend(await describeRecording(uri), Math.round(length * 10) / 10);
     } catch {
-      onError('The voice note could not be saved. Please record it again.');
+      onError(tr().chat.voiceNoteNotSaved);
       onCancel();
     }
   };
@@ -132,7 +135,7 @@ export function VoiceRecorderBar({ onSend, onCancel, onError }: RecorderProps) {
     <View style={styles.recorder} testID="voice-recorder">
       <Pressable
         onPress={() => void finish(false)}
-        accessibilityLabel="Discard voice note"
+        accessibilityLabel={t.chat.discardVoiceNote}
         testID="voice-cancel-button"
         style={[styles.roundBtn, { backgroundColor: colors.destructive + '18' }]}
       >
@@ -141,14 +144,14 @@ export function VoiceRecorderBar({ onSend, onCancel, onError }: RecorderProps) {
       <View style={[styles.recorderStatus, { backgroundColor: colors.background, borderColor: colors.border }]}>
         <View style={[styles.dot, { backgroundColor: started ? colors.destructive : colors.mutedForeground }]} />
         <Text style={[styles.recorderText, { color: colors.foreground }]} accessibilityLiveRegion="polite">
-          {started ? `Recording ${clock(seconds)}` : 'Starting microphone…'}
+          {started ? t.chat.recording(clock(seconds)) : t.chat.startingMicrophone}
         </Text>
-        <Text style={[styles.recorderLimit, { color: colors.mutedForeground }]}>max {clock(MAX_VOICE_NOTE_SECONDS)}</Text>
+        <Text style={[styles.recorderLimit, { color: colors.mutedForeground }]}>{t.chat.maxDuration(clock(MAX_VOICE_NOTE_SECONDS))}</Text>
       </View>
       <Pressable
         disabled={!started}
         onPress={() => void finish(true)}
-        accessibilityLabel="Send voice note"
+        accessibilityLabel={t.chat.sendVoiceNote}
         testID="voice-send-button"
         style={[styles.roundBtn, { backgroundColor: started ? colors.primary : colors.muted }]}
       >
@@ -238,13 +241,14 @@ function PlayerLayout({
   textColor: string;
   metaColor: string;
 }) {
+  const { t } = useLanguage();
   return (
     <View style={styles.player} testID="voice-note">
       <Pressable
         onPress={onToggle}
         disabled={disabled}
         accessibilityRole="button"
-        accessibilityLabel={playing ? 'Pause voice note' : 'Play voice note'}
+        accessibilityLabel={playing ? t.chat.pauseVoiceNote : t.chat.playVoiceNote}
         testID="voice-note-toggle"
         hitSlop={8}
         style={[styles.playBtn, { borderColor: textColor, opacity: disabled ? 0.5 : 1 }]}

@@ -12,6 +12,7 @@ import { useProfile } from '@/context/ProfileContext';
 import { useColors } from '@/hooks/useColors';
 import { useTheme, type ThemePreference } from '@/context/ThemeContext';
 import { LANGUAGE_OPTIONS, useLanguage, type AppLanguage } from '@/context/LanguageContext';
+import { localeTag } from '@/i18n';
 
 const LANGUAGE_HINTS: Record<AppLanguage, string> = {
   rw: 'Ururimi rw’Ikinyarwanda',
@@ -32,10 +33,10 @@ export default function SettingsScreen() {
 
   const set = (patch: Parameters<typeof updatePreferences>[0]) => {
     setError('');
-    updatePreferences(patch).catch(() => setError('That setting could not be saved. Try again.'));
+    updatePreferences(patch).catch(() => setError(t.home.settingNotSaved));
   };
 
-  const memberSince = new Date(account.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  const memberSince = new Date(account.createdAt).toLocaleDateString(localeTag(language), { day: 'numeric', month: 'long', year: 'numeric' });
   const version = Constants.expoConfig?.version ?? '1.0.0';
 
   const THEME_OPTIONS: Array<{ id: ThemePreference; label: string; hint: string; icon: 'sun' | 'moon' | 'smartphone' }> = [
@@ -233,7 +234,7 @@ export default function SettingsScreen() {
       <View>
         <Text style={[styles.section, { color: colors.foreground }]}>{t.securitySection}</Text>
         <Text style={[styles.hint, { color: colors.mutedForeground }]}>
-          Your {PIN_LENGTH}-digit PIN signs you in on this and other devices.
+          {t.home.pinSignsYouIn(PIN_LENGTH)}
         </Text>
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Pressable

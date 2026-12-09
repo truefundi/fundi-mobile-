@@ -19,7 +19,14 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import type { CatalogGroup } from '@/lib/categories-api';
 import { vibrate } from '@/lib/haptics';
-import { DEFAULT_FILTERS, FEE_OPTIONS, SORT_OPTIONS, type ServiceFilters } from '@/lib/service-search';
+import {
+  DEFAULT_FILTERS,
+  FEE_OPTIONS,
+  SORT_OPTIONS,
+  feeOptionLabel,
+  sortOptionLabel,
+  type ServiceFilters,
+} from '@/lib/service-search';
 
 const NATIVE = Platform.OS !== 'web';
 
@@ -60,7 +67,7 @@ export function ServiceSearchBar({
     >
       <Feather name="search" size={18} color={focused || active ? colors.primary : colors.mutedForeground} />
       <TextInput
-        accessibilityLabel="Search services"
+        accessibilityLabel={t.booking.search.searchLabel}
         testID={`${testID}-input`}
         value={value}
         onChangeText={onChange}
@@ -79,7 +86,7 @@ export function ServiceSearchBar({
       {active ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Clear search"
+          accessibilityLabel={t.booking.search.clearSearch}
           testID={`${testID}-clear`}
           onPress={() => onChange('')}
           hitSlop={8}
@@ -90,7 +97,7 @@ export function ServiceSearchBar({
       ) : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={filterCount ? `Filters, ${filterCount} on` : 'Filters'}
+        accessibilityLabel={filterCount ? t.booking.search.filtersOn(filterCount) : t.booking.search.filters}
         testID={`${testID}-filters`}
         onPress={onOpenFilters}
         style={({ pressed }) => [
@@ -128,6 +135,7 @@ function Chip({
 }) {
   const colors = useColors();
   const { isDark } = useTheme();
+  const { t } = useLanguage();
   const active = Boolean(selected || onRemove);
   const bg = active
     ? colors.primary + '1A'
@@ -149,7 +157,7 @@ function Chip({
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: Boolean(selected) }}
-      accessibilityLabel={onRemove ? `Remove ${label}` : label}
+      accessibilityLabel={onRemove ? t.booking.search.remove(label) : label}
       testID={testID}
       onPress={onRemove ?? onPress}
       style={({ pressed }) => [
@@ -186,21 +194,21 @@ export function ActiveFilterChips({
   for (const id of filters.groupIds) {
     chips.push({
       key: `g-${id}`,
-      label: groups.find((group) => group.id === id)?.name ?? 'Group',
+      label: groups.find((group) => group.id === id)?.name ?? t.booking.search.group,
       next: { ...filters, groupIds: filters.groupIds.filter((other) => other !== id) },
     });
   }
   if (filters.maxFee !== null) {
     chips.push({
       key: 'fee',
-      label: FEE_OPTIONS.find((option) => option.value === filters.maxFee)?.label ?? 'Fee',
+      label: feeOptionLabel(filters.maxFee),
       next: { ...filters, maxFee: null },
     });
   }
   if (filters.sort !== 'relevance') {
     chips.push({
       key: 'sort',
-      label: SORT_OPTIONS.find((option) => option.value === filters.sort)?.label ?? 'Sort',
+      label: sortOptionLabel(filters.sort),
       next: { ...filters, sort: 'relevance' },
     });
   }
@@ -251,6 +259,8 @@ export function ServiceFilterSheet({
   onClose: () => void;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
+  const tx = t.booking.search;
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState(filters);
   const [mounted, setMounted] = useState(visible);
@@ -284,7 +294,7 @@ export function ServiceFilterSheet({
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose}>
       <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, { opacity: progress }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close filters" />
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={tx.closeFilters} />
       </Animated.View>
       <Animated.View
         testID="service-filter-sheet"
@@ -300,19 +310,19 @@ export function ServiceFilterSheet({
       >
         <View style={[styles.handle, { backgroundColor: colors.border }]} />
         <View style={styles.sheetHeader}>
-          <Text style={[styles.sheetTitle, { color: colors.foreground }]}>Filters</Text>
+          <Text style={[styles.sheetTitle, { color: colors.foreground }]}>{tx.filters}</Text>
           <Pressable onPress={() => setDraft(DEFAULT_FILTERS)} hitSlop={8} testID="filters-reset">
-            <Text style={[styles.reset, { color: colors.primary }]}>Reset</Text>
+            <Text style={[styles.reset, { color: colors.primary }]}>{tx.reset}</Text>
           </Pressable>
         </View>
 
         <ScrollView style={styles.sheetBody} showsVerticalScrollIndicator={false}>
           {groups.length > 0 ? (
             <>
-              <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Service group</Text>
+              <Text style={[styles.sectionLabel, { color: colors.foreground }]}>{tx.serviceGroup}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scrollRow} contentContainerStyle={styles.scrollRowContent}>
                 <Chip
-                  label="All"
+                  label={tx.all}
                   selected={draft.groupIds.length === 0}
                   onPress={() => setDraft((current) => ({ ...current, groupIds: [] }))}
                   testID="filter-group-all"
@@ -330,12 +340,12 @@ export function ServiceFilterSheet({
             </>
           ) : null}
 
-          <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Booking fee</Text>
+          <Text style={[styles.sectionLabel, { color: colors.foreground }]}>{tx.bookingFee}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scrollRow} contentContainerStyle={styles.scrollRowContent}>
             {FEE_OPTIONS.map((option) => (
               <Chip
-                key={option.label}
-                label={option.label}
+                key={option.value ?? 'any'}
+                label={feeOptionLabel(option.value)}
                 selected={draft.maxFee === option.value}
                 onPress={() => setDraft((current) => ({ ...current, maxFee: option.value }))}
                 testID={`filter-fee-${option.value ?? 'any'}`}
@@ -343,12 +353,12 @@ export function ServiceFilterSheet({
             ))}
           </ScrollView>
 
-          <Text style={[styles.sectionLabel, { color: colors.foreground }]}>Sort by</Text>
+          <Text style={[styles.sectionLabel, { color: colors.foreground }]}>{tx.sortBy}</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scrollRow} contentContainerStyle={styles.scrollRowContent}>
             {SORT_OPTIONS.map((option) => (
               <Chip
                 key={option.value}
-                label={option.label}
+                label={sortOptionLabel(option.value)}
                 selected={draft.sort === option.value}
                 onPress={() => setDraft((current) => ({ ...current, sort: option.value }))}
                 testID={`filter-sort-${option.value}`}
@@ -358,7 +368,7 @@ export function ServiceFilterSheet({
         </ScrollView>
 
         <Button
-          label={count === 0 ? 'No services match' : `Show ${count} service${count === 1 ? '' : 's'}`}
+          label={count === 0 ? tx.noMatch : tx.showCount(count)}
           disabled={count === 0}
           onPress={() => {
             onApply(draft);

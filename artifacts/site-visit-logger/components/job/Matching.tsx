@@ -5,6 +5,7 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { Button } from '@/components/ui/Button';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 
 /** Matching is a manual choice from the local technician marketplace. */
 export function Matching({
@@ -19,28 +20,29 @@ export function Matching({
   onBack?: () => void;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
 
   return (
     <StageScreen
-      eyebrow="CHOOSE A TECHNICIAN"
-      title="Browse available technicians"
-      subtitle="Select a technician yourself. Your choice will stay with this request."
+      eyebrow={t.job.stages.chooseTechnicianEyebrow}
+      title={t.job.stages.browseTitle}
+      subtitle={t.job.stages.browseSubtitle}
       onBack={onBack}
       footer={
         <>
-          <Button label="Choose technician" onPress={onChooseTechnician} testID="matching-choose-button" />
-          <Button label="Cancel request" variant="outline" onPress={onCancel} testID="matching-cancel-button" />
+          <Button label={t.job.stages.chooseTechnician} onPress={onChooseTechnician} testID="matching-choose-button" />
+          <Button label={t.job.cancelRequest} variant="outline" onPress={onCancel} testID="matching-cancel-button" />
         </>
       }
     >
-      <SectionCard title="Your request">
+      <SectionCard title={t.job.stages.yourRequest}>
         <Text style={[styles.service, { color: colors.foreground }]}>{job.service}</Text>
         <Text style={[styles.problem, { color: colors.mutedForeground }]} numberOfLines={3}>
           {job.problem}
         </Text>
         <View style={[styles.metaRow, { borderTopColor: colors.border }]}>
-          <Meta label="Urgency" value={urgencyText(job)} />
-          <Meta label="Location" value={job.locationLabel} />
+          <Meta label={t.job.stages.urgency} value={urgencyText(job)} />
+          <Meta label={t.job.location} value={job.locationLabel} />
         </View>
       </SectionCard>
     </StageScreen>

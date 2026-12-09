@@ -5,6 +5,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppTextInput } from '@/components/ui/AppTextInput';
 import { useAuth } from '@/context/AuthContext';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
+import { tr } from '@/i18n';
 import {
   addMyService,
   fetchMyCertificates,
@@ -20,6 +22,7 @@ type CatalogService = { id: string; name: string };
 
 export function TechnicianServices() {
   const colors = useColors();
+  const { t } = useLanguage();
   const { apiRequest } = useAuth();
   const [catalog, setCatalog] = useState<CatalogService[]>([]);
   const [services, setServices] = useState<TechnicianService[]>([]);
@@ -47,7 +50,7 @@ export function TechnicianServices() {
         setDocuments(certificates);
       })
       .catch((failure: unknown) => {
-        if (active) setError(failure instanceof Error ? failure.message : 'Could not load available services.');
+        if (active) setError(failure instanceof Error ? failure.message : tr().work.loadServicesFailed);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -74,7 +77,7 @@ export function TechnicianServices() {
     setError('');
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
-      setError('Camera access is needed to add a certificate.');
+      setError(t.work.cameraNeededForCertificate);
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
@@ -89,7 +92,7 @@ export function TechnicianServices() {
 
   const submit = async () => {
     if (!serviceId || (!documentId && !certificateUri)) {
-      setError('Choose a service and a certificate to continue.');
+      setError(t.work.chooseServiceAndCertificate);
       return;
     }
     setError('');
@@ -116,7 +119,7 @@ export function TechnicianServices() {
       setDocumentId('');
       setCertificateUri(undefined);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not add this service.');
+      setError(failure instanceof Error ? failure.message : t.work.addServiceFailed);
     } finally {
       setSubmitting(false);
     }
@@ -125,21 +128,21 @@ export function TechnicianServices() {
   return (
     <View style={styles.container}>
       <View>
-        <Text style={[styles.heading, { color: colors.foreground }]}>Your services</Text>
+        <Text style={[styles.heading, { color: colors.foreground }]}>{t.work.yourServices}</Text>
         <Text style={[styles.help, { color: colors.mutedForeground }]}>
-          Approved services can receive matching jobs. New services are reviewed by Fundi.
+          {t.work.yourServicesHelp}
         </Text>
       </View>
 
       {services.map((service) => {
-        const name = service.category?.name ?? service.customName ?? 'Service';
-        const status = service.status === 'APPROVED' ? 'Approved' : service.status === 'PENDING' ? 'Under review' : 'Needs changes';
+        const name = service.category?.name ?? service.customName ?? t.work.serviceFallback;
+        const status = service.status === 'APPROVED' ? t.work.serviceApproved : service.status === 'PENDING' ? t.work.serviceUnderReview : t.work.serviceNeedsChanges;
         return (
           <View key={service.id} style={[styles.serviceRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={styles.serviceCopy}>
               <Text style={[styles.serviceName, { color: colors.foreground }]}>{name}</Text>
               <Text style={[styles.help, { color: colors.mutedForeground }]}>
-                {status} · {service.yearsOfExperience} years experience
+                {status} · {t.work.yearsExperience(service.yearsOfExperience)}
               </Text>
               {service.reviewNote ? <Text style={[styles.reviewNote, { color: colors.destructive }]}>{service.reviewNote}</Text> : null}
             </View>
@@ -152,16 +155,16 @@ export function TechnicianServices() {
         );
       })}
 
-      <Text style={[styles.subheading, { color: colors.foreground }]}>Add another service</Text>
+      <Text style={[styles.subheading, { color: colors.foreground }]}>{t.work.addAnotherService}</Text>
       <AppTextInput
-        accessibilityLabel="Search services"
+        accessibilityLabel={t.work.searchServices}
         value={search}
         onChangeText={setSearch}
-        placeholder="Search Fundi services"
+        placeholder={t.work.searchFundiServices}
         placeholderTextColor={colors.mutedForeground}
         style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
       />
-      {loading ? <SkeletonLines count={3} label="Loading services" /> : null}
+      {loading ? <SkeletonLines count={3} label={t.work.loadingServices} /> : null}
       <View style={styles.options}>
         {availableServices.slice(0, 30).map((service) => {
           const selected = service.id === serviceId;
@@ -185,22 +188,22 @@ export function TechnicianServices() {
       </View>
       {!loading && availableServices.length === 0 ? (
         <Text style={[styles.help, { color: colors.mutedForeground }]}>
-          {catalog.length === 0 ? 'No catalog services are currently available.' : 'No additional matching services.'}
+          {catalog.length === 0 ? t.work.noCatalogServices : t.work.noMoreMatchingServices}
         </Text>
       ) : null}
 
       <AppTextInput
-        accessibilityLabel="Years of experience in this service"
+        accessibilityLabel={t.work.yearsInServiceLabel}
         value={years}
         onChangeText={(value) => setYears(value.replace(/\D/gu, '').slice(0, 2))}
         keyboardType="number-pad"
-        placeholder="Years of experience (optional)"
+        placeholder={t.work.yearsOptionalPlaceholder}
         placeholderTextColor={colors.mutedForeground}
         style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
       />
 
       <Text style={[styles.help, { color: colors.mutedForeground }]}>
-        Use a certificate already on your profile or upload a new one for this service.
+        {t.work.reuseOrUploadCertificate}
       </Text>
       {reusableCertificates.map((document) => {
         const linked = document.serviceCategories.some((category) => category.id === serviceId);
@@ -218,8 +221,8 @@ export function TechnicianServices() {
             style={[styles.documentRow, { borderColor: selected ? colors.primary : colors.border, opacity: linked || !serviceId ? 0.45 : 1 }]}
           >
             <Ionicons name="document-text-outline" size={18} color={colors.primary} />
-            <Text style={[styles.optionText, { color: colors.foreground }]}>{document.title} · {document.status.toLowerCase()}</Text>
-            {linked ? <Text style={[styles.help, { color: colors.mutedForeground }]}>Already linked</Text> : selected ? <Feather name="check-circle" size={17} color={colors.success} /> : null}
+            <Text style={[styles.optionText, { color: colors.foreground }]}>{document.title} · {t.work.certificateStatus(document.status)}</Text>
+            {linked ? <Text style={[styles.help, { color: colors.mutedForeground }]}>{t.work.alreadyLinked}</Text> : selected ? <Feather name="check-circle" size={17} color={colors.success} /> : null}
           </Pressable>
         );
       })}
@@ -231,7 +234,7 @@ export function TechnicianServices() {
       >
         <Ionicons name="camera-outline" size={18} color={colors.primary} />
         <Text style={[styles.optionText, { color: colors.foreground }]}>
-          {certificateUri ? 'New certificate selected' : 'Photograph a new certificate'}
+          {certificateUri ? t.work.newCertificateSelected : t.work.photographNewCertificate}
         </Text>
         {certificateUri ? <Feather name="check-circle" size={17} color={colors.success} /> : null}
       </Pressable>
@@ -245,7 +248,7 @@ export function TechnicianServices() {
         style={[styles.submit, { backgroundColor: serviceId && (documentId || certificateUri) && !submitting ? colors.primary : colors.muted }]}
       >
         <Text style={[styles.submitText, { color: serviceId && (documentId || certificateUri) && !submitting ? colors.primaryForeground : colors.mutedForeground }]}>
-          {submitting ? 'Submitting…' : 'Submit service for review'}
+          {submitting ? t.work.submitting : t.work.submitServiceForReview}
         </Text>
       </Pressable>
     </View>

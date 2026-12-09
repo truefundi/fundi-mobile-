@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
+import { tr } from '@/i18n';
 import { useChatSocketStatus } from '@/hooks/useChatSocketStatus';
 import {
   listChatRoomMessages,
@@ -103,7 +104,7 @@ export function useChatRooms() {
         hasLoaded.current = true;
       } catch (err) {
         if (seq !== requestSeq.current) return;
-        setError(err instanceof Error ? err.message : 'Unable to load your chats.');
+        setError(err instanceof Error ? err.message : tr().chat.unableToLoadChats);
       } finally {
         if (seq === requestSeq.current) {
           setIsLoading(false);

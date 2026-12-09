@@ -8,6 +8,7 @@ import { useTheme } from '@/context/ThemeContext';
 import type { PaymentClaim, PaymentClaimMethod } from '@/lib/payments-api';
 import { Button } from '@/components/ui/Button';
 import { SkeletonRows } from '@/components/ui/Skeleton';
+import { useLanguage } from '@/context/LanguageContext';
 
 type PayByCodeProps = {
   method: PaymentClaimMethod;
@@ -40,6 +41,8 @@ export function PayByCode({
   tone = 'default',
 }: PayByCodeProps) {
   const colors = useColors();
+  const { t } = useLanguage();
+  const tx = t.booking.payByCode;
   const { isDark } = useTheme();
   const cardBg = isDark ? '#141416' : '#f8fafc';
   const cardBorder = isDark ? '#27272a' : '#e2e8f0';
@@ -53,19 +56,19 @@ export function PayByCode({
   return (
     <View style={styles.wrap}>
       {loading ? (
-        <SkeletonRows count={2} label="Loading payment methods" testID="payment-methods-loading" />
+        <SkeletonRows count={2} label={tx.loadingMethods} testID="payment-methods-loading" />
       ) : error ? (
         <View style={styles.wrap}>
           <Text accessibilityRole="alert" style={[styles.steps, { color: colors.destructive }]}>
-            Could not load payment methods: {error}
+            {tx.loadFailed(error)}
           </Text>
           {onRetry ? (
-            <Button label="Try again" variant="outline" size="small" onPress={onRetry} />
+            <Button label={t.booking.retry} variant="outline" size="small" onPress={onRetry} />
           ) : null}
         </View>
       ) : options.length === 0 ? (
         <Text accessibilityRole="alert" style={[styles.steps, { color: colors.mutedForeground }]}>
-          No payment methods are currently enabled. Please try again later.
+          {tx.noMethods}
         </Text>
       ) : (
         <View style={[styles.group, { backgroundColor: cardBg, borderColor: cardBorder }]}>
@@ -91,9 +94,9 @@ export function PayByCode({
                 <View style={styles.copy}>
                   <Text style={[styles.title, { color: colors.foreground }]}>{option.title}</Text>
                   <Text style={[styles.codeLine, { color: colors.mutedForeground }]}>
-                    Code:{' '}
+                    {tx.code}{' '}
                     <Text selectable style={[styles.code, { color: option.code ? colors.foreground : colors.mutedForeground }]}>
-                      {option.code ?? 'Not set'}
+                      {option.code ?? tx.notSet}
                     </Text>
                   </Text>
                 </View>
@@ -109,7 +112,7 @@ export function PayByCode({
       {selected && !loading && !error ? (
         <View style={[styles.box, { backgroundColor: cardBg, borderColor: cardBorder }]}>
           <Text style={[styles.boxTitle, { color: colors.foreground }]}>
-            Pay {formatBookingFee(amount)} · {selected.title}
+            {tx.payAmount(formatBookingFee(amount), selected.title)}
           </Text>
           {selected.dial ? (
             <Text selectable style={[styles.dial, { color: colors.foreground, backgroundColor: inputBg }]} testID="pay-code-dial">
@@ -118,7 +121,7 @@ export function PayByCode({
           ) : null}
           {canDial ? (
             <Button
-              label="Dial now"
+              label={tx.dialNow}
               icon="call-outline"
               variant="outline"
               size="small"
@@ -128,7 +131,7 @@ export function PayByCode({
           ) : null}
 
           <Text style={[styles.inputLabel, { color: colors.foreground }]}>
-            {isMobileMoney ? 'Phone or reference' : 'Transaction reference'}
+            {isMobileMoney ? tx.phoneOrReference : tx.transactionReference}
           </Text>
           <View style={[styles.inputWrap, { backgroundColor: inputBg, borderColor: inputBorder }]}>
             <Ionicons name="call-outline" size={16} color={colors.primary} style={{ marginRight: 8 }} />
@@ -139,14 +142,14 @@ export function PayByCode({
               keyboardType="default"
               placeholder={
                 isMobileMoney
-                  ? '078... or transaction ID'
-                  : 'Transaction reference'
+                  ? tx.payerPlaceholder
+                  : tx.transactionReference
               }
               placeholderTextColor={colors.mutedForeground}
               accessibilityLabel={
                 isMobileMoney
-                  ? 'Phone number or transaction reference'
-                  : 'Transaction reference'
+                  ? tx.payerLabel
+                  : tx.transactionReference
               }
               testID="pay-code-payer-number"
               style={[styles.input, { color: colors.foreground }]}
@@ -172,6 +175,8 @@ type ClaimStatusProps = {
 /** Where an "I have paid" report stands: waiting, confirmed or not found. */
 export function ClaimStatus({ claim, checking, onCheck, onRetry, onContinue, continuing }: ClaimStatusProps) {
   const colors = useColors();
+  const { t } = useLanguage();
+  const tx = t.booking.payByCode;
   const { isDark } = useTheme();
   const cardBg = isDark ? '#141416' : '#f8fafc';
   const cardBorder = isDark ? '#27272a' : '#e2e8f0';
@@ -189,12 +194,12 @@ export function ClaimStatus({ claim, checking, onCheck, onRetry, onContinue, con
       <View style={[styles.status, { backgroundColor: colors.card, borderColor: colors.destructive }]} testID="claim-status-rejected">
         <View style={styles.statusHead}>
           <Ionicons name="close-circle" size={20} color={colors.destructive} />
-          <Text style={[styles.statusTitle, { color: colors.foreground }]}>We could not confirm your payment</Text>
+          <Text style={[styles.statusTitle, { color: colors.foreground }]}>{tx.rejectedTitle}</Text>
         </View>
         <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
-          {claim.reviewNote?.trim() || `No ${method} payment of ${formatBookingFee(claim.amount)} from ${claim.paymentNumber} was found.`}
+          {claim.reviewNote?.trim() || tx.rejectedText(method, formatBookingFee(claim.amount), claim.paymentNumber)}
         </Text>
-        <Button label="Report the payment again" icon="refresh" variant="outline" size="small" onPress={onRetry} testID="claim-retry-button" />
+        <Button label={tx.reportAgain} icon="refresh" variant="outline" size="small" onPress={onRetry} testID="claim-retry-button" />
       </View>
     );
   }
@@ -204,15 +209,15 @@ export function ClaimStatus({ claim, checking, onCheck, onRetry, onContinue, con
       <View style={[styles.status, { backgroundColor: colors.card, borderColor: colors.success }]} testID="claim-status-approved">
         <View style={styles.statusHead}>
           <Ionicons name="checkmark-circle" size={20} color={colors.success} />
-          <Text style={[styles.statusTitle, { color: colors.foreground }]}>Payment confirmed</Text>
+          <Text style={[styles.statusTitle, { color: colors.foreground }]}>{tx.approvedTitle}</Text>
         </View>
         <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
-          TapFundi received {formatBookingFee(claim.amount)}. {continuing
-            ? 'Sending your request now…'
-            : 'Your request is sent automatically after confirmation. Your payment remains valid for 7 days.'}
+          {tx.received(formatBookingFee(claim.amount))} {continuing
+            ? tx.sendingNow
+            : tx.sentAutomatically}
         </Text>
         {continuing ? null : (
-          <Button label="Retry sending request" icon="send" size="small" onPress={onContinue} testID="claim-continue-button" />
+          <Button label={tx.retrySending} icon="send" size="small" onPress={onContinue} testID="claim-continue-button" />
         )}
       </View>
     );
@@ -222,14 +227,13 @@ export function ClaimStatus({ claim, checking, onCheck, onRetry, onContinue, con
     <View style={[styles.status, { backgroundColor: colors.card, borderColor: colors.warning }]} testID="claim-status-pending">
       <View style={styles.statusHead}>
         <Ionicons name="time-outline" size={20} color={colors.warning} />
-        <Text style={[styles.statusTitle, { color: colors.foreground }]}>Waiting for TapFundi to confirm</Text>
+        <Text style={[styles.statusTitle, { color: colors.foreground }]}>{tx.pendingTitle}</Text>
       </View>
       <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
-        You reported {formatBookingFee(claim.amount)} by {method} from {claim.paymentNumber}. Your request is sent as soon as
-        the payment is confirmed. You can leave this screen and come back.
+        {tx.pendingText(formatBookingFee(claim.amount), method, claim.paymentNumber)}
       </Text>
       <Button
-        label={checking ? 'Checking…' : 'Check now'}
+        label={checking ? tx.checking : tx.checkNow}
         icon="refresh"
         variant="outline"
         size="small"

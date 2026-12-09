@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   isValidCoordinates,
   MAP_HTML,
@@ -18,6 +19,7 @@ type MapWindow = Window & {
 // Browser map: the same Leaflet page as the native WebView, in an iframe.
 export function LocationPickerMap({ value, center, onChange }: LocationPickerMapProps) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const { t } = useLanguage();
   const [isLoaded, setIsLoaded] = React.useState(false);
   const lastApplied = useRef<MapCoordinates | null>(null);
   const lastCentered = useRef<MapCoordinates | null>(null);
@@ -74,7 +76,7 @@ export function LocationPickerMap({ value, center, onChange }: LocationPickerMap
     <View style={styles.container}>
       <iframe
         ref={frame}
-        title="Choose a location on the map"
+        title={t.common.chooseLocationOnMap}
         srcDoc={MAP_HTML}
         onLoad={() => setIsLoaded(true)}
         style={{ border: 0, width: '100%', height: '100%' }}

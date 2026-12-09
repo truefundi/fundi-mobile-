@@ -9,6 +9,7 @@ import {
   MAX_VIDEO_SIZE_LABEL,
 } from '@/constants/uploads';
 import { getServiceBookingFee } from '@/constants/services';
+import { tr } from '@/i18n';
 import { useAuth } from '@/context/AuthContext';
 import {
   cancelCustomerJob,
@@ -218,34 +219,14 @@ type FundiContextValue = {
 
 export const FundiContext = createContext<FundiContextValue | undefined>(undefined);
 
-/** Customer-facing copy for the notification feed, one entry per status change. */
-const EVENT_COPY: Partial<Record<JobStatus, { title: string; text: string }>> = {
-  REQUESTED: { title: 'Request sent', text: 'Choose an available technician for your request.' },
-  MATCHING: { title: 'Choose a technician', text: 'Browse the available technicians.' },
-  SEARCHING_DISPATCH: { title: 'Emergency Dispatch Active', text: 'Alerting nearby verified emergency technicians...' },
-  OFFERED: { title: 'Technician selected', text: 'Review the technician you selected before continuing.' },
-  ACCEPTED: { title: 'Request accepted', text: 'Confirm the Service Booking Fee to unlock technician dispatch and chat.' },
-  PAYMENT_PENDING: { title: 'Booking fee pending', text: 'Confirm the Service Booking Fee to unlock technician dispatch and chat.' },
-  PAID: { title: 'Booking fee confirmed', text: 'Service Booking Fee received. Your technician is dispatched and chat is ready.' },
-  VISIT_PAID: { title: 'Booking fee confirmed', text: 'Service Booking Fee received. Your technician is dispatched and chat is ready.' },
-  DISPATCHED: { title: 'Technician dispatched', text: 'A technician has been dispatched to your service location.' },
-  NEGOTIATING: { title: 'Price negotiation active', text: 'Review and agree upon service pricing with your technician in chat.' },
-  COOPERATION_CONFIRMED: { title: 'Cooperation confirmed', text: 'Both parties agreed on terms and confirmed cooperation.' },
-  ACTIVE: { title: 'Technician accepted request', text: 'Technician accepted the job. Coordinate details in chat.' },
-  IN_PROGRESS: { title: 'Job in progress', text: 'Technician has started work on your job.' },
-  EN_ROUTE: { title: 'Your technician is on the way', text: 'Follow the arrival time on the tracking screen.' },
-  ARRIVED: { title: 'Your technician has arrived', text: 'Diagnosis will begin shortly.' },
-  DIAGNOSING: { title: 'Diagnosis in progress', text: 'Your technician is inspecting the problem.' },
-  DIAGNOSIS_COMPLETE: { title: 'Diagnosis completed', text: 'A repair quote is being prepared for you.' },
-  QUOTE_PENDING: { title: 'Quote received', text: 'Review the repair quote and approve it to continue.' },
-  QUOTE_APPROVED: { title: 'Repair approved', text: 'Your technician is starting the repair.' },
-  REPAIR_IN_PROGRESS: { title: 'Repair in progress', text: 'We will let you know as soon as the work is done.' },
-  ADDITIONAL_APPROVAL_REQUIRED: { title: 'Extra work needs your approval', text: 'Nothing is charged until you approve it.' },
-  REPAIR_COMPLETED: { title: 'Repair completed', text: 'Review the summary and settle the balance.' },
-  PAYMENT_REPORTED: { title: 'Payment recorded', text: 'Your invoice is ready to view.' },
-  COMPLETED: { title: 'Job completed', text: 'Thanks for using Fundi. Rate your technician to help others.' },
-  CANCELLED: { title: 'Request cancelled', text: 'This job was cancelled.' },
-};
+/**
+ * Customer-facing copy for the notification feed, one entry per status change,
+ * in the language in use when the event is recorded.
+ */
+function eventCopy(status: JobStatus): { title: string; text: string } | undefined {
+  const copy: Partial<Record<JobStatus, { title: string; text: string }>> = tr().booking.events;
+  return copy[status];
+}
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -271,7 +252,7 @@ function transition(job: Job, next: JobStatus): Job {
     moved.completedAt = now;
   }
 
-  const copy = EVENT_COPY[next];
+  const copy = eventCopy(next);
   if (copy) {
     const event: JobEvent = { id: makeId('evt'), status: next, title: copy.title, text: copy.text, at: now };
     moved.events = [...job.events, event];
@@ -518,7 +499,7 @@ export function FundiProvider({ children }: { children: ReactNode }) {
         events: data.events ?? [],
       };
 
-      const copy = EVENT_COPY[initialStatus];
+      const copy = eventCopy(initialStatus);
       if (copy && draft.events.length === 0) {
         draft.events = [{ id: makeId('evt'), status: initialStatus, title: copy.title, text: copy.text, at: now }];
       }
@@ -622,24 +603,24 @@ export function FundiProvider({ children }: { children: ReactNode }) {
 
     for (const photo of photos) {
       if (photo.sizeBytes === undefined || !Number.isFinite(photo.sizeBytes) || photo.sizeBytes < 0) {
-        throw new Error(`Choose each photo again so its size can be checked (maximum ${MAX_UPLOAD_SIZE_LABEL}).`);
+        throw new Error(tr().booking.upload.photoRecheck(MAX_UPLOAD_SIZE_LABEL));
       }
       if (photo.sizeBytes > MAX_UPLOAD_SIZE_BYTES) {
-        throw new Error(`Each photo must be no larger than ${MAX_UPLOAD_SIZE_LABEL}.`);
+        throw new Error(tr().booking.request.photoTooLarge(MAX_UPLOAD_SIZE_LABEL));
       }
       if (!inferUploadMimeType(photo.uri, photo.mimeType)?.startsWith('image/')) {
-        throw new Error('Choose photos, not videos or documents.');
+        throw new Error(tr().booking.upload.photosOnly);
       }
     }
     for (const video of videos) {
       if (video.sizeBytes === undefined || !Number.isFinite(video.sizeBytes) || video.sizeBytes < 0) {
-        throw new Error(`Choose the video again so its size can be checked (maximum ${MAX_VIDEO_SIZE_LABEL}).`);
+        throw new Error(tr().booking.upload.videoRecheck(MAX_VIDEO_SIZE_LABEL));
       }
       if (video.sizeBytes > MAX_VIDEO_SIZE_BYTES) {
-        throw new Error(`Video must be no larger than ${MAX_VIDEO_SIZE_LABEL}.`);
+        throw new Error(tr().booking.upload.videoTooLarge(MAX_VIDEO_SIZE_LABEL));
       }
       if (!inferUploadMimeType(video.uri, video.mimeType)?.startsWith('video/')) {
-        throw new Error('Choose a video, not a photo or document.');
+        throw new Error(tr().booking.upload.videoOnly);
       }
     }
     const {
@@ -696,7 +677,7 @@ export function FundiProvider({ children }: { children: ReactNode }) {
       setJobs(revisedJobs);
       return draft.id;
     }
-    const copy = EVENT_COPY.REQUESTED!;
+    const copy = eventCopy('REQUESTED')!;
     base.events = [{ id: makeId('evt'), status: 'REQUESTED', title: copy.title, text: copy.text, at: now }];
     const updatedJobs = [base, ...jobsRef.current];
     jobsRef.current = updatedJobs;
@@ -823,7 +804,7 @@ export function FundiProvider({ children }: { children: ReactNode }) {
       recordSettlement: (id, method) =>
         update(id, (job) => transition({ ...job, settlementMethod: method }, 'PAYMENT_REPORTED')),
       cancelJob,
-      updateJob: (id, updates, recipientPhones) => update(id, (job) => { const now = new Date().toISOString(); const nextStatus = updates.status ?? job.status; let moved: Job = { ...job, ...updates, status: nextStatus, statusSince: nextStatus !== job.status ? now : job.statusSince }; if (nextStatus === 'COMPLETED') { moved.completedAt = updates.completedAt ?? now; } if (nextStatus !== job.status && EVENT_COPY[nextStatus]) { const copy = EVENT_COPY[nextStatus]!; moved.events = [...job.events, { id: makeId('evt'), status: nextStatus, title: copy.title, text: copy.text, at: now }]; } return moved; }, recipientPhones),
+      updateJob: (id, updates, recipientPhones) => update(id, (job) => { const now = new Date().toISOString(); const nextStatus = updates.status ?? job.status; let moved: Job = { ...job, ...updates, status: nextStatus, statusSince: nextStatus !== job.status ? now : job.statusSince }; if (nextStatus === 'COMPLETED') { moved.completedAt = updates.completedAt ?? now; } const nextCopy = nextStatus !== job.status ? eventCopy(nextStatus) : undefined; if (nextCopy) { const copy = nextCopy; moved.events = [...job.events, { id: makeId('evt'), status: nextStatus, title: copy.title, text: copy.text, at: now }]; } return moved; }, recipientPhones),
 
       advance,
       assignEmergencyTechnician,

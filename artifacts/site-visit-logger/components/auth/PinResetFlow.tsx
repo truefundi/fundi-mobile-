@@ -8,6 +8,7 @@ import { CountryPickerModal } from '@/components/auth/CountryPickerModal';
 import { PinField } from '@/components/auth/PinField';
 import { CountryFlag } from '@/components/ui/CountryFlag';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useColors } from '@/hooks/useColors';
 import { useCountdown } from '@/hooks/useCountdown';
@@ -33,6 +34,7 @@ function errorText(problem: unknown, fallback: string) {
  */
 export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const { isDark } = useTheme();
   const { resetPin } = useAuth();
 
@@ -72,16 +74,16 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
       setCode('');
       goStage('code', 'forward');
     } catch (problem) {
-      setError(errorText(problem, 'We could not send a code. Try again.'));
+      setError(errorText(problem, t.common.sendCodeFailed));
     } finally {
       setBusy(null);
     }
   };
 
   const submit = async () => {
-    if (code.length !== OTP_LENGTH) return setError(`Enter the ${OTP_LENGTH}-digit code from the SMS.`);
-    if (pin.length !== PIN_LENGTH) return setError(`Choose a ${PIN_LENGTH}-digit PIN.`);
-    if (pin !== confirm) return setError('PINs do not match.');
+    if (code.length !== OTP_LENGTH) return setError(t.common.enterSmsCodeError(OTP_LENGTH));
+    if (pin.length !== PIN_LENGTH) return setError(t.common.choosePinError(PIN_LENGTH));
+    if (pin !== confirm) return setError(t.pinsMismatch);
     setBusy('reset');
     setError('');
     try {
@@ -89,7 +91,7 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
       await notify('success');
       onDone();
     } catch (problem) {
-      setError(errorText(problem, 'We could not reset your PIN. Try again.'));
+      setError(errorText(problem, t.common.resetPinFailed));
       await notify('error');
     } finally {
       setBusy(null);
@@ -112,7 +114,7 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
                 <View style={[styles.phoneCard, { backgroundColor: fieldBg }]}>
                   <Feather name="message-square" size={18} color={colors.primary} />
                   <Text style={[styles.phoneCardText, { color: colors.foreground }]}>
-                    We&apos;ll text a code to <Text style={styles.bold}>{formatPhone(knownPhone)}</Text>
+                    {t.common.textCodeTo} <Text style={styles.bold}>{formatPhone(knownPhone)}</Text>
                   </Text>
                 </View>
               ) : (
@@ -120,7 +122,7 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
                   <Pressable
                     onPress={() => setPickerVisible(true)}
                     accessibilityRole="button"
-                    accessibilityLabel="Select country calling code"
+                    accessibilityLabel={t.common.selectCallingCode}
                     style={({ pressed }) => [
                       styles.flagBox,
                       { backgroundColor: fieldBg, opacity: pressed ? 0.75 : 1 },
@@ -134,7 +136,7 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
                       {country.dialCode}
                     </Text>
                     <TextInput
-                      accessibilityLabel="Phone number"
+                      accessibilityLabel={t.phoneNumber}
                       testID="reset-phone-input"
                       value={groupDigits(digits)}
                       onChangeText={(entered) => {
@@ -158,7 +160,7 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
             <View style={styles.footer}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Send code"
+                accessibilityLabel={t.common.sendCode}
                 testID="reset-send-code"
                 disabled={!phoneReady || busy === 'send'}
                 onPress={() => void sendCode(knownPhone ?? typedPhone)}
@@ -173,7 +175,7 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
                 {busy === 'send' ? (
                   <ActivityIndicator size="small" color={colors.primaryForeground} />
                 ) : (
-                  <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>Continue</Text>
+                  <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
                 )}
               </Pressable>
             </View>
@@ -181,9 +183,9 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
         ) : stage === 'code' ? (
           <>
             <View style={styles.main}>
-              <Text style={[styles.stepTitle, { color: colors.foreground }]}>Enter SMS code</Text>
+              <Text style={[styles.stepTitle, { color: colors.foreground }]}>{t.common.enterSmsCode}</Text>
               <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>
-                Enter the {OTP_LENGTH}-digit code sent to {formatPhone(phone)}.
+                {t.common.codeSentTo(OTP_LENGTH, formatPhone(phone))}
               </Text>
 
               <PinField
@@ -200,7 +202,7 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
               <View style={styles.inlineLinks}>
                 {!knownPhone ? (
                   <Pressable onPress={() => goStage('phone', 'back')} hitSlop={8} testID="reset-change-number">
-                    <Text style={[styles.link, { color: colors.mutedForeground }]}>Change number</Text>
+                    <Text style={[styles.link, { color: colors.mutedForeground }]}>{t.common.changeNumber}</Text>
                   </Pressable>
                 ) : (
                   <View />
@@ -212,7 +214,7 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
                   testID="reset-resend"
                 >
                   <Text style={[styles.link, { color: remainingSeconds > 0 ? colors.mutedForeground : colors.primary }]}>
-                    {remainingSeconds > 0 ? `Resend in ${remainingSeconds}s` : 'Resend code'}
+                    {remainingSeconds > 0 ? t.common.resendIn(remainingSeconds) : t.common.resendCode}
                   </Text>
                 </Pressable>
               </View>
@@ -223,7 +225,7 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
             <View style={styles.footer}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Continue"
+                accessibilityLabel={t.continue}
                 disabled={!codeReady}
                 onPress={() => goStage('newPin', 'forward')}
                 style={({ pressed }) => [
@@ -234,16 +236,16 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
                   },
                 ]}
               >
-                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>Continue</Text>
+                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
               </Pressable>
             </View>
           </>
         ) : stage === 'newPin' ? (
           <>
             <View style={styles.main}>
-              <Text style={[styles.stepTitle, { color: colors.foreground }]}>Create new PIN</Text>
+              <Text style={[styles.stepTitle, { color: colors.foreground }]}>{t.common.createNewPin}</Text>
               <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>
-                Choose a new {PIN_LENGTH}-digit PIN for your account.
+                {t.common.chooseNewPin(PIN_LENGTH)}
               </Text>
 
               <PinField
@@ -256,14 +258,14 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
               />
 
               <Pressable onPress={() => goStage('code', 'back')} hitSlop={8} style={styles.backLink}>
-                <Text style={[styles.link, { color: colors.mutedForeground }]}>Back to SMS code</Text>
+                <Text style={[styles.link, { color: colors.mutedForeground }]}>{t.common.backToSmsCode}</Text>
               </Pressable>
             </View>
 
             <View style={styles.footer}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Continue"
+                accessibilityLabel={t.continue}
                 disabled={!pinReady}
                 onPress={() => {
                   setConfirm('');
@@ -277,16 +279,16 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
                   },
                 ]}
               >
-                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>Continue</Text>
+                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
               </Pressable>
             </View>
           </>
         ) : (
           <>
             <View style={styles.main}>
-              <Text style={[styles.stepTitle, { color: colors.foreground }]}>Confirm new PIN</Text>
+              <Text style={[styles.stepTitle, { color: colors.foreground }]}>{t.common.confirmNewPin}</Text>
               <Text style={[styles.stepSubtitle, { color: colors.mutedForeground }]}>
-                Re-enter your new {PIN_LENGTH}-digit PIN to confirm.
+                {t.common.reenterNewPin(PIN_LENGTH)}
               </Text>
 
               <PinField
@@ -295,12 +297,12 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
                   setConfirm(value);
                   setError('');
                 }}
-                error={pinMismatch ? 'PINs do not match' : undefined}
+                error={pinMismatch ? t.pinsMismatch : undefined}
                 testID="reset-confirm-pin"
               />
 
               <Pressable onPress={() => goStage('newPin', 'back')} hitSlop={8} style={styles.backLink}>
-                <Text style={[styles.link, { color: colors.mutedForeground }]}>Change PIN</Text>
+                <Text style={[styles.link, { color: colors.mutedForeground }]}>{t.changePin}</Text>
               </Pressable>
 
               {error ? (
@@ -313,7 +315,7 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
             <View style={styles.footer}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Reset PIN"
+                accessibilityLabel={t.common.resetPin}
                 testID="reset-submit"
                 disabled={!confirmReady || busy === 'reset'}
                 onPress={() => void submit()}
@@ -328,7 +330,7 @@ export function PinResetFlow({ phone: knownPhone, onDone }: Props) {
                 {busy === 'reset' ? (
                   <ActivityIndicator size="small" color={colors.primaryForeground} />
                 ) : (
-                  <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>Reset PIN</Text>
+                  <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.common.resetPin}</Text>
                 )}
               </Pressable>
             </View>

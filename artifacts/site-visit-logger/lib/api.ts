@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { setAuthTokenGetter, setBaseUrl } from '@workspace/api-client-react';
 import { Platform } from 'react-native';
 import { getAccessToken } from '@/lib/auth-session';
+import { tr } from '@/i18n';
 
 let configured = false;
 
@@ -64,7 +65,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
     const message = payload?.message;
     throw new ApiRequestError(
-      Array.isArray(message) ? message.join(' ') : typeof message === 'string' ? message : `Request failed (${response.status}).`,
+      Array.isArray(message) ? message.join(' ') : typeof message === 'string' ? message : tr().common.requestFailed(response.status),
       response.status,
       payload,
     );
@@ -102,16 +103,16 @@ export async function apiUpload<T>(path: string, body: FormData, method = 'POST'
           const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
           const message = payload?.message;
           reject(new ApiRequestError(
-            Array.isArray(message) ? message.join(' ') : typeof message === 'string' ? message : `Request failed (${request.status}).`,
+            Array.isArray(message) ? message.join(' ') : typeof message === 'string' ? message : tr().common.requestFailed(request.status),
             request.status,
           ));
           return;
         }
         resolve(data as T);
       };
-      request.onerror = () => reject(new Error('Network error while uploading form data.'));
-      request.onabort = () => reject(new Error('Form data upload was cancelled.'));
-      request.ontimeout = () => reject(new Error('Form data upload timed out.'));
+      request.onerror = () => reject(new Error(tr().common.uploadNetworkError));
+      request.onabort = () => reject(new Error(tr().common.uploadCancelled));
+      request.ontimeout = () => reject(new Error(tr().common.uploadTimedOut));
       request.send(body);
     });
   }
@@ -131,7 +132,7 @@ export async function apiUpload<T>(path: string, body: FormData, method = 'POST'
     const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
     const message = payload?.message;
     throw new ApiRequestError(
-      Array.isArray(message) ? message.join(' ') : typeof message === 'string' ? message : `Request failed (${response.status}).`,
+      Array.isArray(message) ? message.join(' ') : typeof message === 'string' ? message : tr().common.requestFailed(response.status),
       response.status,
       payload,
     );

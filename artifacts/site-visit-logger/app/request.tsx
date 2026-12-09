@@ -31,6 +31,8 @@ import {
 import { normalizeLocationSelection, canOpenMapNavigation, openMapNavigation } from '@/lib/location';
 import { persistRequestMedia } from '@/lib/requestMedia';
 import { LocationPicker, type LocationSelection } from '@/components/ui/LocationPicker';
+import { useLanguage } from '@/context/LanguageContext';
+import { tr } from '@/i18n';
 
 
 /** Length of a picked video in the browser, where the picker may not report it. */
@@ -46,31 +48,27 @@ function readWebVideoSeconds(uri: string): Promise<number | undefined> {
 }
 const MAX_PHOTOS = 5;
 
-const STEP_NAMES = ['Details', 'Review'] as const;
+const STEP_NAMES = ['stepDetails', 'stepReview'] as const;
 const LAST_STEP = STEP_NAMES.length;
 
-const PROBLEM_REQUIRED = 'Tell us what happened so we can find the right technician.';
 // The API refuses a job whose description or address is shorter than these.
 const PROBLEM_MIN_LENGTH = 10;
 const PROBLEM_MAX_LENGTH = 5000;
 const ADDRESS_MIN_LENGTH = 3;
-const PROBLEM_TOO_SHORT = `Describe the problem in at least ${PROBLEM_MIN_LENGTH} characters.`;
-const ADDRESS_REQUIRED = 'Add the address where the service is needed.';
-const ADDRESS_TOO_SHORT = `Add a fuller address (at least ${ADDRESS_MIN_LENGTH} characters).`;
 
 /** Why a problem description cannot be sent, or '' when it can. */
 function problemIssue(text: string): string {
   const trimmed = text.trim();
-  if (!trimmed) return PROBLEM_REQUIRED;
-  if (trimmed.length < PROBLEM_MIN_LENGTH) return PROBLEM_TOO_SHORT;
+  if (!trimmed) return tr().booking.request.problemRequired;
+  if (trimmed.length < PROBLEM_MIN_LENGTH) return tr().booking.request.problemTooShort(PROBLEM_MIN_LENGTH);
   return '';
 }
 
 /** Why an address cannot be sent, or '' when it can. */
 function addressIssue(text: string): string {
   const trimmed = text.trim();
-  if (!trimmed) return ADDRESS_REQUIRED;
-  if (trimmed.length < ADDRESS_MIN_LENGTH) return ADDRESS_TOO_SHORT;
+  if (!trimmed) return tr().booking.request.addressRequired;
+  if (trimmed.length < ADDRESS_MIN_LENGTH) return tr().booking.request.addressTooShort(ADDRESS_MIN_LENGTH);
   return '';
 }
 type Editing = 'service' | 'problem' | 'attached' | 'location' | null;
@@ -89,6 +87,8 @@ type FileData = {
 
 export default function RequestScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
+  const tx = t.booking.request;
   const { isDark } = useTheme();
   const cardBg = isDark ? '#141416' : '#f8fafc';
   const cardBorder = isDark ? '#27272a' : '#e2e8f0';
@@ -217,7 +217,7 @@ export default function RequestScreen() {
   const handleAddPhoto = async (currentPhotos: FileData[], setPhotoList: React.Dispatch<React.SetStateAction<FileData[]>>, setErr: (msg: string) => void) => {
     setErr('');
     if (currentPhotos.length >= MAX_PHOTOS) {
-      setErr(`You can attach a maximum of ${MAX_PHOTOS} photos.`);
+      setErr(tx.maxPhotos(MAX_PHOTOS));
       return;
     }
     try {
@@ -227,7 +227,7 @@ export default function RequestScreen() {
       } else {
         const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!permission.granted) {
-          setErr('Allow access to your photos to attach one.');
+          setErr(tx.photoPermission);
           return;
         }
         result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.78, allowsMultipleSelection: true });
@@ -240,7 +240,7 @@ export default function RequestScreen() {
         if (!asset.uri) continue;
         const mimeType = inferUploadMimeType(asset.fileName ?? asset.uri, asset.mimeType) ?? 'image/jpeg';
         if (asset.fileSize && asset.fileSize > MAX_UPLOAD_SIZE_BYTES) {
-          setErr(`Each photo must be no larger than ${MAX_UPLOAD_SIZE_LABEL}.`);
+          setErr(tx.photoTooLarge(MAX_UPLOAD_SIZE_LABEL));
           continue;
         }
         newPhotos.push({
@@ -254,7 +254,7 @@ export default function RequestScreen() {
       setPhotoList((current) => [...current, ...newPhotos].slice(0, MAX_PHOTOS));
       await vibrate();
     } catch {
-      setErr('We could not open that photo. Please try again.');
+      setErr(tx.photoOpenFailed);
     }
   };
 
@@ -264,7 +264,7 @@ export default function RequestScreen() {
       if (Platform.OS !== 'web') {
         const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!permission.granted) {
-          setVidErr('Allow access to your videos to attach one.');
+          setVidErr(tx.videoPermission);
           return;
         }
       }
@@ -273,21 +273,21 @@ export default function RequestScreen() {
       if (!asset?.uri) return;
       const mimeType = inferUploadMimeType(asset.fileName ?? asset.uri, asset.mimeType);
       if (!mimeType) {
-        setVidErr('We could not verify this video type.');
+        setVidErr(tx.videoTypeUnknown);
         return;
       }
       if (!isRequestVideoMimeType(mimeType)) {
-        setVidErr('Choose an MP4 or MOV video. Other video types cannot be attached.');
+        setVidErr(tx.videoTypeNotAllowed);
         return;
       }
       if (asset.fileSize && asset.fileSize > MAX_VIDEO_SIZE_BYTES) {
-        setVidErr(`Video must be under ${MAX_VIDEO_SIZE_LABEL}.`);
+        setVidErr(tx.videoTooLarge(MAX_VIDEO_SIZE_LABEL));
         return;
       }
       const seconds = asset.duration ? asset.duration / 1000 : await readWebVideoSeconds(asset.uri);
       // Half a second of slack: pickers round, and a 30 s clip can report 30.02.
       if (seconds && seconds > MAX_VIDEO_SECONDS + 0.5) {
-        setVidErr(`Video is too long. It can be up to ${MAX_VIDEO_SECONDS} seconds.`);
+        setVidErr(tx.videoTooLong(MAX_VIDEO_SECONDS));
         return;
       }
       setVid({
@@ -299,7 +299,7 @@ export default function RequestScreen() {
       setVideoSeconds(seconds);
       await vibrate();
     } catch {
-      setVidErr('Could not open video.');
+      setVidErr(tx.videoOpenFailed);
     }
   };
 
@@ -308,7 +308,7 @@ export default function RequestScreen() {
   const checkDetails = (): boolean => {
     const pErr = problemIssue(problem);
     const aErr = addressIssue(address);
-    const sErr = isEmergency && !categoryId ? 'Choose the kind of emergency so the right technicians are alerted.' : '';
+    const sErr = isEmergency && !categoryId ? tx.emergencyKindRequired : '';
     setProblemError(pErr);
     setAddressError(aErr);
     setServiceError(sErr);
@@ -396,7 +396,7 @@ export default function RequestScreen() {
         });
       }
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Your request could not be sent. Please try again.');
+      setError(submitError instanceof Error ? submitError.message : tx.submitFailed);
     } finally {
       submittingRef.current = false;
       setIsSubmitting(false);
@@ -468,7 +468,7 @@ export default function RequestScreen() {
             style={[styles.addThumbBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
           >
             <Ionicons name="camera-outline" size={20} color={colors.primary} />
-            <Text style={[styles.addThumbText, { color: colors.primary }]}>Add Photo</Text>
+            <Text style={[styles.addThumbText, { color: colors.primary }]}>{tx.addPhoto}</Text>
           </Pressable>
         )}
       </View>
@@ -479,7 +479,7 @@ export default function RequestScreen() {
           <View style={[styles.videoAttachedCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Ionicons name="videocam" size={18} color={colors.primary} />
             <Text style={[styles.videoAttachedText, { color: colors.foreground }]} numberOfLines={1}>
-              Video attached {videoSeconds ? `(${formatDuration(videoSeconds)})` : ''}
+              {tx.videoAttached} {videoSeconds ? `(${formatDuration(videoSeconds)})` : ''}
             </Text>
             <Pressable onPress={() => setVid(null)}>
               <Feather name="x" size={16} color={colors.destructive} />
@@ -491,14 +491,20 @@ export default function RequestScreen() {
             style={[styles.addVideoBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
           >
             <Ionicons name="videocam-outline" size={18} color={colors.primary} />
-            <Text style={[styles.addVideoText, { color: colors.primary }]}>Add Video (max {MAX_VIDEO_SECONDS} sec)</Text>
+            <Text style={[styles.addVideoText, { color: colors.primary }]}>{tx.addVideo(MAX_VIDEO_SECONDS)}</Text>
           </Pressable>
         )}
       </View>
     </View>
   );
 
-  const attachmentSummary = [photos.length ? `${photos.length} photo(s)` : null, video ? 'Video' : null].filter(Boolean).join(' and ');
+  const attachmentSummary = photos.length
+    ? video
+      ? tx.photosAndVideo(photos.length)
+      : tx.photoCount(photos.length)
+    : video
+      ? tx.video
+      : '';
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -506,16 +512,16 @@ export default function RequestScreen() {
         <BackButton
           onPress={goBack}
           testID="request-back-button"
-          accessibilityLabel={editing ? 'Close editor' : step > 1 ? 'Go back' : 'Close request'}
+          accessibilityLabel={editing ? tx.closeEditor : step > 1 ? t.booking.goBack : tx.closeRequest}
         />
         {isEmergency ? (
           <View style={styles.sosInlineBadge} testID="emergency-priority-badge">
             <View style={styles.sosDot} />
-            <Text style={styles.sosInlineBadgeText}>SOS Priority</Text>
+            <Text style={styles.sosInlineBadgeText}>{tx.sosPriority}</Text>
           </View>
         ) : (
           <Text style={[styles.stepText, { color: colors.mutedForeground }]}>
-            Step {step} of {LAST_STEP} · {STEP_NAMES[step - 1]}
+            {tx.stepOf(step, LAST_STEP, tx[STEP_NAMES[step - 1]])}
           </Text>
         )}
         <View style={styles.topSpacer} />
@@ -533,12 +539,12 @@ export default function RequestScreen() {
         {step === 1 && (
           <View style={styles.stepStack}>
             <PageHeading
-              eyebrow={isEmergency ? 'Emergency SOS' : service}
-              title={isEmergency ? 'Urgent Request' : 'Request a technician'}
+              eyebrow={isEmergency ? tx.emergencyEyebrow : service}
+              title={isEmergency ? tx.urgentTitle : tx.requestTitle}
               subtitle={
                 isEmergency
-                  ? 'Complete the 3 required steps below for immediate dispatch.'
-                  : 'Complete the steps below to match with a nearby technician.'
+                  ? tx.urgentSubtitle
+                  : tx.requestSubtitle
               }
             />
 
@@ -549,7 +555,7 @@ export default function RequestScreen() {
                   <Text style={styles.stepCircleText}>1</Text>
                 </View>
                 <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
-                  Service type <Text style={{ color: colors.destructive }}>*</Text>
+                  {tx.serviceType} <Text style={{ color: colors.destructive }}>*</Text>
                 </Text>
               </View>
               <View style={styles.chipWrap}>
@@ -600,18 +606,18 @@ export default function RequestScreen() {
                   <Text style={styles.stepCircleText}>2</Text>
                 </View>
                 <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
-                  What is the problem? <Text style={{ color: colors.destructive }}>*</Text>
+                  {tx.whatProblem} <Text style={{ color: colors.destructive }}>*</Text>
                 </Text>
               </View>
 
               {isEmergency && (
                 <View style={styles.chipWrap}>
                   {[
-                    'Burst Pipe / Flooding',
-                    'Electrical Sparking / Outage',
-                    'Gas Odor / Hazard',
-                    'Door Lockout / Break-in',
-                    'HVAC Breakdown',
+                    tx.tagBurstPipe,
+                    tx.tagElectrical,
+                    tx.tagGas,
+                    tx.tagLockout,
+                    tx.tagHvac,
                   ].map((tag) => {
                     const isSelected = problem === tag;
                     return (
@@ -650,14 +656,14 @@ export default function RequestScreen() {
               )}
 
               <TextInput
-                accessibilityLabel="Describe the problem"
+                accessibilityLabel={tx.describeProblem}
                 testID="problem-input"
                 value={problem}
                 onChangeText={(val) => {
                   setProblem(val);
                   if (problemError) setProblemError('');
                 }}
-                placeholder={isEmergency ? 'Describe what happened (e.g. burst pipe in kitchen)...' : 'Describe the issue briefly...'}
+                placeholder={isEmergency ? tx.emergencyPlaceholder : tx.problemPlaceholder}
                 placeholderTextColor={colors.mutedForeground}
                 multiline
                 maxLength={PROBLEM_MAX_LENGTH}
@@ -670,8 +676,8 @@ export default function RequestScreen() {
               {problemError ? null : (
                 <Text style={[styles.problemHint, { color: colors.mutedForeground }]} testID="problem-length-hint">
                   {problem.trim().length < PROBLEM_MIN_LENGTH
-                    ? `At least ${PROBLEM_MIN_LENGTH} characters (${problem.trim().length}/${PROBLEM_MIN_LENGTH})`
-                    : `${problem.trim().length} characters`}
+                    ? tx.minCharsHint(PROBLEM_MIN_LENGTH, problem.trim().length)
+                    : tx.charCount(problem.trim().length)}
                 </Text>
               )}
               {errorView(problemError, 'problem-error')}
@@ -684,7 +690,7 @@ export default function RequestScreen() {
                   <Text style={styles.stepCircleText}>3</Text>
                 </View>
                 <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
-                  Where do you need help? <Text style={{ color: colors.destructive }}>*</Text>
+                  {tx.whereHelp} <Text style={{ color: colors.destructive }}>*</Text>
                 </Text>
               </View>
               <LocationPicker
@@ -709,21 +715,21 @@ export default function RequestScreen() {
                     <Ionicons name="call" size={13} color="#ef4444" />
                   </View>
                   <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
-                    Callback contact
+                    {tx.callbackContact}
                   </Text>
                   <View style={[styles.autoFillBadge, { backgroundColor: colors.secondary }]}>
-                    <Text style={[styles.autoFillBadgeText, { color: colors.primary }]}>Auto-filled</Text>
+                    <Text style={[styles.autoFillBadgeText, { color: colors.primary }]}>{tx.autoFilled}</Text>
                   </View>
                 </View>
                 <View style={styles.emergencyInputsStack}>
                   <View>
-                    <Text style={[styles.inputMicroLabel, { color: colors.mutedForeground }]}>Contact Name</Text>
+                    <Text style={[styles.inputMicroLabel, { color: colors.mutedForeground }]}>{tx.contactName}</Text>
                     <TextInput
-                      accessibilityLabel="Emergency contact name"
+                      accessibilityLabel={tx.contactNameLabel}
                       testID="emergency-contact-name-input"
                       value={contactName}
                       onChangeText={setContactName}
-                      placeholder="Contact Name"
+                      placeholder={tx.contactName}
                       placeholderTextColor={colors.mutedForeground}
                       style={[
                         styles.contactTextInput,
@@ -732,9 +738,9 @@ export default function RequestScreen() {
                     />
                   </View>
                   <View>
-                    <Text style={[styles.inputMicroLabel, { color: colors.mutedForeground }]}>Callback Phone</Text>
+                    <Text style={[styles.inputMicroLabel, { color: colors.mutedForeground }]}>{tx.callbackPhone}</Text>
                     <TextInput
-                      accessibilityLabel="Emergency callback phone"
+                      accessibilityLabel={tx.callbackPhoneLabel}
                       testID="emergency-contact-phone-input"
                       value={contactPhone}
                       onChangeText={setContactPhone}
@@ -758,7 +764,7 @@ export default function RequestScreen() {
                   <Feather name="camera" size={13} color={colors.primary} />
                 </View>
                 <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
-                  Photos & video <Text style={[styles.optionalTag, { color: colors.mutedForeground }]}>(optional)</Text>
+                  {tx.photosVideo} <Text style={[styles.optionalTag, { color: colors.mutedForeground }]}>{tx.optional}</Text>
                 </Text>
               </View>
               {renderMediaPicker(photos, setPhotos, video, setVideo, photoError, setPhotoError)}
@@ -770,13 +776,13 @@ export default function RequestScreen() {
         {step === 2 && (
           <>
             <PageHeading
-              eyebrow="Almost there"
-              title="Review your request"
-              subtitle="Tap any line to change details before proceeding."
+              eyebrow={tx.almostThere}
+              title={tx.reviewTitle}
+              subtitle={tx.reviewSubtitle}
             />
             <View style={[styles.reviewCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <ReviewRow
-                label="Service"
+                label={tx.service}
                 value={service}
                 onEdit={() => openEditor('service')}
                 open={editing === 'service'}
@@ -802,14 +808,14 @@ export default function RequestScreen() {
                       })}
                     </ScrollView>
                     <View style={styles.editorActions}>
-                      <Button label="Cancel" variant="outline" size="small" onPress={closeEditor} style={styles.editorAction} />
-                      <Button label="Save" size="small" icon="checkmark" onPress={saveEditor} style={styles.editorAction} />
+                      <Button label={t.booking.cancel} variant="outline" size="small" onPress={closeEditor} style={styles.editorAction} />
+                      <Button label={t.booking.save} size="small" icon="checkmark" onPress={saveEditor} style={styles.editorAction} />
                     </View>
                   </View>
                 }
               />
               <ReviewRow
-                label="Problem"
+                label={tx.problem}
                 value={problem}
                 onEdit={() => openEditor('problem')}
                 open={editing === 'problem'}
@@ -824,15 +830,15 @@ export default function RequestScreen() {
                     />
                     {errorView(draftError)}
                     <View style={styles.editorActions}>
-                      <Button label="Cancel" variant="outline" size="small" onPress={closeEditor} style={styles.editorAction} />
-                      <Button label="Save" size="small" icon="checkmark" onPress={saveEditor} style={styles.editorAction} />
+                      <Button label={t.booking.cancel} variant="outline" size="small" onPress={closeEditor} style={styles.editorAction} />
+                      <Button label={t.booking.save} size="small" icon="checkmark" onPress={saveEditor} style={styles.editorAction} />
                     </View>
                   </View>
                 }
               />
               <ReviewRow
-                label="Attached"
-                value={attachmentSummary || 'Nothing attached'}
+                label={tx.attached}
+                value={attachmentSummary || tx.nothingAttached}
                 muted={!attachmentSummary}
                 onEdit={() => openEditor('attached')}
                 open={editing === 'attached'}
@@ -840,14 +846,14 @@ export default function RequestScreen() {
                   <View style={styles.editor}>
                     {renderMediaPicker(draftPhotos, setDraftPhotos, draftVideo, setDraftVideo, '', () => {})}
                     <View style={styles.editorActions}>
-                      <Button label="Cancel" variant="outline" size="small" onPress={closeEditor} style={styles.editorAction} />
-                      <Button label="Save" size="small" icon="checkmark" onPress={saveEditor} style={styles.editorAction} />
+                      <Button label={t.booking.cancel} variant="outline" size="small" onPress={closeEditor} style={styles.editorAction} />
+                      <Button label={t.booking.save} size="small" icon="checkmark" onPress={saveEditor} style={styles.editorAction} />
                     </View>
                   </View>
                 }
               />
               <ReviewRow
-                label="Address Label"
+                label={tx.addressLabel}
                 value={address}
                 onEdit={() => openEditor('location')}
                 open={editing === 'location'}
@@ -861,19 +867,19 @@ export default function RequestScreen() {
                       hasError={Boolean(draftError)}
                     />
                     <View style={styles.editorActions}>
-                      <Button label="Cancel" variant="outline" size="small" onPress={closeEditor} style={styles.editorAction} />
-                      <Button label="Save" size="small" icon="checkmark" onPress={saveEditor} style={styles.editorAction} />
+                      <Button label={t.booking.cancel} variant="outline" size="small" onPress={closeEditor} style={styles.editorAction} />
+                      <Button label={t.booking.save} size="small" icon="checkmark" onPress={saveEditor} style={styles.editorAction} />
                     </View>
                   </View>
                 }
               />
               <ReviewRow
-                label="Current Address"
+                label={tx.currentAddress}
                 value={
                   locationSelection.latitude !== null &&
                   locationSelection.longitude !== null
                     ? `${locationSelection.latitude.toFixed(5)}, ${locationSelection.longitude.toFixed(5)}`
-                    : 'Address only'
+                    : tx.addressOnly
                 }
                 muted={
                   locationSelection.latitude === null ||
@@ -885,7 +891,7 @@ export default function RequestScreen() {
                 <View style={[styles.mapActionRow, { borderTopColor: colors.border }]}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Navigate to request location"
+                    accessibilityLabel={tx.navigateLabel}
                     testID="request-navigate-button"
                     onPress={() => void openMapNavigation(locationSelection, undefined, address)}
                     style={({ pressed }) => [
@@ -898,7 +904,7 @@ export default function RequestScreen() {
                     ]}
                   >
                     <Feather name="navigation" size={15} color={colors.primary} />
-                    <Text style={[styles.mapActionText, { color: colors.primary }]}>Navigate to Location</Text>
+                    <Text style={[styles.mapActionText, { color: colors.primary }]}>{tx.navigateToLocation}</Text>
                     <Feather name="arrow-up-right" size={14} color={colors.mutedForeground} style={{ marginLeft: 'auto' }} />
                   </Pressable>
                 </View>
@@ -909,11 +915,11 @@ export default function RequestScreen() {
                 <Notice
                   tone="brand"
                   icon="flash-outline"
-                  text="SOS Dispatch: Request broadcasts immediately to nearby verified specialists upon confirmation."
+                  text={tx.sosNotice}
                 />
               </View>
             ) : (
-              <Notice tone="brand" icon="shield-checkmark-outline" text="Find technician to dispatch a nearby verified specialist." />
+              <Notice tone="brand" icon="shield-checkmark-outline" text={tx.findNotice} />
             )}
             {editing ? null : errorView(error)}
           </>
@@ -930,11 +936,11 @@ export default function RequestScreen() {
           label={
             isEmergency
               ? step === LAST_STEP
-                ? 'Proceed to SOS Dispatch'
-                : 'Continue to Review'
+                ? tx.proceedSos
+                : tx.continueReview
               : step === LAST_STEP
-                ? 'Find technician'
-                : 'Continue'
+                ? tx.findTechnician
+                : t.continue
           }
           icon={narrow && step === LAST_STEP ? undefined : 'arrow-forward'}
           loading={isSubmitting}
@@ -948,10 +954,10 @@ export default function RequestScreen() {
 
       <ConfirmDialog
         visible={confirmLeave}
-        title="Discard this request?"
-        message="What you have entered so far will be lost."
-        confirmLabel="Discard"
-        cancelLabel="Keep editing"
+        title={tx.discardTitle}
+        message={tx.discardMessage}
+        confirmLabel={tx.discard}
+        cancelLabel={tx.keepEditing}
         destructive
         onConfirm={() => {
           setConfirmLeave(false);

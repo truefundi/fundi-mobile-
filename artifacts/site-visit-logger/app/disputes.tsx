@@ -14,10 +14,14 @@ import { useDisputes, type DisputeRecord } from '@/context/DisputeContext';
 import { ReportDisputeModal } from '@/components/dispute/ReportDisputeModal';
 import { DisputeDetailsModal } from '@/components/dispute/DisputeDetailsModal';
 import { type Job } from '@/constants/jobs';
+import { useLanguage } from '@/context/LanguageContext';
+import { disputeReasonLabel } from '@/components/dispute/ReportDisputeModal';
 
 export default function DisputesScreen() {
   const colors = useColors();
   const { isDark } = useTheme();
+  const { t } = useLanguage();
+  const d = t.job.dispute;
   const router = useRouter();
   const { disputes, getDisputeForJob } = useDisputes();
   const { jobs } = useFundi();
@@ -43,7 +47,7 @@ export default function DisputesScreen() {
         id: j.id,
         reference: j.reference,
         service: j.service,
-        otherName: j.clientName || 'Client',
+        otherName: j.clientName || t.job.client,
         otherPhone: j.clientPhone || '',
         agreedPrice: j.agreedPrice,
       }))
@@ -51,7 +55,7 @@ export default function DisputesScreen() {
         id: j.id,
         reference: j.reference,
         service: j.service,
-        otherName: j.technician?.name || 'Technician',
+        otherName: j.technician?.name || t.job.technician,
         otherPhone: j.technician?.phone || '',
         agreedPrice: j.agreedPrice,
       }));
@@ -64,8 +68,8 @@ export default function DisputesScreen() {
       setReportJob({
         id: `dispute_job_${Date.now()}`,
         reference: `NEG-${Math.floor(1000 + Math.random() * 9000)}`,
-        service: 'Negotiation / Service Inquiry',
-        otherName: isTechnician ? 'Client' : 'Technician',
+        service: d.negotiationInquiry,
+        otherName: isTechnician ? t.job.client : t.job.technician,
         otherPhone: '',
       });
     }
@@ -73,12 +77,12 @@ export default function DisputesScreen() {
 
   return (
     <StageScreen
-      eyebrow="Admin Dispute Settlement"
-      title="Disputes & Disagreements"
+      eyebrow={d.screenEyebrow}
+      title={d.screenTitle}
       subtitle={
         isTechnician
-          ? 'Report disagreements faced with clients during price negotiation, payment disputes, or safety concerns. The web admin will review your case.'
-          : 'Report issues faced while negotiating with a technician, bad service received, or pricing disagreements. The web admin will review your case.'
+          ? d.screenSubtitleTechnician
+          : d.screenSubtitleClient
       }
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/profile'))}
     >
@@ -95,17 +99,17 @@ export default function DisputesScreen() {
         <Ionicons name="shield-checkmark" size={24} color={colors.primary} />
         <View style={styles.infoBannerText}>
           <Text style={[styles.infoBannerTitle, { color: colors.foreground }]}>
-            Sent Directly to Web Admin
+            {d.sentToAdmin}
           </Text>
           <Text style={[styles.infoBannerSub, { color: colors.mutedForeground }]}>
-            Disputes submitted from the mobile app are sent straight to the TapFundi Web Admin console for mediation and settlement.
+            {d.sentToAdminText}
           </Text>
         </View>
       </View>
 
       {/* Primary Action Button */}
       <Button
-        label={isTechnician ? 'Report Issue with Client' : 'Report Issue with Technician'}
+        label={isTechnician ? d.reportWithClient : d.reportWithTechnician}
         onPress={handleStartReport}
         featherIcon="alert-triangle"
         style={styles.actionBtn}
@@ -113,16 +117,16 @@ export default function DisputesScreen() {
 
       {/* Section Title */}
       <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-        Your Submitted Disputes ({disputes.length})
+        {d.yourDisputes(disputes.length)}
       </Text>
 
       {/* Disputes List */}
       {disputes.length === 0 ? (
         <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Feather name="shield" size={36} color={colors.mutedForeground} style={{ marginBottom: 10 }} />
-          <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No Active Disputes</Text>
+          <Text style={[styles.emptyTitle, { color: colors.foreground }]}>{d.noActive}</Text>
           <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>
-            If you encounter disagreement while negotiating price or receive bad service, tap the button above to alert the web admin.
+            {d.noActiveText}
           </Text>
         </View>
       ) : (
@@ -167,8 +171,8 @@ export default function DisputesScreen() {
                       ]}
                     >
                       {dispute.status === 'RESOLVED'
-                        ? 'RESOLVED BY ADMIN'
-                        : 'SUBMITTED TO WEB ADMIN'}
+                        ? d.resolvedByAdmin
+                        : d.submittedToAdmin}
                     </Text>
                   </View>
                 </View>
@@ -178,17 +182,17 @@ export default function DisputesScreen() {
               </View>
 
               <Text style={[styles.jobRef, { color: colors.foreground }]}>
-                {dispute.service} • Ref: {dispute.jobReference || dispute.jobId}
+                {d.reference(dispute.service, dispute.jobReference || dispute.jobId)}
               </Text>
 
               <Text style={[styles.parties, { color: colors.mutedForeground }]}>
-                Client: {dispute.clientName} • Technician: {dispute.technicianName}
+                {d.partiesLine(dispute.clientName, dispute.technicianName)}
               </Text>
 
               {clientStatement ? (
                 <View style={[styles.statementBox, { backgroundColor: isDark ? '#0a0a0a' : colors.secondary }]}>
                   <Text style={[styles.statementLabel, { color: colors.primary }]}>
-                    Client Claim ({clientStatement.reason}):
+                    {d.clientClaim(disputeReasonLabel(clientStatement.reason))}
                   </Text>
                   <Text
                     numberOfLines={2}
@@ -202,7 +206,7 @@ export default function DisputesScreen() {
               {technicianStatement ? (
                 <View style={[styles.statementBox, { backgroundColor: isDark ? '#0a0a0a' : colors.secondary, marginTop: 6 }]}>
                   <Text style={[styles.statementLabel, { color: colors.primary }]}>
-                    Technician Claim ({technicianStatement.reason}):
+                    {d.technicianClaim(disputeReasonLabel(technicianStatement.reason))}
                   </Text>
                   <Text
                     numberOfLines={2}
@@ -215,7 +219,7 @@ export default function DisputesScreen() {
 
               <View style={styles.cardFooter}>
                 <Text style={[styles.viewDetailsText, { color: colors.primary }]}>
-                  Tap to view full case details & admin review →
+                  {d.tapToView}
                 </Text>
               </View>
             </Pressable>
@@ -232,11 +236,11 @@ export default function DisputesScreen() {
           jobReference={reportJob.reference}
           service={reportJob.service}
           role={currentRole}
-          submitterName={profile?.name || (isTechnician ? 'Technician' : 'Client')}
+          submitterName={profile?.name || (isTechnician ? t.job.technician : t.job.client)}
           submitterPhone={profile?.phone || ''}
-          clientName={isTechnician ? reportJob.otherName : (profile?.name || 'Client')}
+          clientName={isTechnician ? reportJob.otherName : (profile?.name || t.job.client)}
           clientPhone={isTechnician ? reportJob.otherPhone : (profile?.phone || '')}
-          technicianName={isTechnician ? (profile?.name || 'Technician') : reportJob.otherName}
+          technicianName={isTechnician ? (profile?.name || t.job.technician) : reportJob.otherName}
           technicianPhone={isTechnician ? (profile?.phone || '') : reportJob.otherPhone}
           agreedPrice={reportJob.agreedPrice}
           existingDispute={getDisputeForJob(reportJob.id)}

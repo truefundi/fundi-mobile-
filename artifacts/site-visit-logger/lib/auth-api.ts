@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiRequest, ApiRequestError } from '@/lib/api';
+import { tr } from '@/i18n';
 import { clearTokens, getAccessToken, getRefreshToken, storeTokens } from '@/lib/auth-session';
 
 export type ApiUser = {
@@ -128,6 +129,18 @@ export async function register(
 }
 
 /**
+ * Whether a phone number is still free to register, so sign-up can stop at the
+ * number instead of after the PIN. Calls POST /api/v1/auth/phone/availability.
+ */
+export async function checkPhoneAvailability(phoneNumber: string): Promise<boolean> {
+  const result = await apiRequest<{ phoneNumber: string; available: boolean }>('/api/v1/auth/phone/availability', {
+    method: 'POST',
+    body: { phoneNumber: cleanAndNormalizePhone(phoneNumber) },
+  });
+  return result.available;
+}
+
+/**
  * Requests a login OTP for an existing account.
  * Calls backend POST /api/v1/auth/login.
  */
@@ -182,7 +195,7 @@ export async function resendOtp(phoneNumber: string): Promise<OtpRequestResponse
 export async function refreshTokens(): Promise<AuthTokensResponse> {
   const refreshToken = await getRefreshToken();
   if (!refreshToken) {
-    throw new Error('No refresh token available.');
+    throw new Error(tr().common.noRefreshToken);
   }
 
   const response = await apiRequest<AuthTokensResponse>('/api/v1/auth/refresh', {
@@ -430,7 +443,7 @@ export function resolveServerAssetUrl(url?: string | null): string | undefined {
 /** Uploads a local profile photo to the backend so it syncs across all devices. */
 export async function uploadMyAvatar(localUri: string): Promise<ApiUser> {
   const token = await getAccessToken();
-  if (!token) throw new Error('Please log in again to update your profile picture.');
+  if (!token) throw new Error(tr().common.signInAgainForPhoto);
 
   const lower = localUri.toLowerCase();
   const mimeType = lower.endsWith('.png')
@@ -458,7 +471,7 @@ export async function uploadMyAvatar(localUri: string): Promise<ApiUser> {
   });
 
   if (!response.ok) {
-    let message = 'Could not upload profile photo.';
+    let message = tr().common.photoUploadFailed;
     try {
       const body = await response.json();
       if (typeof body?.message === 'string') message = body.message;

@@ -8,6 +8,7 @@ import { Notice } from '@/components/ui/Notice';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { useWork } from '@/context/WorkContext';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { useCategories } from '@/lib/categories-api';
 import {
   addMyService,
@@ -37,6 +38,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export default function AddServiceScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const router = useRouter();
   // With a serviceId: a rejected service sent back for review (with a new certificate).
   const { serviceId } = useLocalSearchParams<{ serviceId?: string }>();
@@ -93,9 +95,9 @@ export default function AddServiceScreen() {
   const missing = resubmitting
     ? null
     : !choice
-    ? 'Choose the service you want to offer.'
+    ? t.work.chooseServiceToOffer
     : choice === OTHER && ownName.length < 2
-      ? 'Name the service.'
+      ? t.work.nameTheService
       : null;
 
   const pickCertificate = async () => {
@@ -127,11 +129,7 @@ export default function AddServiceScreen() {
         try {
           await reuseCertificate(reusing, targetCategoryId);
         } catch (linkError) {
-          setError(
-            `${serviceName(created)} was sent for review, but the certificate could not be added: ${
-              linkError instanceof Error ? linkError.message : 'try again from your profile.'
-            }`,
-          );
+          setError(t.work.certLinkFailed(serviceName(created), linkError instanceof Error ? linkError.message : ''));
           await refreshApplication().catch(() => undefined);
           return;
         }
@@ -140,11 +138,7 @@ export default function AddServiceScreen() {
           await uploadServiceCertificate(created, certificate, certificateType);
         } catch (uploadError) {
           // The service is saved; only the file failed. Say so instead of losing the request.
-          setError(
-            `${serviceName(created)} was sent for review, but the certificate did not upload: ${
-              uploadError instanceof Error ? uploadError.message : 'try again from your profile.'
-            }`,
-          );
+          setError(t.work.certUploadFailed(serviceName(created), uploadError instanceof Error ? uploadError.message : ''));
           await refreshApplication().catch(() => undefined);
           return;
         }
@@ -153,7 +147,7 @@ export default function AddServiceScreen() {
       if (router.canGoBack()) router.back();
       else router.replace('/profile');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The service could not be sent for review.');
+      setError(err instanceof Error ? err.message : t.work.serviceSendFailed);
     } finally {
       setSaving(false);
     }
@@ -161,12 +155,12 @@ export default function AddServiceScreen() {
 
   return (
     <StageScreen
-      eyebrow="YOUR SERVICES"
-      title={resubmitting ? `Send ${serviceName(resubmitting)} again` : 'Add a service'}
+      eyebrow={t.work.yourServicesEyebrow}
+      title={resubmitting ? t.work.sendServiceAgain(serviceName(resubmitting)) : t.work.addAService}
       subtitle={
         resubmitting
-          ? 'Fix what Fundi asked for and send it back. It is reviewed again on its own.'
-          : 'Fundi reviews each new service on its own. Your approved services keep getting jobs meanwhile.'
+          ? t.work.resubmitSubtitle
+          : t.work.addServiceSubtitle
       }
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/profile'))}
       footer={
@@ -177,7 +171,7 @@ export default function AddServiceScreen() {
             </Text>
           ) : null}
           <Button
-            label={saving ? 'Sending…' : resubmitting ? 'Send again for review' : 'Send for review'}
+            label={saving ? t.work.sending : resubmitting ? t.work.sendAgainForReview : t.work.sendForReview}
             featherIcon="send"
             iconPosition="trailing"
             onPress={() => void submit()}
@@ -190,25 +184,25 @@ export default function AddServiceScreen() {
     >
       {error ? <Notice tone="warning" icon="alert-circle-outline" text={error} /> : null}
       {resubmitting?.reviewNote ? (
-        <Notice tone="warning" icon="alert-circle-outline" text={`Reason from Fundi: ${resubmitting.reviewNote}`} />
+        <Notice tone="warning" icon="alert-circle-outline" text={t.work.reasonFromFundi(resubmitting.reviewNote)} />
       ) : null}
 
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Text style={[styles.cardTitle, { color: colors.foreground }]}>
-          {resubmitting ? serviceName(resubmitting) : 'Which service?'}
+          {resubmitting ? serviceName(resubmitting) : t.work.whichService}
         </Text>
         {resubmitting ? null : (
         <>
         {(catalogLoading && !categories.length) || mine === null ? (
-          <SkeletonRows count={4} label="Loading services" testID="add-service-loading" />
+          <SkeletonRows count={4} label={t.work.loadingServices} testID="add-service-loading" />
         ) : null}
         {catalogError && !categories.length ? (
           <Pressable accessibilityRole="button" onPress={() => void refreshCatalog()}>
-            <Text style={[styles.hint, { color: colors.destructive }]}>Could not load the services. Tap to try again.</Text>
+            <Text style={[styles.hint, { color: colors.destructive }]}>{t.work.loadServicesTapRetry}</Text>
           </Pressable>
         ) : null}
         <View style={styles.chips}>
-          {[...options.map((service) => ({ id: service.id!, label: service.label })), { id: OTHER, label: 'Others' }].map(
+          {[...options.map((service) => ({ id: service.id!, label: service.label })), { id: OTHER, label: t.work.others }].map(
             (option) => {
               const selected = choice === option.id;
               return (
@@ -234,10 +228,10 @@ export default function AddServiceScreen() {
           <TextInput
             value={customName}
             onChangeText={setCustomName}
-            placeholder="Name the service, e.g. Solar panel installation"
+            placeholder={t.work.customServicePlaceholder}
             placeholderTextColor={colors.mutedForeground}
             maxLength={80}
-            accessibilityLabel="Service name"
+            accessibilityLabel={t.work.serviceNameLabel}
             style={[styles.input, { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground }]}
           />
         ) : null}
@@ -245,22 +239,22 @@ export default function AddServiceScreen() {
         )}
 
         <View style={styles.yearsRow}>
-          <Text style={[styles.label, { color: colors.foreground }]}>Years of experience</Text>
+          <Text style={[styles.label, { color: colors.foreground }]}>{t.work.yearsOfExperience}</Text>
           <View style={styles.stepper}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Fewer years"
+              accessibilityLabel={t.work.fewerYears}
               onPress={() => setYears((value) => Math.max(0, value - 1))}
               style={[styles.stepperButton, { borderColor: colors.border, backgroundColor: colors.background }]}
             >
               <Feather name="minus" size={14} color={colors.foreground} />
             </Pressable>
             <Text style={[styles.stepperValue, { color: colors.foreground }]}>
-              {years} {years === 1 ? 'yr' : 'yrs'}
+              {t.work.yearsShort(years)}
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="More years"
+              accessibilityLabel={t.work.moreYears}
               onPress={() => setYears((value) => Math.min(60, value + 1))}
               style={[styles.stepperButton, { borderColor: colors.border, backgroundColor: colors.background }]}
             >
@@ -272,15 +266,14 @@ export default function AddServiceScreen() {
 
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Text style={[styles.cardTitle, { color: colors.foreground }]}>
-          Certificate <Text style={[styles.hint, { color: colors.mutedForeground }]}>(recommended)</Text>
+          {t.work.certificate} <Text style={[styles.hint, { color: colors.mutedForeground }]}>{t.work.recommended}</Text>
         </Text>
         <Text style={[styles.hint, { color: colors.mutedForeground }]}>
-          A certificate for {resubmitting ? serviceName(resubmitting) : chosen?.label ?? (ownName || 'this service')} helps Fundi approve
-          it faster.
+          {t.work.certificateHelps(resubmitting ? serviceName(resubmitting) : chosen?.label ?? ownName)}
         </Text>
         {reusable.length ? (
           <View style={{ gap: 8 }} testID="add-service-reuse">
-            <Text style={[styles.label, { color: colors.foreground }]}>Use one Fundi already accepted</Text>
+            <Text style={[styles.label, { color: colors.foreground }]}>{t.work.useAcceptedCertificate}</Text>
             {reusable.map((doc) => {
               const selected = reusing === doc.id;
               const covers = doc.serviceCategories.map((service) => service.name).join(', ');
@@ -306,16 +299,16 @@ export default function AddServiceScreen() {
                     </Text>
                     <Text style={[styles.hint, { color: colors.mutedForeground }]} numberOfLines={1}>
                       {certificateTypeLabel(doc.certificateType)}
-                      {covers ? ` · accepted for ${covers}` : ''}
+                      {covers ? ` · ${t.work.acceptedFor(covers)}` : ''}
                     </Text>
                   </View>
                 </Pressable>
               );
             })}
-            <Text style={[styles.label, { color: colors.foreground, marginTop: 4 }]}>Or upload a new one</Text>
+            <Text style={[styles.label, { color: colors.foreground, marginTop: 4 }]}>{t.work.orUploadNew}</Text>
           </View>
         ) : null}
-        <Text style={[styles.hint, { color: colors.mutedForeground }]}>Photo or PDF, up to 5 MB.</Text>
+        <Text style={[styles.hint, { color: colors.mutedForeground }]}>{t.work.photoOrPdfLimit}</Text>
         <View style={styles.chips}>
           {CERTIFICATE_TYPES.map((type) => {
             const selected = certificateType === type.value;
@@ -343,10 +336,10 @@ export default function AddServiceScreen() {
         >
           <Feather name={certificate ? 'file-text' : 'upload'} size={16} color={colors.primary} />
           <Text style={[styles.fileText, { color: colors.primary }]} numberOfLines={1}>
-            {certificate ? certificate.name ?? 'Certificate chosen' : 'Choose a file'}
+            {certificate ? certificate.name ?? t.work.certificateChosen : t.work.chooseAFile}
           </Text>
           {certificate ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Remove certificate" hitSlop={8} onPress={() => setCertificate(null)}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t.work.removeCertificate} hitSlop={8} onPress={() => setCertificate(null)}>
               <Feather name="x" size={16} color={colors.mutedForeground} />
             </Pressable>
           ) : null}

@@ -7,6 +7,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
+import { localeTag, tr } from '@/i18n';
 import { fetchMyTechnicianRatings, type MyTechnicianRating, type MyTechnicianRatings } from '@/lib/ratings-api';
 import { SkeletonCards } from '@/components/ui/Skeleton';
 
@@ -14,9 +16,10 @@ const PAGE_SIZE = 20;
 const STAR_COLOR = '#F59E0B';
 
 function Stars({ score, size = 14 }: { score: number | null; size?: number }) {
+  const { t } = useLanguage();
   const filled = Math.round(score ?? 0);
   return (
-    <View style={styles.stars} accessibilityLabel={score === null ? 'Not scored' : `${score.toFixed(1)} out of 5`}>
+    <View style={styles.stars} accessibilityLabel={score === null ? t.work.notScored : t.work.outOfFive(score.toFixed(1))}>
       {[1, 2, 3, 4, 5].map((star) => (
         <Ionicons key={star} name={star <= filled ? 'star' : 'star-outline'} size={size} color={STAR_COLOR} />
       ))}
@@ -27,6 +30,7 @@ function Stars({ score, size = 14 }: { score: number | null; size?: number }) {
 /** A technician's own ratings: the averages, then every rating with its comment. */
 export default function MyRatingsScreen() {
   const colors = useColors();
+  const { t, language } = useLanguage();
   const router = useRouter();
   const [ratings, setRatings] = useState<MyTechnicianRatings | null>(null);
   const [rows, setRows] = useState<MyTechnicianRating[]>([]);
@@ -44,7 +48,7 @@ export default function MyRatingsScreen() {
         setError(null);
       })
       .catch((cause: unknown) => {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : 'Could not load your ratings.');
+        if (!cancelled) setError(cause instanceof Error ? cause.message : tr().work.loadRatingsFailed);
       })
       .finally(() => {
         if (!cancelled) setLoadingMore(false);
@@ -61,9 +65,9 @@ export default function MyRatingsScreen() {
 
   return (
     <StageScreen
-      eyebrow="YOUR WORK"
-      title="Ratings & reviews"
-      subtitle="What clients said after their jobs. Their names are not shown."
+      eyebrow={t.work.yourWorkEyebrow}
+      title={t.work.ratingsTitle}
+      subtitle={t.work.ratingsSubtitle}
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/profile'))}
     >
       {error ? (
@@ -71,25 +75,25 @@ export default function MyRatingsScreen() {
           <Text accessibilityRole="alert" style={[styles.muted, { color: colors.destructive }]} testID="my-ratings-error">
             {error}
           </Text>
-          <Button label="Try again" variant="outline" size="small" onPress={() => load(1)} />
+          <Button label={t.tryAgain} variant="outline" size="small" onPress={() => load(1)} />
         </View>
       ) : null}
 
       {!ratings && !error ? (
-        <SkeletonCards count={3} label="Loading your ratings" testID="my-ratings-loading" />
+        <SkeletonCards count={3} label={t.work.loadingRatings} testID="my-ratings-loading" />
       ) : null}
 
       {summary && summary.ratingCount === 0 ? (
         <EmptyState
           icon="star"
-          title="No ratings yet"
-          text="When a client rates a finished job, the score and their comment appear here."
+          title={t.work.noRatingsTitle}
+          text={t.work.noRatingsText}
         />
       ) : null}
 
       {summary && summary.ratingCount > 0 ? (
         <>
-          <SectionCard title="Overall">
+          <SectionCard title={t.work.overall}>
             <View style={styles.overall}>
               <Text style={[styles.average, { color: colors.foreground }]} testID="my-ratings-average">
                 {summary.averageScore !== null ? summary.averageScore.toFixed(1) : '–'}
@@ -97,7 +101,7 @@ export default function MyRatingsScreen() {
               <View style={styles.overallCopy}>
                 <Stars score={summary.averageScore} size={18} />
                 <Text style={[styles.muted, { color: colors.mutedForeground }]}>
-                  {summary.ratingCount} {summary.ratingCount === 1 ? 'rating' : 'ratings'}
+                  {t.work.ratingCount(summary.ratingCount)}
                 </Text>
               </View>
             </View>
@@ -130,7 +134,7 @@ export default function MyRatingsScreen() {
                   {rating.averageScore !== null ? rating.averageScore.toFixed(1) : '–'}
                 </Text>
                 <Text style={[styles.cardMeta, { color: colors.mutedForeground }]} numberOfLines={1}>
-                  {[rating.job?.serviceCategory?.name, new Date(rating.submittedAt).toLocaleDateString()]
+                  {[rating.job?.serviceCategory?.name, new Date(rating.submittedAt).toLocaleDateString(localeTag(language))]
                     .filter(Boolean)
                     .join(' · ')}
                 </Text>
@@ -138,7 +142,7 @@ export default function MyRatingsScreen() {
               {rating.comment ? (
                 <Text style={[styles.comment, { color: colors.foreground }]}>&ldquo;{rating.comment}&rdquo;</Text>
               ) : (
-                <Text style={[styles.muted, { color: colors.mutedForeground }]}>No comment left.</Text>
+                <Text style={[styles.muted, { color: colors.mutedForeground }]}>{t.work.noComment}</Text>
               )}
               {rating.responses.length ? (
                 <View style={[styles.responses, { borderTopColor: colors.border }]}>
@@ -157,7 +161,7 @@ export default function MyRatingsScreen() {
 
           {hasMore ? (
             <Button
-              label={loadingMore ? 'Loading…' : 'Show more'}
+              label={loadingMore ? t.work.loading : t.work.showMore}
               variant="outline"
               size="small"
               disabled={loadingMore}

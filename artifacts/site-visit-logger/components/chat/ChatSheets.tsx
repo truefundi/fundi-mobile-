@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, Tex
 import { Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { Button } from '@/components/ui/Button';
+import { useLanguage } from '@/context/LanguageContext';
 import { CONVERSATION_MAX_AMOUNT, CONVERSATION_MAX_MESSAGE_LENGTH } from '@/lib/conversations-api';
 
 function Sheet({
@@ -17,13 +18,14 @@ function Sheet({
   children: React.ReactNode;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.topRow}>
             <Text style={[styles.title, { color: colors.foreground }]}>{title}</Text>
-            <Pressable onPress={onClose} accessibilityLabel="Close" hitSlop={10}>
+            <Pressable onPress={onClose} accessibilityLabel={t.chat.close} hitSlop={10}>
               <Ionicons name="close" size={22} color={colors.mutedForeground} />
             </Pressable>
           </View>
@@ -56,6 +58,7 @@ export function OfferSheet({
   onSubmit: (amount: number, notes?: string) => Promise<void>;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -71,28 +74,28 @@ export function OfferSheet({
   const submit = async () => {
     const value = Number(amount.replace(/[^\d]/g, ''));
     if (!Number.isInteger(value) || value < 1 || value > CONVERSATION_MAX_AMOUNT) {
-      setError(`Enter a whole amount in ${currency}.`);
+      setError(t.chat.enterWholeAmount(currency));
       return;
     }
     if (referenceAmount !== undefined && value === referenceAmount) {
-      setError('That is already the amount on the table.');
+      setError(t.chat.amountAlreadyOnTable);
       return;
     }
     try {
       await onSubmit(value, notes);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send the offer.');
+      setError(err instanceof Error ? err.message : t.chat.couldNotSendOffer);
     }
   };
 
   return (
-    <Sheet visible={visible} title={mode === 'counter' ? 'Counter-offer' : 'Propose a price'} onClose={onClose}>
+    <Sheet visible={visible} title={mode === 'counter' ? t.chat.counterOffer : t.chat.proposePrice} onClose={onClose}>
       <Text style={[styles.hint, { color: colors.mutedForeground }]}>
         {mode === 'counter' && referenceAmount !== undefined
-          ? `Current offer: ${currency} ${referenceAmount.toLocaleString()}. Your counter replaces it.`
-          : 'This is the repair and labour price, separate from the booking fee.'}
-        {` You can send ${remaining} more offer${remaining === 1 ? '' : 's'}.`}
+          ? t.chat.currentOfferHint(`${currency} ${referenceAmount.toLocaleString()}`)
+          : t.chat.repairPriceHint}
+        {` ${t.chat.offersLeft(remaining)}`}
       </Text>
       <TextInput
         value={amount}
@@ -101,7 +104,7 @@ export function OfferSheet({
           setError(null);
         }}
         keyboardType="number-pad"
-        placeholder={`Amount in ${currency}`}
+        placeholder={t.chat.amountIn(currency)}
         placeholderTextColor={colors.mutedForeground}
         style={[styles.input, { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground }]}
         testID="offer-amount-input"
@@ -110,13 +113,13 @@ export function OfferSheet({
         value={notes}
         onChangeText={setNotes}
         maxLength={CONVERSATION_MAX_MESSAGE_LENGTH}
-        placeholder="Note (optional, e.g. includes parts)"
+        placeholder={t.chat.offerNotePlaceholder}
         placeholderTextColor={colors.mutedForeground}
         style={[styles.input, { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground }]}
       />
       {error ? <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
       <Button
-        label={mode === 'counter' ? 'Send counter-offer' : 'Send offer'}
+        label={mode === 'counter' ? t.chat.sendCounterOffer : t.chat.sendOffer}
         onPress={() => void submit()}
         loading={busy}
         disabled={busy || !amount.trim()}
@@ -148,6 +151,7 @@ export function ReasonSheet({
   onSubmit: (reason: string) => Promise<void>;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -161,14 +165,14 @@ export function ReasonSheet({
   const submit = async () => {
     const text = reason.trim();
     if (required && text.length < 3) {
-      setError('Please give a short reason (at least 3 characters).');
+      setError(t.chat.reasonTooShort);
       return;
     }
     try {
       await onSubmit(text);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+      setError(err instanceof Error ? err.message : t.chat.somethingWentWrong);
     }
   };
 
@@ -183,7 +187,7 @@ export function ReasonSheet({
         }}
         maxLength={1000}
         multiline
-        placeholder={required ? 'Reason' : 'Reason (optional)'}
+        placeholder={required ? t.chat.reason : t.chat.reasonOptional}
         placeholderTextColor={colors.mutedForeground}
         style={[
           styles.input,

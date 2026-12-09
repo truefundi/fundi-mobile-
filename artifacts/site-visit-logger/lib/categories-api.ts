@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { apiRequest } from '@/lib/api';
 import { DEFAULT_BOOKING_FEE, type Service } from '@/constants/services';
+import { tr } from '@/i18n';
 
 export const CATEGORIES_STORAGE_KEY = '@fundi/categories_cache';
 
@@ -342,7 +343,7 @@ export function useCategories() {
       }
     } catch (fetchError) {
       console.warn('Unable to fetch live categories from database, using cached/fallback:', fetchError);
-      setError(fetchError instanceof Error ? fetchError.message : 'Could not refresh categories');
+      setError(fetchError instanceof Error ? fetchError.message : tr().booking.hooks.categoriesFailed);
     } finally {
       setIsLoading(false);
     }

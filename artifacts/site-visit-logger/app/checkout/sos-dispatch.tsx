@@ -39,6 +39,7 @@ import {
   formatBookingFee,
 } from '@/constants/jobs';
 import { notify, vibrate } from '@/lib/haptics';
+import { useLanguage } from '@/context/LanguageContext';
 
 /** The approved "I have paid" claim, or (development builds only) the API's test payment. */
 type PaymentSource =
@@ -52,6 +53,9 @@ const API_JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 export default function SosDispatchScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
+  const tx = t.booking.sos;
+  const pay = t.booking.payment;
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { account } = useAuth();
@@ -279,7 +283,7 @@ export default function SosDispatchScreen() {
     try {
       setLiveJob(await retryJobDispatch(dispatchJobId));
     } catch (err) {
-      setSosError(err instanceof Error ? err.message : 'The search could not be restarted. Try again.');
+      setSosError(err instanceof Error ? err.message : tx.restartFailed);
     } finally {
       setRetrying(false);
     }
@@ -305,7 +309,7 @@ export default function SosDispatchScreen() {
         return;
       }
       if (!phoneNumber.trim()) {
-        setSosError('Enter a phone number so we can verify it before sending your request.');
+        setSosError(pay.phoneNeededSend);
         setPhase('REVIEW');
         return;
       }
@@ -315,7 +319,7 @@ export default function SosDispatchScreen() {
       setPhase('REVIEW');
       setShowOtpModal(true);
     } catch (err) {
-      setSosError(err instanceof Error ? err.message : 'Could not check phone verification.');
+      setSosError(err instanceof Error ? err.message : pay.phoneCheckFailed);
       setPhase('REVIEW');
     }
   };
@@ -327,12 +331,12 @@ export default function SosDispatchScreen() {
     try {
       const verifyRes = await verifyPhoneOtp(phoneVerificationId, otpCode.trim());
       if (!verifyRes.verified) {
-        throw new Error('Verification code invalid.');
+        throw new Error(pay.invalidCode);
       }
       setShowOtpModal(false);
       await executeSosBroadcast(phoneVerificationId);
     } catch (err) {
-      setOtpError(err instanceof Error ? err.message : 'Invalid code.');
+      setOtpError(err instanceof Error ? err.message : pay.invalidCode);
     } finally {
       setIsVerifyingOtp(false);
     }
@@ -342,7 +346,7 @@ export default function SosDispatchScreen() {
     setPhase('AUTHORIZING');
     // The API refuses a job described in fewer than 10 characters; catch it before using the payment.
     if (problemDesc.trim().length < 10) {
-      setSosError('Describe the emergency in at least 10 characters. Go back and edit the request.');
+      setSosError(tx.problemTooShort);
       setPhase('REVIEW');
       return;
     }
@@ -384,7 +388,7 @@ export default function SosDispatchScreen() {
       setLiveJob(createdBackendJob);
       setPhase('SEARCHING_DISPATCH');
     } catch (err) {
-      setSosError(err instanceof Error ? err.message : 'The emergency request could not be sent. Please try again.');
+      setSosError(err instanceof Error ? err.message : tx.sendFailed);
       setPhase('REVIEW');
     }
   };
@@ -394,23 +398,23 @@ export default function SosDispatchScreen() {
     setSosError(null);
     const payer = paymentReference.trim();
     if (!paymentMethods.methods.some((method) => method.method === payMethod)) {
-      setSosError('No enabled payment method is available. Refresh and try again later.');
+      setSosError(pay.noMethod);
       return;
     }
     if (payer.length < 2) {
       setSosError(
         isMobileMoneyMethod
-          ? 'Enter the phone number or transaction reference for your payment.'
-          : 'Enter the transaction reference for your payment.',
+          ? pay.enterPhoneOrReference
+          : pay.enterReference,
       );
       return;
     }
     if (!phoneNumber.trim()) {
-      setSosError('Enter a phone number so we can verify it before sending your request.');
+      setSosError(pay.phoneNeededSend);
       return;
     }
     if (!account?.phone?.trim()) {
-      setSosError('Add a phone number to your account before reporting a payment. Admin approval requires an account phone number.');
+      setSosError(pay.accountPhoneNeeded);
       return;
     }
     try {
@@ -426,7 +430,7 @@ export default function SosDispatchScreen() {
         paymentNumber: payer,
       });
     } catch (err) {
-      setSosError(err instanceof Error ? err.message : 'Your payment could not be reported. Please try again.');
+      setSosError(err instanceof Error ? err.message : pay.reportFailed);
     }
   };
 
@@ -438,7 +442,7 @@ export default function SosDispatchScreen() {
     continuedClaimRef.current = approvedClaim.id;
     if (payment.jobId) {
       if (approvedClaim.requestType !== 'SOS') {
-        setSosError('This payment is attached to a non-emergency request. Open that request to continue.');
+        setSosError(tx.nonEmergencyPayment);
         return;
       }
       setLiveJob(null);
@@ -484,7 +488,7 @@ export default function SosDispatchScreen() {
           {/* Radar Header Badge */}
           <View style={styles.radarHeaderBadge}>
             <View style={styles.blinkingDot} />
-            <Text style={styles.radarHeaderBadgeText}>{searching ? 'SOS SEARCH ACTIVE' : 'SEARCH STOPPED'}</Text>
+            <Text style={styles.radarHeaderBadgeText}>{searching ? tx.searchActive : tx.searchStopped}</Text>
           </View>
 
           {/* Radar Animation */}
@@ -536,26 +540,26 @@ export default function SosDispatchScreen() {
           <View style={styles.radarCopySection}>
             <Text style={[styles.radarMainTitle, { color: colors.foreground }]} testID="radar-search-title">
               {nobodyLeft
-                ? 'No technician is free right now'
+                ? tx.nobodyFree
                 : jobEnded
-                  ? 'This emergency request has ended'
+                  ? tx.ended
                   : activeOffer
-                    ? `Asking ${activeOffer.technicianName}`
-                    : 'Finding the nearest available technician…'}
+                    ? tx.asking(activeOffer.technicianName)
+                    : tx.finding}
             </Text>
             <Text style={[styles.radarSubtitle, { color: colors.mutedForeground }]}>
               {nobodyLeft
-                ? 'Every nearby technician for this service was asked. Your payment still covers the emergency: try again, or check back from Activity.'
+                ? tx.nobodyFreeText
                 : jobEnded
-                  ? 'Open it from Activity to see what happened.'
-                  : 'Technicians are asked one at a time, nearest first. Each has 30 seconds to accept.'}
+                  ? tx.endedText
+                  : tx.findingText}
             </Text>
             {activeOffer && offerSecondsLeft !== null ? (
               <View style={[styles.responseWindowPill, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
                 <Ionicons name="time-outline" size={14} color={colors.destructive} />
                 <Text style={[styles.responseWindowPillText, { color: colors.foreground }]} testID="sos-offer-countdown">
-                  {offerSecondsLeft > 0 ? `${offerSecondsLeft}s to accept` : 'Moving to the next technician…'}
-                  {activeOffer.distanceMeters ? ` · ${(activeOffer.distanceMeters / 1000).toFixed(1)} km away` : ''}
+                  {offerSecondsLeft > 0 ? tx.secondsToAccept(offerSecondsLeft) : tx.movingNext}
+                  {activeOffer.distanceMeters ? ` · ${tx.kmAway((activeOffer.distanceMeters / 1000).toFixed(1))}` : ''}
                 </Text>
               </View>
             ) : null}
@@ -564,12 +568,12 @@ export default function SosDispatchScreen() {
           <View style={[styles.tickerCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <View style={styles.tickerRow}>
               <Ionicons name="checkmark-circle" size={17} color={colors.success} />
-              <Text style={[styles.tickerText, { color: colors.foreground }]}>Emergency fee paid</Text>
+              <Text style={[styles.tickerText, { color: colors.foreground }]}>{tx.feePaid}</Text>
             </View>
             <View style={styles.tickerRow}>
               <Ionicons name="checkmark-circle" size={17} color={colors.success} />
               <Text style={[styles.tickerText, { color: colors.foreground }]} numberOfLines={2}>
-                Location sent: {liveJob?.location?.address ?? locationLabel}
+                {tx.locationSent(liveJob?.location?.address ?? locationLabel)}
               </Text>
             </View>
             <View style={styles.tickerRow}>
@@ -580,10 +584,10 @@ export default function SosDispatchScreen() {
               )}
               <Text style={[styles.tickerText, { color: colors.foreground }]}>
                 {nobodyLeft
-                  ? 'Nobody accepted yet'
+                  ? tx.nobodyAccepted
                   : jobEnded
-                    ? 'Search stopped'
-                    : 'Waiting for a technician to accept'}
+                    ? tx.stopped
+                    : tx.waitingAccept}
               </Text>
             </View>
           </View>
@@ -597,7 +601,7 @@ export default function SosDispatchScreen() {
           <View style={styles.searchActions}>
             {nobodyLeft ? (
               <Button
-                label={retrying ? 'Asking again…' : 'Try again'}
+                label={retrying ? tx.askingAgain : t.booking.retry}
                 icon="refresh"
                 loading={retrying}
                 onPress={() => void retrySearch()}
@@ -607,7 +611,7 @@ export default function SosDispatchScreen() {
               />
             ) : null}
             <Button
-              label={nobodyLeft || jobEnded ? 'Back to home' : 'Keep searching in the background'}
+              label={nobodyLeft || jobEnded ? tx.backHome : tx.keepSearching}
               variant="outline"
               size="small"
               onPress={() => router.replace('/')}
@@ -637,7 +641,7 @@ export default function SosDispatchScreen() {
             />
             <View style={styles.sosInlineBadge}>
               <View style={styles.sosDot} />
-              <Text style={styles.sosInlineBadgeText}>SOS Priority</Text>
+              <Text style={styles.sosInlineBadgeText}>{t.booking.request.sosPriority}</Text>
             </View>
             <View style={{ width: 40 }} />
           </View>
@@ -648,32 +652,32 @@ export default function SosDispatchScreen() {
           >
             {/* Screen Heading */}
             <View style={styles.screenHeadingWrap}>
-              <Text style={[styles.screenHeadingTitle, { color: colors.foreground }]}>Emergency Dispatch</Text>
+              <Text style={[styles.screenHeadingTitle, { color: colors.foreground }]}>{tx.title}</Text>
             </View>
 
             {/* UPFRONT EMERGENCY DISPATCH FEE CARD */}
             <View style={[styles.feeCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <View style={styles.feeTopRow}>
                 <View>
-                  <Text style={[styles.feeCategoryLabel, { color: colors.mutedForeground }]}>EMERGENCY FEE</Text>
+                  <Text style={[styles.feeCategoryLabel, { color: colors.mutedForeground }]}>{tx.emergencyFee}</Text>
                   <Text style={[styles.feeAmountText, { color: colors.foreground }]}>{formatBookingFee(dispatchFee)}</Text>
                 </View>
                 <View style={styles.responseBadge}>
                   <Ionicons name="flash" size={13} color="#ef4444" />
-                  <Text style={styles.responseBadgeText}>PRIORITY</Text>
+                  <Text style={styles.responseBadgeText}>{tx.priority}</Text>
                 </View>
               </View>
               <PriceBreakdown quote={sosQuote} testID="sos-fee-breakdown" />
             </View>
 
             {/* REQUEST DETAILS SUMMARY */}
-            <SectionCard title="Summary">
+            <SectionCard title={tx.summary}>
               <View style={styles.summaryItem}>
-                <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>Service</Text>
+                <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>{t.booking.request.service}</Text>
                 <Text style={[styles.summaryValue, { color: colors.foreground }]}>{serviceName}</Text>
               </View>
               <View style={styles.summaryItem}>
-                <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>Location</Text>
+                <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>{tx.location}</Text>
                 <View style={styles.summaryLocationRow}>
                   <Ionicons name="location" size={15} color="#ef4444" />
                   <Text style={[styles.summaryValue, { color: colors.foreground, flex: 1 }]} numberOfLines={2}>
@@ -682,7 +686,7 @@ export default function SosDispatchScreen() {
                 </View>
               </View>
               <View style={styles.summaryItem}>
-                <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>Details</Text>
+                <Text style={[styles.summaryLabel, { color: colors.mutedForeground }]}>{t.booking.request.stepDetails}</Text>
                 <Text style={[styles.summaryValue, { color: colors.foreground }]} numberOfLines={3}>
                   {problemDesc}
                 </Text>
@@ -690,7 +694,7 @@ export default function SosDispatchScreen() {
             </SectionCard>
 
             {/* PAY BY MOBILE MONEY CODE */}
-            <SectionCard title="Choose how to pay">
+            <SectionCard title={pay.chooseHowToPay}>
               {sosError || paymentClaim.error ? (
                 <Notice tone="warning" icon="alert-circle-outline" text={(sosError || paymentClaim.error)!} />
               ) : null}
@@ -741,7 +745,7 @@ export default function SosDispatchScreen() {
               ]}
             >
               <Button
-                label={`I have paid ${formatBookingFee(dispatchFee)}`}
+                label={pay.iHavePaid(formatBookingFee(dispatchFee))}
                 icon="checkmark-done"
                 loading={paymentClaim.submitting}
                 disabled={
@@ -780,9 +784,9 @@ export default function SosDispatchScreen() {
               <Ionicons name="shield-checkmark" size={32} color="#ffffff" />
             </View>
 
-            <Text style={[styles.modalTitle, { color: colors.foreground }]}>Verify Phone Number</Text>
+            <Text style={[styles.modalTitle, { color: colors.foreground }]}>{pay.verifyPhoneTitle}</Text>
             <Text style={[styles.modalSub, { color: colors.mutedForeground }]}>
-              Enter the 6-digit code we sent to your phone to confirm this emergency request.
+              {tx.verifyText}
             </Text>
 
             {otpError && (
@@ -817,7 +821,7 @@ export default function SosDispatchScreen() {
 
             <View style={{ flexDirection: 'row', gap: 10, width: '100%', marginTop: 14 }}>
               <Button
-                label="Cancel"
+                label={t.booking.cancel}
                 variant="outline"
                 size="small"
                 style={{ flex: 1 }}
@@ -828,7 +832,7 @@ export default function SosDispatchScreen() {
                 }}
               />
               <Button
-                label="Verify & send"
+                label={pay.verifyAndSend}
                 size="small"
                 style={{ flex: 1, backgroundColor: colors.destructive, borderColor: colors.destructive }}
                 textColor="#ffffff"
@@ -851,14 +855,14 @@ export default function SosDispatchScreen() {
               <Ionicons name="checkmark-done" size={36} color="#ffffff" />
             </View>
 
-            <Text style={[styles.modalTitle, { color: colors.foreground }]}>Technician accepted</Text>
+            <Text style={[styles.modalTitle, { color: colors.foreground }]}>{tx.acceptedTitle}</Text>
 
             <Text style={[styles.modalSub, { color: colors.mutedForeground }]}>
-              {liveJob?.currentTechnician?.fullName ?? 'A technician'} took your emergency. Agree on the work in the chat.
+              {tx.acceptedText(liveJob?.currentTechnician?.fullName ?? tx.aTechnician)}
             </Text>
 
             <ActivityIndicator size="small" color={colors.destructive} style={{ marginTop: 16 }} />
-            <Text style={[styles.modalRoutingText, { color: colors.mutedForeground }]}>Opening the chat…</Text>
+            <Text style={[styles.modalRoutingText, { color: colors.mutedForeground }]}>{tx.openingChat}</Text>
           </View>
         </View>
       </Modal>

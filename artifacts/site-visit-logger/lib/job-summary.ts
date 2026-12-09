@@ -1,4 +1,5 @@
 import { isTerminated, type Job } from '@/constants/jobs';
+import { localeTag, tr } from '@/i18n';
 
 export type JobTone = 'action' | 'progress' | 'waiting' | 'done' | 'stopped';
 
@@ -29,7 +30,7 @@ function until(iso?: string) {
   const date = new Date(iso);
   return Number.isNaN(date.getTime())
     ? ''
-    : ` It completes on its own at ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+    : tr().job.summary.completesAt(date.toLocaleTimeString(localeTag(), { hour: '2-digit', minute: '2-digit' }));
 }
 
 function money(amount?: number) {
@@ -37,11 +38,12 @@ function money(amount?: number) {
 }
 
 function closedSummary(job: Job, viewer: 'client' | 'technician'): JobSummary | null {
+  const t = tr().job.summary;
   if (job.status === 'COMPLETED') {
     const price = money(job.agreedPrice);
     return {
-      label: 'Completed',
-      hint: price ? `Finished · ${price}` : 'Finished',
+      label: t.completed,
+      hint: price ? t.finishedPrice(price) : t.finished,
       tone: 'done',
       yourTurn: false,
       stepsDone: 4,
@@ -50,10 +52,10 @@ function closedSummary(job: Job, viewer: 'client' | 'technician'): JobSummary | 
   }
   if (isTerminated(job.status)) {
     return {
-      label: job.status === 'DECLINED' ? 'Declined' : 'Cancelled',
+      label: job.status === 'DECLINED' ? t.declined : t.cancelled,
       hint:
         job.cancellationReason?.trim() ||
-        (viewer === 'client' ? 'You can book this service again.' : 'This job was called off.'),
+        (viewer === 'client' ? t.canBookAgain : t.calledOff),
       tone: 'stopped',
       yourTurn: false,
       stepsDone: 0,
@@ -68,14 +70,15 @@ export function summarizeClientJob(job: Job): JobSummary {
   const closed = closedSummary(job, 'client');
   if (closed) return closed;
 
-  const tech = job.technician?.name;
+  const t = tr().job.summary;
+  const tech = job.technician?.name || undefined;
   const paid = job.bookingFee?.status === 'PAID';
   const assigned = job.status === 'ACTIVE' || job.status === 'IN_PROGRESS';
 
   if (!paid && !assigned && job.paymentReported) {
     return {
-      label: 'Confirming payment',
-      hint: 'Fundi is checking your payment. Your request is sent as soon as it is confirmed.',
+      label: t.confirmingPayment,
+      hint: t.confirmingPaymentHint,
       tone: 'waiting',
       yourTurn: false,
       stepsDone: 0,
@@ -84,8 +87,8 @@ export function summarizeClientJob(job: Job): JobSummary {
   }
   if (!paid && !assigned) {
     return {
-      label: 'Finish booking',
-      hint: job.technician ? `Pay the booking fee to send it to ${tech}.` : 'Choose a technician to send your request.',
+      label: t.finishBooking,
+      hint: job.technician ? t.payToSend(job.technician.name) : t.chooseToSend,
       tone: 'action',
       yourTurn: true,
       stepsDone: 0,
@@ -96,8 +99,8 @@ export function summarizeClientJob(job: Job): JobSummary {
     const routed = job.routedTechnician;
     if (routed?.pending) {
       return {
-        label: 'Request sent',
-        hint: `Waiting for ${routed.name} to accept.`,
+        label: t.requestSent,
+        hint: t.waitingToAccept(routed.name),
         tone: 'waiting',
         yourTurn: false,
         stepsDone: 0,
@@ -105,8 +108,8 @@ export function summarizeClientJob(job: Job): JobSummary {
       };
     }
     return {
-      label: 'Not accepted yet',
-      hint: 'Send it to another technician. Your booking fee still covers it.',
+      label: t.notAcceptedYet,
+      hint: t.sendToAnother,
       tone: 'action',
       yourTurn: true,
       stepsDone: 0,
@@ -117,8 +120,8 @@ export function summarizeClientJob(job: Job): JobSummary {
   const agreed = Boolean(job.agreedPrice) || job.cooperationStatus === 'CONFIRMED';
   if (!agreed) {
     return {
-      label: 'Agree on a price',
-      hint: `Chat with ${tech ?? 'your technician'} to agree the price.`,
+      label: t.agreeOnPrice,
+      hint: t.chatToAgree(tech),
       tone: 'progress',
       yourTurn: false,
       stepsDone: 1,
@@ -128,8 +131,8 @@ export function summarizeClientJob(job: Job): JobSummary {
   if (job.workStatus === 'HEADING_TO_LOCATION' || job.workStatus === 'ARRIVED') {
     const arrived = job.workStatus === 'ARRIVED';
     return {
-      label: arrived ? 'Technician arrived' : 'On the way',
-      hint: arrived ? `${tech ?? 'Your technician'} is with you.` : `${tech ?? 'Your technician'} is on the way.`,
+      label: arrived ? t.technicianArrived : t.onTheWay,
+      hint: arrived ? t.isWithYou(tech) : t.isOnTheWay(tech),
       tone: 'progress',
       yourTurn: false,
       stepsDone: 2,
@@ -138,8 +141,8 @@ export function summarizeClientJob(job: Job): JobSummary {
   }
   if (!WORK_STARTED.has(job.workStatus ?? '')) {
     return {
-      label: 'Confirmed',
-      hint: `${money(job.agreedPrice) ?? 'Price agreed'} · waiting for ${tech ?? 'the technician'} to set off.`,
+      label: t.confirmed,
+      hint: t.waitingToSetOff(money(job.agreedPrice) ?? t.priceAgreed, tech),
       tone: 'waiting',
       yourTurn: false,
       stepsDone: 2,
@@ -148,8 +151,8 @@ export function summarizeClientJob(job: Job): JobSummary {
   }
   if (job.workStatus === 'COMPLETED') {
     return {
-      label: 'Confirm it is done',
-      hint: `${tech ?? 'The technician'} marked the job finished.${until(job.completionConfirmationDueAt)}`,
+      label: t.confirmItIsDone,
+      hint: `${t.markedFinished(tech)}${until(job.completionConfirmationDueAt)}`,
       tone: 'action',
       yourTurn: true,
       stepsDone: 3,
@@ -158,8 +161,8 @@ export function summarizeClientJob(job: Job): JobSummary {
   }
   if (job.workStatus === 'ON_HOLD') {
     return {
-      label: 'On hold',
-      hint: job.workStatusReason?.trim() || `${tech ?? 'Your technician'} paused the work.`,
+      label: t.onHold,
+      hint: job.workStatusReason?.trim() || t.pausedWork(tech),
       tone: 'waiting',
       yourTurn: false,
       stepsDone: 3,
@@ -167,8 +170,8 @@ export function summarizeClientJob(job: Job): JobSummary {
     };
   }
   return {
-    label: 'In progress',
-    hint: `${tech ?? 'Your technician'} is working on it.`,
+    label: t.inProgress,
+    hint: t.workingOnIt(tech),
     tone: 'progress',
     yourTurn: false,
     stepsDone: 3,
@@ -178,10 +181,11 @@ export function summarizeClientJob(job: Job): JobSummary {
 
 /** The technician's view of a job they were sent or are working on. */
 export function summarizeTechnicianJob(job: Job, isRequest: boolean): JobSummary {
+  const t = tr().job.summary;
   if (isRequest) {
     return {
-      label: 'New request',
-      hint: 'Accept it to agree a price with the client.',
+      label: t.newRequest,
+      hint: t.acceptToAgree,
       tone: 'action',
       yourTurn: true,
       stepsDone: 0,
@@ -191,12 +195,12 @@ export function summarizeTechnicianJob(job: Job, isRequest: boolean): JobSummary
   const closed = closedSummary(job, 'technician');
   if (closed) return closed;
 
-  const client = job.clientName || 'the client';
+  const client = job.clientName || undefined;
   const agreed = Boolean(job.agreedPrice) || job.cooperationStatus === 'CONFIRMED';
   if (!agreed) {
     return {
-      label: 'Agree on a price',
-      hint: `Propose a price to ${client} in the chat.`,
+      label: t.agreeOnPrice,
+      hint: t.proposeTo(client),
       tone: 'progress',
       yourTurn: false,
       stepsDone: 1,
@@ -205,8 +209,8 @@ export function summarizeTechnicianJob(job: Job, isRequest: boolean): JobSummary
   }
   if (job.workStatus === 'HEADING_TO_LOCATION') {
     return {
-      label: 'On your way',
-      hint: `Tap "I've arrived" in the chat when you get there.`,
+      label: t.onYourWay,
+      hint: t.tapArrived,
       tone: 'progress',
       yourTurn: true,
       stepsDone: 2,
@@ -215,8 +219,8 @@ export function summarizeTechnicianJob(job: Job, isRequest: boolean): JobSummary
   }
   if (job.workStatus === 'ARRIVED') {
     return {
-      label: 'Start the work',
-      hint: 'You have arrived. Start the work in the chat.',
+      label: t.startTheWork,
+      hint: t.arrivedStartInChat,
       tone: 'action',
       yourTurn: true,
       stepsDone: 2,
@@ -225,8 +229,8 @@ export function summarizeTechnicianJob(job: Job, isRequest: boolean): JobSummary
   }
   if (!WORK_STARTED.has(job.workStatus ?? '')) {
     return {
-      label: 'Set off',
-      hint: `${money(job.agreedPrice) ?? 'Price agreed'} · tell ${client} when you are on your way.`,
+      label: t.setOff,
+      hint: t.tellWhenOnWay(money(job.agreedPrice) ?? t.priceAgreed, client),
       tone: 'action',
       yourTurn: true,
       stepsDone: 2,
@@ -235,8 +239,8 @@ export function summarizeTechnicianJob(job: Job, isRequest: boolean): JobSummary
   }
   if (job.workStatus === 'COMPLETED') {
     return {
-      label: 'Waiting for the client',
-      hint: `${client[0]?.toUpperCase() ?? ''}${client.slice(1)} needs to confirm it is done.${until(job.completionConfirmationDueAt)}`,
+      label: t.waitingForClient,
+      hint: `${t.needsToConfirm(client)}${until(job.completionConfirmationDueAt)}`,
       tone: 'waiting',
       yourTurn: false,
       stepsDone: 3,
@@ -245,8 +249,8 @@ export function summarizeTechnicianJob(job: Job, isRequest: boolean): JobSummary
   }
   if (job.workStatus === 'ON_HOLD') {
     return {
-      label: 'On hold',
-      hint: job.workStatusReason?.trim() ? `${job.workStatusReason.trim()} · resume in the chat.` : 'Resume the work in the chat.',
+      label: t.onHold,
+      hint: job.workStatusReason?.trim() ? t.holdResume(job.workStatusReason.trim()) : t.resumeInChat,
       tone: 'waiting',
       yourTurn: true,
       stepsDone: 3,
@@ -254,8 +258,8 @@ export function summarizeTechnicianJob(job: Job, isRequest: boolean): JobSummary
     };
   }
   return {
-    label: 'In progress',
-    hint: 'Mark it finished in the chat when the work is done.',
+    label: t.inProgress,
+    hint: t.markFinishedInChat,
     tone: 'progress',
     yourTurn: true,
     stepsDone: 3,

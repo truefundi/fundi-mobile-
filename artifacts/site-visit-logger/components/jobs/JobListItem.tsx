@@ -3,6 +3,8 @@ import React, { type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
+import { tr } from '@/i18n';
 import { getServiceIcon } from '@/lib/categories-api';
 import type { JobSummary, JobTone } from '@/lib/job-summary';
 
@@ -47,7 +49,7 @@ export function shortDate(iso?: string) {
   }
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  if (date.toDateString() === yesterday.toDateString()) return tr().job.list.yesterday;
   return date.toLocaleDateString(undefined, {
     month: 'short',
     day: 'numeric',
@@ -62,6 +64,7 @@ export function shortDate(iso?: string) {
  */
 export function JobListItem({ service, summary, person, location, at, onPress, footer, disputeBadge, testID }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const tint = toneColor(colors, summary.tone);
 
   return (
@@ -100,7 +103,7 @@ export function JobListItem({ service, summary, person, location, at, onPress, f
             </Text>
             {summary.yourTurn ? (
               <View style={[styles.turnPill, { backgroundColor: colors.primary }]}>
-                <Text style={[styles.turnText, { color: colors.primaryForeground }]}>Your turn</Text>
+                <Text style={[styles.turnText, { color: colors.primaryForeground }]}>{t.job.list.yourTurn}</Text>
               </View>
             ) : null}
             {disputeBadge}
@@ -113,7 +116,7 @@ export function JobListItem({ service, summary, person, location, at, onPress, f
       </View>
 
       {summary.ongoing ? (
-        <View style={styles.progress} accessibilityLabel={`${summary.stepsDone} of 4 steps done`}>
+        <View style={styles.progress} accessibilityLabel={t.job.list.stepsDone(summary.stepsDone)}>
           {[0, 1, 2, 3].map((index) => (
             <View
               key={index}

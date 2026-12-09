@@ -16,6 +16,9 @@ import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { useDisputes, type DisputePartyRole, type DisputeRecord } from '@/context/DisputeContext';
 import * as ImagePicker from 'expo-image-picker';
+import { useLanguage } from '@/context/LanguageContext';
+import { tr } from '@/i18n';
+import { job } from '@/i18n/job';
 
 interface ReportDisputeModalProps {
   visible: boolean;
@@ -35,35 +38,50 @@ interface ReportDisputeModalProps {
   onDisputeSubmitted?: () => void;
 }
 
-const CLIENT_REASONS = [
-  'Disagreement During Price Negotiation',
-  'Bad Service / Poor Workmanship',
-  'Overcharging / Price Disagreement',
-  'Incomplete Work / Left Early',
-  'Technician No-Show or Excessive Delay',
-  'Property Damage / Safety Concern',
-  'Unprofessional Conduct',
-  'Other Issue',
+type ReasonKey = keyof typeof job.en.dispute.reasons;
+type OutcomeKey = keyof typeof job.en.dispute.outcomes;
+
+const CLIENT_REASON_KEYS: ReasonKey[] = [
+  'negotiation',
+  'badService',
+  'overcharging',
+  'incomplete',
+  'noShow',
+  'damage',
+  'unprofessional',
+  'other',
 ];
 
-const TECHNICIAN_REASONS = [
-  'Disagreement During Price Negotiation',
-  'Client Refused Agreed Payment',
-  'Scope Creep / Demands Without Extra Pay',
-  'Unsafe Work Environment',
-  'Client Unresponsive / Access Denied',
-  'False Damage Claim',
-  'Unprofessional Conduct by Client',
-  'Other Issue',
+const TECHNICIAN_REASON_KEYS: ReasonKey[] = [
+  'negotiation',
+  'refusedPayment',
+  'scopeCreep',
+  'unsafe',
+  'unresponsive',
+  'falseClaim',
+  'unprofessionalClient',
+  'other',
 ];
 
-const OUTCOME_OPTIONS = [
-  'Full Refund / Cancellation',
-  'Partial Refund / Fee Adjustment',
-  'Return to Fix / Complete Free of Charge',
-  'Enforce Agreed Payment',
-  'Admin Mediation & Resolution',
-];
+const OUTCOME_KEYS: OutcomeKey[] = ['fullRefund', 'partialRefund', 'returnToFix', 'enforcePayment', 'mediation'];
+
+// Statements are saved with the English wording, so a dispute reads the same
+// whichever language it was filed in; it is shown in the reader's language.
+const CLIENT_REASONS = CLIENT_REASON_KEYS.map((key) => job.en.dispute.reasons[key]);
+const TECHNICIAN_REASONS = TECHNICIAN_REASON_KEYS.map((key) => job.en.dispute.reasons[key]);
+const OUTCOME_OPTIONS = OUTCOME_KEYS.map((key) => job.en.dispute.outcomes[key]);
+
+/** A saved dispute reason in the current language (unknown wording is shown as saved). */
+export function disputeReasonLabel(reason: string): string {
+  const key = (Object.keys(job.en.dispute.reasons) as ReasonKey[]).find((k) => job.en.dispute.reasons[k] === reason);
+  return key ? tr().job.dispute.reasons[key] : reason;
+}
+
+/** A saved desired outcome in the current language (unknown wording is shown as saved). */
+export function disputeOutcomeLabel(outcome: string): string {
+  const key = (Object.keys(job.en.dispute.outcomes) as OutcomeKey[]).find((k) => job.en.dispute.outcomes[k] === outcome);
+  return key ? tr().job.dispute.outcomes[key] : outcome;
+}
 
 export function ReportDisputeModal({
   visible,
@@ -84,6 +102,8 @@ export function ReportDisputeModal({
 }: ReportDisputeModalProps) {
   const colors = useColors();
   const { isDark } = useTheme();
+  const { t } = useLanguage();
+  const d = t.job.dispute;
   const { submitDisputeStatement } = useDisputes();
 
   const reasons = role === 'client' ? CLIENT_REASONS : TECHNICIAN_REASONS;
@@ -107,13 +127,13 @@ export function ReportDisputeModal({
         setPhotoUri(res.assets[0].uri);
       }
     } catch {
-      Alert.alert('Photo Error', 'Could not select photo. Try again.');
+      Alert.alert(d.photoErrorTitle, d.photoErrorMessage);
     }
   };
 
   const handleSubmit = async () => {
     if (!description.trim()) {
-      Alert.alert('Required Field', 'Please provide a clear description of the disagreement or problem.');
+      Alert.alert(d.requiredTitle, d.requiredMessage);
       return;
     }
 
@@ -138,11 +158,11 @@ export function ReportDisputeModal({
       });
 
       Alert.alert(
-        'Disagreement Report Submitted',
-        'Your statement has been submitted to the TapFundi Support team. An administrator on the web dashboard will review submissions from both parties and mediate.',
+        d.submittedTitle,
+        d.submittedMessage,
         [
           {
-            text: 'OK',
+            text: d.ok,
             onPress: () => {
               onClose();
               onDisputeSubmitted?.();
@@ -151,7 +171,7 @@ export function ReportDisputeModal({
         ]
       );
     } catch {
-      Alert.alert('Submission Error', 'Failed to submit dispute statement. Please try again.');
+      Alert.alert(d.submitErrorTitle, d.submitErrorMessage);
     } finally {
       setIsSubmitting(false);
     }
@@ -169,14 +189,14 @@ export function ReportDisputeModal({
               </View>
               <View>
                 <Text style={[styles.title, { color: colors.foreground }]}>
-                  {otherStatement ? 'Respond to Disagreement' : 'Report Disagreement'}
+                  {otherStatement ? d.respondTitle : t.job.reportDisagreement}
                 </Text>
                 <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-                  {service} · {role === 'client' ? 'Client submission' : 'Technician submission'}
+                  {service} · {role === 'client' ? d.clientSubmission : d.technicianSubmission}
                 </Text>
               </View>
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn}>
+            <Pressable onPress={onClose} style={styles.closeBtn} accessibilityLabel={t.job.close}>
               <Feather name="x" size={20} color={colors.mutedForeground} />
             </Pressable>
           </View>
@@ -197,11 +217,11 @@ export function ReportDisputeModal({
                 <View style={styles.noticeHeader}>
                   <Feather name="alert-circle" size={15} color={colors.primary} />
                   <Text style={[styles.noticeTitle, { color: colors.primary }]}>
-                    {otherStatement.submittedBy === 'client' ? 'Client' : 'Technician'} Statement Filed
+                    {otherStatement.submittedBy === 'client' ? d.clientStatementFiled : d.technicianStatementFiled}
                   </Text>
                 </View>
                 <Text style={[styles.noticeReason, { color: colors.foreground }]}>
-                  &ldquo;{otherStatement.reason}&rdquo;
+                  &ldquo;{disputeReasonLabel(otherStatement.reason)}&rdquo;
                 </Text>
                 <Text style={[styles.noticeDesc, { color: colors.mutedForeground }]} numberOfLines={3}>
                   {otherStatement.description}
@@ -213,13 +233,13 @@ export function ReportDisputeModal({
             <View style={[styles.infoBanner, { backgroundColor: isDark ? '#000000' : colors.muted, borderColor: colors.border }]}>
               <Ionicons name="person-circle-outline" size={18} color={colors.primary} />
               <Text style={[styles.infoBannerText, { color: colors.foreground }]}>
-                Filing as <Text style={{ fontFamily: 'Inter_700Bold', color: colors.primary }}>{role === 'client' ? 'Client / Customer' : 'Technician'}</Text> ({submitterName})
+                {d.filingAs}<Text style={{ fontFamily: 'Inter_700Bold', color: colors.primary }}>{role === 'client' ? d.roleClient : d.roleTechnician}</Text> ({submitterName})
               </Text>
             </View>
 
             {/* Reason selector */}
             <Text style={[styles.sectionLabel, { color: colors.foreground }]}>
-              What went wrong? Select reason:
+              {d.selectReason}
             </Text>
             <View style={styles.chipsContainer}>
               {reasons.map((r) => {
@@ -248,7 +268,7 @@ export function ReportDisputeModal({
                         },
                       ]}
                     >
-                      {r}
+                      {disputeReasonLabel(r)}
                     </Text>
                   </Pressable>
                 );
@@ -257,15 +277,15 @@ export function ReportDisputeModal({
 
             {/* Description Input */}
             <Text style={[styles.sectionLabel, { color: colors.foreground }]}>
-              Explain the problem in detail:
+              {d.explainProblem}
             </Text>
             <TextInput
               multiline
               numberOfLines={4}
               placeholder={
                 role === 'client'
-                  ? 'Describe clearly what happened with the technician, what work was done, and where the disagreement lies…'
-                  : 'Describe clearly what happened with the client, payment agreed, work performed, and the issue faced…'
+                  ? d.placeholderClient
+                  : d.placeholderTechnician
               }
               placeholderTextColor={colors.mutedForeground}
               value={description}
@@ -282,7 +302,7 @@ export function ReportDisputeModal({
 
             {/* Desired outcome */}
             <Text style={[styles.sectionLabel, { color: colors.foreground }]}>
-              What resolution are you requesting?
+              {d.resolutionQuestion}
             </Text>
             <View style={styles.chipsContainer}>
               {OUTCOME_OPTIONS.map((opt) => {
@@ -311,7 +331,7 @@ export function ReportDisputeModal({
                         },
                       ]}
                     >
-                      {opt}
+                      {disputeOutcomeLabel(opt)}
                     </Text>
                   </Pressable>
                 );
@@ -320,7 +340,7 @@ export function ReportDisputeModal({
 
             {/* Evidence attachment */}
             <Text style={[styles.sectionLabel, { color: colors.foreground }]}>
-              Attach photo evidence (optional):
+              {d.attachPhoto}
             </Text>
             {photoUri ? (
               <View style={styles.photoPreviewWrap}>
@@ -344,14 +364,14 @@ export function ReportDisputeModal({
                 ]}
               >
                 <Feather name="camera" size={20} color={colors.primary} />
-                <Text style={[styles.uploadText, { color: colors.primary }]}>Upload picture or screenshot</Text>
+                <Text style={[styles.uploadText, { color: colors.primary }]}>{d.uploadPhoto}</Text>
               </Pressable>
             )}
 
             <View style={[styles.noteBox, { backgroundColor: isDark ? '#000000' : colors.muted, borderColor: colors.border }]}>
               <Feather name="info" size={14} color={colors.mutedForeground} />
               <Text style={[styles.noteText, { color: colors.mutedForeground }]}>
-                A support administrator on the web dashboard will review submissions from both parties, examine job records, and mediate a fair resolution.
+                {d.adminNote}
               </Text>
             </View>
           </ScrollView>
@@ -369,7 +389,7 @@ export function ReportDisputeModal({
                 },
               ]}
             >
-              <Text style={[styles.cancelBtnText, { color: colors.foreground }]}>Cancel</Text>
+              <Text style={[styles.cancelBtnText, { color: colors.foreground }]}>{d.cancel}</Text>
             </Pressable>
             <Pressable
               onPress={handleSubmit}
@@ -390,7 +410,7 @@ export function ReportDisputeModal({
                 <>
                   <Feather name="send" size={15} color={isDark ? colors.primary : '#ffffff'} />
                   <Text style={[styles.submitBtnText, { color: isDark ? colors.primary : '#ffffff' }]}>
-                    Submit Disagreement
+                    {d.submit}
                   </Text>
                 </>
               )}
