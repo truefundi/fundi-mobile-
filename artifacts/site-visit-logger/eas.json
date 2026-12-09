@@ -5,11 +5,14 @@
   },
   "build": {
     "development": {
+      "environment": "development",
       "node": "24.12.0",
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "pnpm": "12.8.1"
     },
     "preview": {
+      "environment": "preview",
       "node": "24.12.0",
       "distribution": "internal",
       "android": {
@@ -20,10 +23,13 @@
         "EXPO_PUBLIC_API_URL": "https://api.tapfundi.com",
         "EXPO_PUBLIC_BACKEND_BASE_URL": "https://api.tapfundi.com/api/v1",
         "EXPO_PUBLIC_API_BASE_URL": "https://api.tapfundi.com/api/v1",
-        "EXPO_PUBLIC_WS_BASE_URL": "wss://api.tapfundi.com/events"
-      }
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://api.tapfundi.com/events",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "1035432872096-t0re63nfkq63ko5oksuki9sqpr55jh9m.apps.googleusercontent.com"
+      },
+      "pnpm": "12.8.1"
     },
     "production": {
+      "environment": "production",
       "node": "24.12.0",
       "autoIncrement": true,
       "env": {
@@ -31,8 +37,10 @@
         "EXPO_PUBLIC_API_URL": "https://api.tapfundi.com",
         "EXPO_PUBLIC_BACKEND_BASE_URL": "https://api.tapfundi.com/api/v1",
         "EXPO_PUBLIC_API_BASE_URL": "https://api.tapfundi.com/api/v1",
-        "EXPO_PUBLIC_WS_BASE_URL": "wss://api.tapfundi.com/events"
-      }
+        "EXPO_PUBLIC_WS_BASE_URL": "wss://api.tapfundi.com/events",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "1035432872096-t0re63nfkq63ko5oksuki9sqpr55jh9m.apps.googleusercontent.com"
+      },
+      "pnpm": "12.8.1"
     }
   },
   "submit": {
