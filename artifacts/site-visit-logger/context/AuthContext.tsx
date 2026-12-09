@@ -126,8 +126,8 @@ function accountFromApi(user: ApiUser): Account {
 
 async function moveAccountStorage(previousKey: string, nextKey: string) {
   if (previousKey === nextKey) return;
-  const previous = [jobsKey(previousKey), workKey(previousKey)] as const;
-  const next = [jobsKey(nextKey), workKey(nextKey)] as const;
+  const previous = phoneScopedKeys(previousKey);
+  const next = phoneScopedKeys(nextKey);
   const values = await AsyncStorage.multiGet([...previous, ...next]);
   const stored = new Map(values);
   const moves = previous.flatMap((key, index) => {
@@ -524,19 +524,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (phoneInput: string) => {
       if (!account) return;
       const next = cleanAndNormalizePhone(phoneInput);
-      const previous = account.phone;
+      const previous = account.phone || account.id;
       if (!next || next === previous) return;
-      // Jobs, the technician application and the profile are stored per number; move them first
-      // so the screens reload the same data under the new number.
-      const nextKeys = phoneScopedKeys(next);
-      for (const [index, from] of phoneScopedKeys(previous).entries()) {
-        const to = nextKeys[index];
-        const saved = await AsyncStorage.getItem(from).catch(() => null);
-        if (saved !== null) {
-          await AsyncStorage.setItem(to, saved).catch(() => undefined);
-          await AsyncStorage.removeItem(from).catch(() => undefined);
-        }
-      }
+      // Move all locally stored account data when a phone-less account verifies a number.
+      await moveAccountStorage(previous, next);
       const cached = await getCachedUser().catch(() => null);
       if (cached) await setCachedUser({ ...cached, phoneNumber: next }).catch(() => undefined);
       setAccount((current) => (current ? { ...current, phone: next } : current));

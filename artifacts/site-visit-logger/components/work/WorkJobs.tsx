@@ -1,13 +1,13 @@
-import { Feather } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import { Feather, Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ReasonSheet } from '@/components/chat/ChatSheets';
 import { JobListItem } from '@/components/jobs/JobListItem';
 import { SectionNote, Segments } from '@/components/jobs/ListControls';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
-import type { Job } from '@/constants/jobs';
+import { formatCompactAmount, type Job } from '@/constants/jobs';
 import { useWork } from '@/context/WorkContext';
 import { useProfile } from '@/context/ProfileContext';
 import { useDisputes, type DisputeRecord } from '@/context/DisputeContext';
@@ -15,6 +15,7 @@ import { ReportDisputeModal } from '@/components/dispute/ReportDisputeModal';
 import { DisputeDetailsModal } from '@/components/dispute/DisputeDetailsModal';
 import { useColors } from '@/hooks/useColors';
 import { summarizeTechnicianJob } from '@/lib/job-summary';
+import { fetchMyTechnicianRatingSummary, type TechnicianRatingSummary } from '@/lib/ratings-api';
 
 type Tab = 'Ongoing' | 'History';
 
@@ -39,6 +40,30 @@ export function WorkJobs() {
   const [declining, setDeclining] = useState<Job | null>(null);
   const [disputeReportJob, setDisputeReportJob] = useState<Job | null>(null);
   const [selectedDispute, setSelectedDispute] = useState<DisputeRecord | null>(null);
+  const [ratingSummary, setRatingSummary] = useState<TechnicianRatingSummary | null>(null);
+  const [ratingSummaryLoading, setRatingSummaryLoading] = useState(true);
+  const [ratingSummaryError, setRatingSummaryError] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setRatingSummaryLoading(true);
+      setRatingSummaryError(false);
+      fetchMyTechnicianRatingSummary()
+        .then((summary) => {
+          if (active) setRatingSummary(summary);
+        })
+        .catch(() => {
+          if (active) setRatingSummaryError(true);
+        })
+        .finally(() => {
+          if (active) setRatingSummaryLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
 
   const { ongoing, history } = useMemo(() => {
     const requests = offers.map((job) => ({ job, isRequest: true, summary: summarizeTechnicianJob(job, true) }));
@@ -76,11 +101,33 @@ export function WorkJobs() {
       <View style={[styles.earnings, { backgroundColor: colors.secondary }]}>
         <View>
           <Text style={[styles.earningsLabel, { color: colors.secondaryForeground }]}>Total earnings</Text>
-          <Text style={[styles.earningsValue, { color: colors.primary }]}>RWF {earnings.toLocaleString()}</Text>
+          <Text style={[styles.earningsValue, { color: colors.primary }]}>RWF {formatCompactAmount(earnings)}</Text>
         </View>
-        <Text style={[styles.earningsStats, { color: colors.secondaryForeground }]}>
-          {mine.length} active · {done.length} completed
-        </Text>
+        <View style={styles.earningsAside}>
+          {ratingSummaryLoading ? (
+            <Text style={[styles.earningsStats, { color: colors.secondaryForeground }]}>Loading rating…</Text>
+          ) : ratingSummaryError ? (
+            <Text style={[styles.earningsStats, { color: colors.destructive }]}>Rating unavailable</Text>
+          ) : ratingSummary?.ratingCount ? (
+            <>
+              <Text style={[styles.earningsStats, { color: colors.secondaryForeground }]}>Performance</Text>
+              <View style={styles.ratingSummaryRow}>
+                <Ionicons name="star" size={14} color={colors.warning} />
+                <Text style={[styles.earningsRating, { color: colors.foreground }]}>
+                  {ratingSummary.averageScore === null ? '—' : Math.round(ratingSummary.averageScore * 20)}/100
+                </Text>
+              </View>
+              <Text style={[styles.earningsStats, { color: colors.secondaryForeground }]}>
+                {ratingSummary.ratingCount} {ratingSummary.ratingCount === 1 ? 'rating' : 'ratings'}
+              </Text>
+            </>
+          ) : (
+            <Text style={[styles.earningsStats, { color: colors.secondaryForeground }]}>No ratings yet</Text>
+          )}
+          <Text style={[styles.earningsStats, { color: colors.secondaryForeground }]}>
+            {mine.length} active · {done.length} completed
+          </Text>
+        </View>
       </View>
 
       <Segments
@@ -168,28 +215,30 @@ export function WorkJobs() {
                         />
                       </>
                     ) : (
-                      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', width: '100%', paddingTop: 2 }}>
-                        <Pressable
-                          onPress={(e) => {
-                            e.stopPropagation();
-                            if (dispute) setSelectedDispute(dispute);
-                            else setDisputeReportJob(job);
-                          }}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 4,
-                            paddingVertical: 4,
-                            paddingHorizontal: 8,
-                            borderRadius: 6,
-                          }}
-                        >
-                          <Feather name="shield" size={11} color={colors.primary} />
-                          <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.primary }}>
-                            {dispute ? 'View Dispute' : 'Report Disagreement'}
-                          </Text>
-                        </Pressable>
-                      </View>
+                      dispute || job.status === 'CANCELLED' ? (
+                        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', width: '100%', paddingTop: 2 }}>
+                          <Pressable
+                            onPress={(e) => {
+                              e.stopPropagation();
+                              if (dispute) setSelectedDispute(dispute);
+                              else setDisputeReportJob(job);
+                            }}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              paddingVertical: 4,
+                              paddingHorizontal: 8,
+                              borderRadius: 6,
+                            }}
+                          >
+                            <Feather name="shield" size={11} color={colors.primary} />
+                            <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.primary }}>
+                              {dispute ? 'View Dispute' : 'Report Disagreement'}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : null
                     )
                   }
                 />
@@ -262,6 +311,9 @@ const styles = StyleSheet.create({
   earningsLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
   earningsValue: { fontFamily: 'Inter_700Bold', fontSize: 22, letterSpacing: -0.5, marginTop: 2 },
   earningsStats: { fontFamily: 'Inter_500Medium', fontSize: 12 },
+  earningsAside: { alignItems: 'flex-end', gap: 2 },
+  ratingSummaryRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  earningsRating: { fontFamily: 'Inter_700Bold', fontSize: 15 },
   list: { gap: 10 },
   item: { gap: 4 },
   flex: { flex: 1 },

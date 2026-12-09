@@ -54,7 +54,7 @@ export default function SosDispatchScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { account } = useAuth();
+  const { account, adoptVerifiedPhone } = useAuth();
   const {
     getJob,
     createDraftRequest,
@@ -293,25 +293,36 @@ export default function SosDispatchScreen() {
     setPhase('AUTHORIZING');
     try {
       const status = await fetchJobPhoneStatus();
+      const enteredPhone = cleanAndNormalizePhone(phoneNumber);
+      const verifiedPhone = cleanAndNormalizePhone(status.phoneNumber);
       // A claim can wait past a per-job OTP's expiry; verified customers reuse account verification.
-      if (status.verified && account?.role !== 'TECHNICIAN') {
-        setPhoneNumber(cleanAndNormalizePhone(status.phoneNumber));
+      if (
+        status.verified &&
+        verifiedPhone &&
+        account?.role !== 'TECHNICIAN' &&
+        (!enteredPhone || enteredPhone === verifiedPhone)
+      ) {
+        setPhoneNumber(verifiedPhone);
+        if (account?.phone !== verifiedPhone) await adoptVerifiedPhone(verifiedPhone);
         await executeSosBroadcast(null);
         return;
       }
 
       if (phoneVerificationId) {
-        await executeSosBroadcast(phoneVerificationId);
+        setPhase('REVIEW');
+        setShowOtpModal(true);
         return;
       }
-      if (!phoneNumber.trim()) {
+      if (!enteredPhone) {
         setSosError('Enter a phone number so we can verify it before sending your request.');
         setPhase('REVIEW');
         return;
       }
 
-      const req = await requestPhoneVerification(cleanAndNormalizePhone(phoneNumber));
+      const req = await requestPhoneVerification(enteredPhone);
       setPhoneVerificationId(req.verificationId);
+      setOtpCode('');
+      setOtpError(null);
       setPhase('REVIEW');
       setShowOtpModal(true);
     } catch (err) {
@@ -329,6 +340,9 @@ export default function SosDispatchScreen() {
       if (!verifyRes.verified) {
         throw new Error('Verification code invalid.');
       }
+      await adoptVerifiedPhone(verifyRes.phoneNumber);
+      setPhoneNumber(cleanAndNormalizePhone(verifyRes.phoneNumber));
+      setPhoneVerificationId(null);
       setShowOtpModal(false);
       await executeSosBroadcast(phoneVerificationId);
     } catch (err) {
@@ -407,10 +421,6 @@ export default function SosDispatchScreen() {
     }
     if (!phoneNumber.trim()) {
       setSosError('Enter a phone number so we can verify it before sending your request.');
-      return;
-    }
-    if (!account?.phone?.trim()) {
-      setSosError('Add a phone number to your account before reporting a payment. Admin approval requires an account phone number.');
       return;
     }
     try {
@@ -707,6 +717,32 @@ export default function SosDispatchScreen() {
                   continuing={phase !== 'REVIEW' || showOtpModal}
                 />
               ) : null}
+              <View style={styles.phoneInputWrap}>
+                <Text style={[styles.phoneLabel, { color: colors.foreground }]}>
+                  Phone number for emergency verification
+                </Text>
+                <View style={[styles.phoneInputRow, { backgroundColor: colors.background, borderColor: colors.border }]}>
+                  <Ionicons name="call-outline" size={16} color={colors.primary} style={{ marginRight: 8 }} />
+                  <TextInput
+                    value={phoneNumber}
+                    onChangeText={(value) => {
+                      setPhoneNumber(value);
+                      setSosError(null);
+                    }}
+                    keyboardType="phone-pad"
+                    autoComplete="tel"
+                    textContentType="telephoneNumber"
+                    placeholder="+250 78 123 4567"
+                    placeholderTextColor={colors.mutedForeground}
+                    accessibilityLabel="Phone number for emergency verification"
+                    testID="sos-phone-number"
+                    style={[styles.phoneInput, { color: colors.foreground }]}
+                  />
+                </View>
+                <Text style={[styles.paymentDetail, { color: colors.mutedForeground }]}>
+                  If this number is not verified, we’ll send it a code before dispatch.
+                </Text>
+              </View>
               <PayByCode
                 method={payMethod}
                 onMethodChange={setPayMethod}
@@ -717,9 +753,6 @@ export default function SosDispatchScreen() {
                 payerNumber={paymentReference}
                 onPayerNumberChange={(value) => {
                   setPaymentReference(value);
-                  if (isMobileMoneyMethod) {
-                    setPhoneNumber(cleanAndNormalizePhone(value));
-                  }
                 }}
                 amount={dispatchFee}
                 disabled={claimOpen}
@@ -823,6 +856,7 @@ export default function SosDispatchScreen() {
                 style={{ flex: 1 }}
                 onPress={() => {
                   setShowOtpModal(false);
+                  setPhoneVerificationId(null);
                   setOtpCode('');
                   setOtpError(null);
                 }}

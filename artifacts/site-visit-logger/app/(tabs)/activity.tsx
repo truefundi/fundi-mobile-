@@ -10,6 +10,8 @@ import { JobListItem } from '@/components/jobs/JobListItem';
 import { SectionNote, Segments } from '@/components/jobs/ListControls';
 import { WorkJobs } from '@/components/work/WorkJobs';
 import { WorkLocked } from '@/components/work/WorkLocked';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Notice } from '@/components/ui/Notice';
 import { isTerminated, type Job } from '@/constants/jobs';
 import { isWorkVerified } from '@/constants/work';
 import { useFundi } from '@/context/FundiContext';
@@ -62,7 +64,7 @@ function ClientJobs() {
   const router = useRouter();
   const colors = useColors();
   const { t } = useLanguage();
-  const { jobs, isHydrated, refreshJobs } = useFundi();
+  const { jobs, isHydrated, refreshJobs, deleteUnacceptedRequest } = useFundi();
   // Requests move on elsewhere (a technician accepts, a payment is confirmed,
   // a job is cancelled from its chat): show where each one is now.
   useFocusEffect(
@@ -75,6 +77,9 @@ function ClientJobs() {
   const [tab, setTab] = useState<Tab>('Ongoing');
   const [disputeReportJob, setDisputeReportJob] = useState<Job | null>(null);
   const [selectedDispute, setSelectedDispute] = useState<DisputeRecord | null>(null);
+  const [deletingRequest, setDeletingRequest] = useState<Job | null>(null);
+  const [isDeletingRequest, setIsDeletingRequest] = useState(false);
+  const [deleteRequestError, setDeleteRequestError] = useState<string | null>(null);
 
   const { ongoing, history } = useMemo(() => {
     const rows = jobs.map((job) => ({ job, summary: summarizeClientJob(job) }));
@@ -102,6 +107,12 @@ function ClientJobs() {
           { value: 'History', count: history.length },
         ]}
       />
+
+      {deleteRequestError ? (
+        <View style={{ marginBottom: 12 }}>
+          <Notice tone="danger" icon="alert-circle-outline" text={deleteRequestError} />
+        </View>
+      ) : null}
 
       {!isHydrated ? (
         <LoadingState label={t.loadingYourServices} />
@@ -159,27 +170,47 @@ function ClientJobs() {
                   ) : null
                 }
                 footer={
-                  <View style={{ flexDirection: 'row', justifyContent: 'flex-end', width: '100%', paddingTop: 2 }}>
-                    <Pressable
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        if (dispute) setSelectedDispute(dispute);
-                        else setDisputeReportJob(job);
-                      }}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 4,
-                        paddingVertical: 4,
-                        paddingHorizontal: 8,
-                        borderRadius: 6,
-                      }}
-                    >
-                      <Feather name="shield" size={11} color={colors.primary} />
-                      <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.primary }}>
-                        {dispute ? 'View Dispute' : 'Report Disagreement'}
-                      </Text>
-                    </Pressable>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: '100%', paddingTop: 2 }}>
+                    {['REQUESTED', 'MATCHING', 'OFFERED', 'SEARCHING_DISPATCH'].includes(job.status) ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Delete unaccepted request"
+                        testID={`delete-request-${job.id}`}
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          setDeleteRequestError(null);
+                          setDeletingRequest(job);
+                        }}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 8 }}
+                      >
+                        <Feather name="trash-2" size={11} color={colors.destructive} />
+                        <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.destructive }}>
+                          Delete request
+                        </Text>
+                      </Pressable>
+                    ) : <View />}
+                    {dispute || (job.status === 'CANCELLED' && Boolean(job.technician)) ? (
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          if (dispute) setSelectedDispute(dispute);
+                          else setDisputeReportJob(job);
+                        }}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          paddingVertical: 4,
+                          paddingHorizontal: 8,
+                          borderRadius: 6,
+                        }}
+                      >
+                        <Feather name="shield" size={11} color={colors.primary} />
+                        <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.primary }}>
+                          {dispute ? 'View Dispute' : 'Report Disagreement'}
+                        </Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 }
                 testID={`activity-job-${job.reference}`}
@@ -188,6 +219,32 @@ function ClientJobs() {
           })}
         </View>
       )}
+
+      <ConfirmDialog
+        visible={Boolean(deletingRequest)}
+        title="Delete this request?"
+        message="You can delete it only before a technician accepts. This action cannot be undone."
+        confirmLabel="Delete request"
+        destructive
+        busy={isDeletingRequest}
+        onCancel={() => {
+          if (isDeletingRequest) return;
+          setDeletingRequest(null);
+        }}
+        onConfirm={() => {
+          if (!deletingRequest || isDeletingRequest) return;
+          setIsDeletingRequest(true);
+          void deleteUnacceptedRequest(deletingRequest.id)
+            .then(() => setDeletingRequest(null))
+            .catch((error: unknown) => {
+              setDeleteRequestError(
+                error instanceof Error ? error.message : 'The request could not be deleted.',
+              );
+              setDeletingRequest(null);
+            })
+            .finally(() => setIsDeletingRequest(false));
+        }}
+      />
 
       {disputeReportJob && (
         <ReportDisputeModal

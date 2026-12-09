@@ -8,7 +8,6 @@ import { inferUploadMimeType, MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_LABEL } fro
 import {
   isClosed,
   isTerminated,
-  COMMISSION_RATE,
   type BookingFee,
   type Job,
   type JobStatus,
@@ -419,7 +418,7 @@ function mapBackendJobToTechnicianJob(backendJob: BackendJob): Job {
     clientName: 'Client',
     clientPhone: '',
     type: backendJob.requestType === 'SOS' ? 'SOS' : 'STANDARD',
-    agreedPrice: backendJob.offeredAmount || undefined,
+    agreedPrice: backendJob.agreedAmount ?? undefined,
     cooperationStatus: backendJob.cooperationStatus,
     workStatus: backendJob.workStatus,
     workStatusReason: backendJob.workStatusReason ?? undefined,
@@ -1324,7 +1323,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
       cancelled: techJobs.filter((j) => isTerminated(j.status)),
       earnings: techJobs
         .filter((j) => j.status === 'COMPLETED' || j.status === 'REPAIR_COMPLETED')
-        .reduce((sum, j) => sum + (j.agreedPrice || ((j.bookingFee?.amount ?? getServiceBookingFee(j.service)) * (1 - COMMISSION_RATE))), 0),
+        .reduce((sum, j) => sum + (j.agreedPrice ?? 0), 0),
       refreshJobs,
       acceptOffer,
       rejectOffer,
