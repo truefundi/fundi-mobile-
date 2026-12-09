@@ -88,6 +88,8 @@ export interface BackendJob {
     longitude: number | null;
   };
   offeredAmount: number;
+  /** Final price agreed between the customer and technician in the conversation. */
+  agreedAmount?: number | null;
   currency: string;
   priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
   requestType: 'NORMAL' | 'SOS';
@@ -230,7 +232,7 @@ export interface CreateJobInput {
 
 // ─── Customer Phone Verification ──────────────────────────────────────────
 
-export type JobPhoneStatus = { phoneNumber: string; verified: boolean; verifiedAt: string | null };
+export type JobPhoneStatus = { phoneNumber: string | null; verified: boolean; verifiedAt: string | null };
 
 /** Whether the account phone is verified, in which case a job needs no per-job code. */
 export async function fetchJobPhoneStatus(): Promise<JobPhoneStatus> {
@@ -347,6 +349,13 @@ export async function createCustomerJob(input: CreateJobInput): Promise<BackendJ
 
 export async function fetchCustomerJobs(): Promise<BackendJob[]> {
   return apiRequest<BackendJob[]>('/api/v1/jobs/mine', {
+    authenticated: true,
+  });
+}
+
+export async function deleteUnacceptedCustomerJob(jobId: string): Promise<void> {
+  await apiRequest<{ message: string }>(`/api/v1/jobs/mine/${jobId}/request`, {
+    method: 'DELETE',
     authenticated: true,
   });
 }

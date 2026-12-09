@@ -124,6 +124,17 @@ export function isTerminated(status: JobStatus): boolean {
   return status === 'CANCELLED' || status === 'DECLINED';
 }
 
+export function formatCompactAmount(amount: number): string {
+  const absolute = Math.abs(amount);
+  if (absolute >= 999_500) {
+    return `${(amount / 1_000_000).toFixed(absolute >= 10_000_000 ? 0 : 1).replace(/\.0$/, '')}M`;
+  }
+  if (absolute >= 1_000) {
+    return `${(amount / 1_000).toFixed(absolute >= 100_000 ? 0 : 1).replace(/\.0$/, '')}K`;
+  }
+  return Math.round(amount).toLocaleString('en-US');
+}
+
 export type Technician = {
   id: string;
   name: string;

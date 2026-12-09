@@ -54,12 +54,14 @@ export function JobClosed({ job, hideBack = false, onRebook }: { job: Job; hideB
         ) : (
           <>
             <Button label={t.job.stages.viewInvoice} onPress={() => router.push(`/invoice/${job.id}`)} testID="closed-invoice-button" />
-            <Button
-              label={job.rating ? t.job.stages.editRating : t.job.stages.rateTechnician}
-              variant="outline"
-              onPress={() => router.push({ pathname: '/chat/[id]', params: { id: job.id, rate: '1' } })}
-              testID="closed-rate-button"
-            />
+            {!job.rating ? (
+              <Button
+                label={t.job.stages.rateTechnician}
+                variant="outline"
+                onPress={() => router.push({ pathname: '/chat/[id]', params: { id: job.id, rate: '1' } })}
+                testID="closed-rate-button"
+              />
+            ) : null}
           </>
         )
       }
@@ -92,28 +94,27 @@ export function JobClosed({ job, hideBack = false, onRebook }: { job: Job; hideB
         )}
       </SectionCard>
 
-      {/* Disagreement / Dispute Section */}
-      <SectionCard title={t.job.stages.needHelp}>
-        <Text style={[styles.problem, { color: colors.mutedForeground, marginTop: 0 }]}>
-          {existingDispute
-            ? t.job.stages.disputeFiled
-            : t.job.stages.disputeIntro}
-        </Text>
-        <Button
-          label={existingDispute ? t.job.stages.viewDisputeDetails : t.job.stages.reportWithTechnician}
-          variant="outline"
-          size="small"
-          icon="shield-outline"
-          onPress={() => {
-            if (existingDispute) {
-              setShowDisputeDetails(true);
-            } else {
-              setShowDisputeReport(true);
-            }
-          }}
-          style={{ marginTop: 12 }}
-        />
-      </SectionCard>
+      {(cancelled && Boolean(job.technician)) || existingDispute ? (
+        <SectionCard title={t.job.stages.needHelp}>
+          <Text style={[styles.problem, { color: colors.mutedForeground, marginTop: 0 }]}>
+            {existingDispute ? t.job.stages.disputeFiled : t.job.stages.disputeIntroCancelled}
+          </Text>
+          <Button
+            label={existingDispute ? t.job.stages.viewDisputeDetails : t.job.stages.reportWithTechnician}
+            variant="outline"
+            size="small"
+            icon="shield-outline"
+            onPress={() => {
+              if (existingDispute) {
+                setShowDisputeDetails(true);
+              } else {
+                setShowDisputeReport(true);
+              }
+            }}
+            style={{ marginTop: 12 }}
+          />
+        </SectionCard>
+      ) : null}
 
       {job.rating ? (
         <SectionCard title={t.job.stages.yourRating}>

@@ -63,8 +63,8 @@ export async function setCachedUser(user: ApiUser | null): Promise<void> {
 }
 
 /** Normalizes phone numbers to standard Rwandan (+25078/79/72/73) or international E.164. */
-export function cleanAndNormalizePhone(phone: string): string {
-  const cleaned = phone.replace(/[\s()-]/g, '');
+export function cleanAndNormalizePhone(phone: string | null | undefined): string {
+  const cleaned = (phone ?? '').replace(/[\s()-]/g, '');
   // Rwandan local format e.g. 0788123456 -> +250788123456
   if (/^0(78|79|72|73)\d{7}$/.test(cleaned)) {
     return `+250${cleaned.slice(1)}`;

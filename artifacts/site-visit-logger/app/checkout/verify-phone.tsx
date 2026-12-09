@@ -576,6 +576,9 @@ const styles = StyleSheet.create({
     marginTop: 10,
     marginBottom: 24,
     alignItems: 'center',
+    width: '100%',
+    minWidth: 0,
+    alignSelf: 'stretch',
   },
   otpSectionLabel: {
     fontSize: 12,
@@ -586,12 +589,15 @@ const styles = StyleSheet.create({
   cellRow: {
     flexDirection: 'row',
     justifyContent: 'center',
-    gap: 10,
+    gap: 8,
     position: 'relative',
     width: '100%',
+    maxWidth: 420,
   },
   cell: {
-    width: 48,
+    flex: 1,
+    maxWidth: 48,
+    minWidth: 0,
     height: 58,
     borderRadius: 12,
     alignItems: 'center',

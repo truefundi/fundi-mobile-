@@ -43,7 +43,7 @@ export default function VerifyNumberScreen() {
     let active = true;
     fetchJobPhoneStatus()
       .then((result) => {
-        if (active) setStatus({ phoneNumber: result.phoneNumber, verified: result.verified });
+        if (active) setStatus({ phoneNumber: result.phoneNumber ?? '', verified: result.verified });
       })
       .catch(() => {
         if (active) setStatus({ phoneNumber: account?.phone ?? '', verified: false });
@@ -201,7 +201,7 @@ export default function VerifyNumberScreen() {
           ) : null}
 
           {verificationId && sentTo && !done ? (
-            <View>
+            <View style={styles.otpSection}>
               <FieldLabel label={t.home.codeSentTo(formatPhone(sentTo))} style={{ marginTop: 8 }} />
               <TextInput
                 accessibilityLabel={t.home.verificationCode}
@@ -258,11 +258,21 @@ export default function VerifyNumberScreen() {
 }
 
 const styles = StyleSheet.create({
+  otpSection: { width: '100%', minWidth: 0, alignSelf: 'stretch' },
   statusCard: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 14, padding: 14 },
   statusTitle: { fontFamily: 'Inter_700Bold', fontSize: 16 },
   statusText: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18, marginTop: 2 },
   input: { minHeight: 54, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, fontFamily: 'Inter_500Medium', fontSize: 15 },
-  codeInput: { fontFamily: 'Inter_700Bold', fontSize: 22, letterSpacing: 8, textAlign: 'center' },
+  codeInput: {
+    width: '100%',
+    maxWidth: 460,
+    minWidth: 0,
+    alignSelf: 'center',
+    fontFamily: 'Inter_700Bold',
+    fontSize: 20,
+    letterSpacing: 4,
+    textAlign: 'center',
+  },
   developmentOtp: { alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 16, padding: 16, marginTop: 16 },
   developmentOtpLabel: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1 },
   developmentOtpCode: { fontFamily: 'Inter_700Bold', fontSize: 30, letterSpacing: 8 },

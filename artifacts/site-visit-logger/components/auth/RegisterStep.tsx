@@ -24,8 +24,8 @@ type RegisterStage = 'details' | 'pin';
 
 /**
  * Two-step registration:
- * 1) Full name, phone number and terms -> Continue. The number is checked with
- *    the API first, so a taken or invalid number is caught here, not after the PIN.
+ * 1) Full name, phone number and terms notice -> Continue. The number is checked
+ *    with the API first, so a taken or invalid number is caught here, not after the PIN.
  * 2) Create and confirm the 5-digit PIN on one screen -> Register.
  */
 export function RegisterStep({ onBack, onLogin }: Props) {
@@ -41,7 +41,6 @@ export function RegisterStep({ onBack, onLogin }: Props) {
   const [digits, setDigits] = useState('');
   const [selectedCountry, setSelectedCountry] = useState<Country>(DEFAULT_COUNTRY);
   const [pickerVisible, setPickerVisible] = useState(false);
-  const [agreed, setAgreed] = useState(false);
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [error, setError] = useState('');
@@ -51,11 +50,9 @@ export function RegisterStep({ onBack, onLogin }: Props) {
   const [phoneTaken, setPhoneTaken] = useState(false);
 
   const fieldBg = isDark ? '#1c1c1e' : '#f1f5f9';
-  const checkboxBorder = isDark ? '#3f3f46' : '#cbd5e1';
-
   const minPhoneDigits = selectedCountry.nationalDigits ? selectedCountry.nationalDigits - 1 : 7;
   const phoneValid = digits.length >= minPhoneDigits;
-  const detailsReady = name.trim().length >= 3 && phoneValid && agreed;
+  const detailsReady = name.trim().length >= 3 && phoneValid;
 
   const pinValid = pin.length === PIN_LENGTH;
   const confirmPinValid = confirmPin.length === PIN_LENGTH;
@@ -250,33 +247,14 @@ export function RegisterStep({ onBack, onLogin }: Props) {
             </View>
 
             <View style={styles.footer}>
-              <Pressable
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: agreed }}
-                testID="register-terms-checkbox"
-                onPress={() => setAgreed((prev) => !prev)}
-                style={styles.termsRow}
-              >
-                <View
-                  style={[
-                    styles.checkbox,
-                    {
-                      borderColor: agreed ? colors.primary : checkboxBorder,
-                      backgroundColor: agreed ? colors.primary : 'transparent',
-                    },
-                  ]}
-                >
-                  {agreed ? <Feather name="check" size={14} color={colors.primaryForeground} /> : null}
-                </View>
-                <Text style={[styles.termsText, { color: colors.foreground }]}>
-                  {t.agreePrefix}
-                  <Text style={{ color: colors.primary }}>{t.termsOfService}</Text>
-                  {t.agreeMid1}
-                  <Text style={{ color: colors.primary }}>{t.privacyPolicy}</Text>
-                  {t.agreeMid2}
-                  <Text style={{ color: colors.primary }}>{t.communityGuidelines}</Text>.
-                </Text>
-              </Pressable>
+              <Text testID="register-terms-consent" style={[styles.termsText, { color: colors.foreground }]}>
+                {t.agreePrefix}
+                <Text style={{ color: colors.primary }}>{t.termsOfService}</Text>
+                {t.agreeMid1}
+                <Text style={{ color: colors.primary }}>{t.privacyPolicy}</Text>
+                {t.agreeMid2}
+                <Text style={{ color: colors.primary }}>{t.communityGuidelines}</Text>.
+              </Text>
 
               <Pressable
                 accessibilityRole="button"
@@ -498,26 +476,11 @@ const styles = StyleSheet.create({
     marginTop: 'auto',
     paddingTop: 28,
   },
-  termsRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    marginBottom: 22,
-  },
-  checkbox: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 1,
-  },
   termsText: {
-    flex: 1,
     fontFamily: 'Inter_400Regular',
     fontSize: 13,
     lineHeight: 19,
+    marginBottom: 22,
   },
   primaryButton: {
     width: '100%',

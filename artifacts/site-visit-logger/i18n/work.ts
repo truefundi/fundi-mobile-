@@ -2,6 +2,11 @@ import { defineMessages } from '@/i18n/define';
 
 export const work = defineMessages({
   en: {
+    loadingRating: 'Loading rating…',
+    ratingUnavailable: 'Rating unavailable',
+    performance: 'Performance',
+    ratingsCount: (count: number) => `${count} ${count === 1 ? 'rating' : 'ratings'}`,
+    noRatingsYet: 'No ratings yet',
     // Shared
     optional: '(optional)',
     serviceFallback: 'Service',
@@ -350,6 +355,11 @@ export const work = defineMessages({
     backToProfileTrades: 'Back to Profile & Trades',
   },
   fr: {
+    loadingRating: 'Chargement de la note…',
+    ratingUnavailable: 'Note indisponible',
+    performance: 'Performance',
+    ratingsCount: (count: number) => `${count} ${count === 1 ? 'note' : 'notes'}`,
+    noRatingsYet: 'Pas encore de note',
     optional: '(facultatif)',
     serviceFallback: 'Service',
     certificate: 'Certificat',
@@ -684,6 +694,11 @@ export const work = defineMessages({
     backToProfileTrades: 'Retour au profil et aux métiers',
   },
   rw: {
+    loadingRating: 'Amanota arimo gufunguka…',
+    ratingUnavailable: 'Amanota ntaboneka',
+    performance: 'Imikorere',
+    ratingsCount: (count: number) => `Amanota ${count}`,
+    noRatingsYet: 'Nta manota arabona',
     optional: '(si ngombwa)',
     serviceFallback: 'Serivisi',
     certificate: 'Impamyabumenyi',

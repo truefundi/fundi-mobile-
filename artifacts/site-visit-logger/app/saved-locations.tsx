@@ -74,31 +74,45 @@ export default function SavedLocationsScreen() {
       setError(t.home.nameAndAddressRequired);
       return;
     }
-    if (editingPlace?.id.startsWith('new-')) {
-      await addSavedPlace({
-        label: labelInput.trim(),
-        address: addressInput.trim(),
-        kind: 'Other',
-        latitude:
-          addressInput.trim() === editingPlace.address
-            ? editingPlace.latitude ?? null
-            : null,
-        longitude:
-          addressInput.trim() === editingPlace.address
-            ? editingPlace.longitude ?? null
-            : null,
-      });
-    } else if (editingPlace) {
-      await updateSavedPlace(editingPlace.id, {
-        label: labelInput.trim(),
-        address: addressInput.trim(),
-        ...(addressInput.trim() !== editingPlace.address
-          ? { latitude: null, longitude: null }
-          : {}),
-      });
+    setError('');
+    try {
+      if (editingPlace?.id.startsWith('new-')) {
+        await addSavedPlace({
+          label: labelInput.trim(),
+          address: addressInput.trim(),
+          kind: 'Other',
+          latitude:
+            addressInput.trim() === editingPlace.address
+              ? editingPlace.latitude ?? null
+              : null,
+          longitude:
+            addressInput.trim() === editingPlace.address
+              ? editingPlace.longitude ?? null
+              : null,
+        });
+      } else if (editingPlace) {
+        await updateSavedPlace(editingPlace.id, {
+          label: labelInput.trim(),
+          address: addressInput.trim(),
+          ...(addressInput.trim() !== editingPlace.address
+            ? { latitude: null, longitude: null }
+            : {}),
+        });
+      }
+      setEditingPlace(null);
+      notify('success');
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : t.home.couldNotSaveLocation);
     }
-    setEditingPlace(null);
-    notify('success');
+  };
+
+  const deletePlace = async (id: string) => {
+    setError('');
+    try {
+      await removeSavedPlace(id);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : t.home.couldNotRemoveLocation);
+    }
   };
 
   return (
@@ -179,7 +193,7 @@ export default function SavedLocationsScreen() {
                   <Feather name="edit-2" size={16} color={colors.primary} />
                 </Pressable>
                 <Pressable
-                  onPress={() => removeSavedPlace(place.id)}
+                  onPress={() => void deletePlace(place.id)}
                   style={styles.actionIconBtn}
                 >
                   <Feather name="trash-2" size={16} color={colors.destructive} />

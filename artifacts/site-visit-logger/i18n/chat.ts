@@ -2,6 +2,9 @@ import { defineMessages } from '@/i18n/define';
 
 export const chat = defineMessages({
   en: {
+    ratingSubmitted: 'Submitted',
+    ratingAlreadySubmitted: 'Rating already submitted',
+    ratingCannotChange: 'Ratings cannot be changed after submission.',
     // Sheets
     close: 'Close',
     enterWholeAmount: (currency: string) => `Enter a whole amount in ${currency}.`,
@@ -362,6 +365,9 @@ export const chat = defineMessages({
     botPlaceholder: 'Ask anything or describe your issue…',
   },
   fr: {
+    ratingSubmitted: 'Envoyée',
+    ratingAlreadySubmitted: 'Note déjà envoyée',
+    ratingCannotChange: 'Une note ne peut plus être modifiée après son envoi.',
     // Sheets
     close: 'Fermer',
     enterWholeAmount: (currency: string) => `Saisissez un montant entier en ${currency}.`,
@@ -722,6 +728,9 @@ export const chat = defineMessages({
     botPlaceholder: 'Posez une question ou décrivez votre problème…',
   },
   rw: {
+    ratingSubmitted: 'Byoherejwe',
+    ratingAlreadySubmitted: 'Amanota yamaze koherezwa',
+    ratingCannotChange: 'Amanota ntashobora guhindurwa amaze koherezwa.',
     // Sheets
     close: 'Funga',
     enterWholeAmount: (currency: string) => `Andika umubare wuzuye muri ${currency}.`,

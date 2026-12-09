@@ -16,6 +16,7 @@ import {
   confirmJobCooperation,
   createBookingPayment as apiCreateBookingPayment,
   createCustomerJob,
+  deleteUnacceptedCustomerJob,
   fetchCustomerJobs,
   proposeTechnician,
   requestJobPhoneVerification,
@@ -155,7 +156,7 @@ export function mapBackendJobToFrontendJob(backendJob: BackendJob): Job {
         : undefined;
     })(),
     type: backendJob.requestType === 'SOS' ? 'SOS' : 'STANDARD',
-    agreedPrice: backendJob.offeredAmount || undefined,
+    agreedPrice: backendJob.agreedAmount ?? undefined,
     cooperationStatus: backendJob.cooperationStatus,
     workStatus: backendJob.workStatus,
     workStatusReason: backendJob.workStatusReason ?? undefined,
@@ -177,6 +178,7 @@ type FundiContextValue = {
   isHydrated: boolean;
   getJob: (id: string) => Job | undefined;
   refreshJobs: () => Promise<void>;
+  deleteUnacceptedRequest: (id: string) => Promise<void>;
   /** Every status change in reverse-chronological order, newest first. */
   events: (JobEvent & { jobId: string; service: string })[];
   /** Saves a new request; with `replaceId`, updates that unpaid draft instead of adding another. */
@@ -324,6 +326,24 @@ export function FundiProvider({ children }: { children: ReactNode }) {
       // Backend fetch failure is non-fatal: offline/local storage continues to work
     }
   }, [account, storageKey]);
+
+  const deleteUnacceptedRequest = useCallback(
+    async (id: string) => {
+      const job = jobsRef.current.find((item) => item.id === id);
+      if (!job) return;
+      if (!['REQUESTED', 'MATCHING', 'OFFERED', 'SEARCHING_DISPATCH'].includes(job.status)) {
+        throw new Error(tr().booking.deleteOnlyUnaccepted);
+      }
+      if (API_JOB_ID.test(id)) {
+        if (!account) throw new Error(tr().booking.signInBeforeDeleting);
+        await deleteUnacceptedCustomerJob(id);
+      }
+      const updatedJobs = jobsRef.current.filter((item) => item.id !== id);
+      jobsRef.current = updatedJobs;
+      setJobs(updatedJobs);
+    },
+    [account],
+  );
 
   useEffect(() => {
     if (!storageKey) {
@@ -768,6 +788,7 @@ export function FundiProvider({ children }: { children: ReactNode }) {
       isHydrated,
       getJob: (id) => jobs.find((job) => job.id === id),
       refreshJobs,
+      deleteUnacceptedRequest,
       events: jobs
         .flatMap((job) => job.events.map((event) => ({ ...event, jobId: job.id, service: job.service })))
         .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
@@ -826,6 +847,7 @@ export function FundiProvider({ children }: { children: ReactNode }) {
     jobs,
     isHydrated,
     refreshJobs,
+    deleteUnacceptedRequest,
     addRequest,
     createDraftRequest,
     markBookingFeePaid,

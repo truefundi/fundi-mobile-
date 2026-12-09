@@ -10,6 +10,9 @@ import { defineMessages } from '@/i18n/define';
 // ── Shared within booking ───────────────────────────────────────────────────
 const shared = {
   en: {
+    emergencyPhoneLabel: 'Phone number for emergency verification',
+    deleteOnlyUnaccepted: 'Only requests that no technician has accepted can be deleted.',
+    signInBeforeDeleting: 'Sign in again before deleting this request.',
     cancel: 'Cancel',
     save: 'Save',
     retry: 'Try again',
@@ -17,6 +20,9 @@ const shared = {
     goBack: 'Go back',
   },
   fr: {
+    emergencyPhoneLabel: 'Numéro de téléphone pour vérifier l’urgence',
+    deleteOnlyUnaccepted: 'Seules les demandes qu’aucun technicien n’a acceptées peuvent être supprimées.',
+    signInBeforeDeleting: 'Reconnectez-vous avant de supprimer cette demande.',
     cancel: 'Annuler',
     save: 'Enregistrer',
     retry: 'Réessayer',
@@ -24,6 +30,9 @@ const shared = {
     goBack: 'Retour',
   },
   rw: {
+    emergencyPhoneLabel: 'Nimero ya telefoni yo kwemeza ubutabazi',
+    deleteOnlyUnaccepted: 'Ubusabe bushobora gusibwa ni ubutaremerwa n’umutekinisiye gusa.',
+    signInBeforeDeleting: 'Ongera winjire mbere yo gusiba ubu busabe.',
     cancel: 'Reka',
     save: 'Bika',
     retry: 'Ongera ugerageze',

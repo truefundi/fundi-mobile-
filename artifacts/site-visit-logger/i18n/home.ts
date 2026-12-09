@@ -3,6 +3,8 @@ import { defineMessages } from '@/i18n/define';
 /** Home, Services, Profile and the account screens reached from Profile. */
 export const home = defineMessages({
   en: {
+    couldNotSaveLocation: 'Could not save this location.',
+    couldNotRemoveLocation: 'Could not remove this location.',
     // Home
     searchJobsA11y: 'Search jobs',
     askAssistantA11y: 'Ask TapFundi AI Assistant',
@@ -307,6 +309,8 @@ export const home = defineMessages({
   },
 
   fr: {
+    couldNotSaveLocation: 'Impossible d’enregistrer ce lieu.',
+    couldNotRemoveLocation: 'Impossible de supprimer ce lieu.',
     searchJobsA11y: 'Rechercher des missions',
     askAssistantA11y: "Demander à l'assistant IA TapFundi",
     backToJobsA11y: 'Retour à vos missions de technicien',
@@ -611,6 +615,8 @@ export const home = defineMessages({
   },
 
   rw: {
+    couldNotSaveLocation: 'Aha hantu ntihashoboye kubikwa.',
+    couldNotRemoveLocation: 'Aha hantu ntihashoboye gukurwaho.',
     searchJobsA11y: 'Shakisha akazi',
     askAssistantA11y: 'Baza umufasha wa AI wa TapFundi',
     backToJobsA11y: 'Subira ku kazi kawe k’umutekinisiye',
