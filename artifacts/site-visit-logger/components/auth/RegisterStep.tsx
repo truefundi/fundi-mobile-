@@ -10,6 +10,7 @@ import { SocialAuthButtons } from '@/components/auth/SocialAuthButtons';
 import { PinField } from '@/components/auth/PinField';
 import { CountryFlag } from '@/components/ui/CountryFlag';
 import { useAuth } from '@/context/AuthContext';
+import { checkPhoneAvailability } from '@/lib/auth-api';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useColors } from '@/hooks/useColors';
@@ -19,13 +20,13 @@ type Props = {
   onLogin: () => void;
 };
 
-type RegisterStage = 'details' | 'pin' | 'confirmPin';
+type RegisterStage = 'details' | 'pin';
 
 /**
- * Three-step Registration matching the clean reference layout:
- * 1) Full name, split flag + phone number field, terms notice -> Continue.
- * 2) Create 5-digit PIN (single clean PIN box row) -> Continue.
- * 3) Confirm 5-digit PIN (single clean PIN box row) -> Register.
+ * Two-step registration:
+ * 1) Full name, phone number and terms notice -> Continue. The number is checked
+ *    with the API first, so a taken or invalid number is caught here, not after the PIN.
+ * 2) Create and confirm the 5-digit PIN on one screen -> Register.
  */
 export function RegisterStep({ onBack, onLogin }: Props) {
   const colors = useColors();
@@ -44,6 +45,9 @@ export function RegisterStep({ onBack, onLogin }: Props) {
   const [confirmPin, setConfirmPin] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isCheckingPhone, setIsCheckingPhone] = useState(false);
+  /** The number already has an account: offer to log in instead. */
+  const [phoneTaken, setPhoneTaken] = useState(false);
 
   const fieldBg = isDark ? '#1c1c1e' : '#f1f5f9';
   const minPhoneDigits = selectedCountry.nationalDigits ? selectedCountry.nationalDigits - 1 : 7;
@@ -54,7 +58,8 @@ export function RegisterStep({ onBack, onLogin }: Props) {
   const confirmPinValid = confirmPin.length === PIN_LENGTH;
   const pinsMatch = pin === confirmPin;
   const pinMismatch = confirmPin.length === PIN_LENGTH && !pinsMatch;
-  const confirmReady = confirmPinValid && pinsMatch;
+  const confirmReady = pinValid && confirmPinValid && pinsMatch;
+  const fullPhoneNumber = `${selectedCountry.dialCode}${digits.replace(/^0+/, '')}`;
 
   const handleGoogleRegister = async () => {
     setSocialLoading('google');
@@ -67,7 +72,7 @@ export function RegisterStep({ onBack, onLogin }: Props) {
       const fullPhone = cleanedDigits.length >= minPhoneDigits ? `${selectedCountry.dialCode}${cleanedDigits}` : undefined;
       await completeGoogleRegistration(draft, chosenName, fullPhone);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google registration failed.');
+      setError(err instanceof Error ? err.message : t.common.googleRegistrationFailed);
     } finally {
       setSocialLoading(null);
     }
@@ -79,35 +84,36 @@ export function RegisterStep({ onBack, onLogin }: Props) {
     try {
       await appleRegister(name.trim() || undefined);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Apple registration failed.');
+      setError(err instanceof Error ? err.message : t.common.appleRegistrationFailed);
     } finally {
       setSocialLoading(null);
     }
   };
 
-  const handleContinueDetails = () => {
-    if (!detailsReady) return;
+  const handleContinueDetails = async () => {
+    if (!detailsReady || isCheckingPhone) return;
     setError('');
-    setStageDirection('forward');
-    setStage('pin');
-  };
-
-  const handleContinuePin = () => {
-    if (!pinValid) return;
-    setError('');
-    setConfirmPin('');
-    setStageDirection('forward');
-    setStage('confirmPin');
+    setPhoneTaken(false);
+    setIsCheckingPhone(true);
+    try {
+      // Stop here if the number is taken or not accepted, before the user sets a PIN.
+      const available = await checkPhoneAvailability(fullPhoneNumber);
+      if (!available) {
+        setPhoneTaken(true);
+        setError(t.phoneTaken);
+        return;
+      }
+      setStageDirection('forward');
+      setStage('pin');
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : t.common.phoneCheckFailed);
+    } finally {
+      setIsCheckingPhone(false);
+    }
   };
 
   const handleBack = () => {
     setError('');
-    if (stage === 'confirmPin') {
-      setConfirmPin('');
-      setStageDirection('back');
-      setStage('pin');
-      return;
-    }
     if (stage === 'pin') {
       setStageDirection('back');
       setStage('details');
@@ -128,10 +134,9 @@ export function RegisterStep({ onBack, onLogin }: Props) {
     setError('');
 
     try {
-      const fullPhoneNumber = `${selectedCountry.dialCode}${digits.replace(/^0+/, '')}`;
       await register(name, fullPhoneNumber, pin, 'CUSTOMER');
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Registration failed. Please try again.');
+      setError(problem instanceof Error ? problem.message : t.common.registrationFailed);
     } finally {
       setIsSubmitting(false);
     }
@@ -142,7 +147,7 @@ export function RegisterStep({ onBack, onLogin }: Props) {
       <View style={styles.topBar}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t.common.back}
           testID="register-back-button"
           onPress={handleBack}
           hitSlop={12}
@@ -188,7 +193,7 @@ export function RegisterStep({ onBack, onLogin }: Props) {
                 <Pressable
                   onPress={() => setPickerVisible(true)}
                   accessibilityRole="button"
-                  accessibilityLabel="Select country calling code"
+                  accessibilityLabel={t.common.selectCallingCode}
                   style={({ pressed }) => [
                     styles.flagBox,
                     { backgroundColor: fieldBg, opacity: pressed ? 0.75 : 1 },
@@ -202,12 +207,13 @@ export function RegisterStep({ onBack, onLogin }: Props) {
                     {selectedCountry.dialCode}
                   </Text>
                   <TextInput
-                    accessibilityLabel="Phone number"
+                    accessibilityLabel={t.phoneNumber}
                     testID="register-phone-input"
                     value={groupDigits(digits)}
                     onChangeText={(entered) => {
                       setDigits(nationalDigits(entered, selectedCountry.nationalDigits));
                       setError('');
+                      setPhoneTaken(false);
                     }}
                     placeholder={selectedCountry.sampleNumber ?? '789 534 491'}
                     placeholderTextColor={colors.mutedForeground}
@@ -215,16 +221,28 @@ export function RegisterStep({ onBack, onLogin }: Props) {
                     textContentType="telephoneNumber"
                     autoComplete="tel"
                     returnKeyType="done"
-                    onSubmitEditing={handleContinueDetails}
+                    onSubmitEditing={() => void handleContinueDetails()}
                     style={[styles.textInput, { color: colors.foreground }]}
                   />
                 </View>
               </View>
 
               {error ? (
-                <Text testID="register-error" style={[styles.error, { color: colors.destructive }]}>
+                <Text testID="register-error" accessibilityRole="alert" style={[styles.error, { color: colors.destructive }]}>
                   {error}
                 </Text>
+              ) : null}
+              {phoneTaken ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t.logIn}
+                  testID="register-phone-taken-login"
+                  onPress={onLogin}
+                  hitSlop={10}
+                  style={({ pressed }) => [styles.takenLogin, { opacity: pressed ? 0.7 : 1 }]}
+                >
+                  <Text style={[styles.switchAction, { color: colors.primary }]}>{t.logIn}</Text>
+                </Pressable>
               ) : null}
             </View>
 
@@ -241,20 +259,24 @@ export function RegisterStep({ onBack, onLogin }: Props) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t.continue}
-                accessibilityState={{ disabled: !detailsReady }}
+                accessibilityState={{ disabled: !detailsReady || isCheckingPhone, busy: isCheckingPhone }}
                 testID="register-continue-button"
-                onPress={handleContinueDetails}
-                disabled={!detailsReady}
+                onPress={() => void handleContinueDetails()}
+                disabled={!detailsReady || isCheckingPhone}
                 style={({ pressed }) => [
                   styles.primaryButton,
                   {
                     backgroundColor: colors.primary,
-                    opacity: !detailsReady ? 0.45 : pressed ? 0.88 : 1,
-                    transform: [{ scale: pressed && detailsReady ? 0.985 : 1 }],
+                    opacity: !detailsReady || isCheckingPhone ? 0.45 : pressed ? 0.88 : 1,
+                    transform: [{ scale: pressed && detailsReady && !isCheckingPhone ? 0.985 : 1 }],
                   },
                 ]}
               >
-                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
+                {isCheckingPhone ? (
+                  <ActivityIndicator size="small" color={colors.primaryForeground} accessibilityLabel={t.checkingPhone} />
+                ) : (
+                  <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
+                )}
               </Pressable>
 
               <SocialAuthButtons
@@ -278,7 +300,7 @@ export function RegisterStep({ onBack, onLogin }: Props) {
               </View>
             </View>
           </>
-        ) : stage === 'pin' ? (
+        ) : (
           <>
             <View style={styles.pinMain}>
               <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
@@ -294,48 +316,14 @@ export function RegisterStep({ onBack, onLogin }: Props) {
                   setPin(val);
                   setError('');
                 }}
+                label={t.createPinTitle}
                 testID="create-pin-input"
               />
 
-              {error ? (
-                <Text testID="register-error" style={[styles.error, { color: colors.destructive }]}>
-                  {error}
-                </Text>
-              ) : null}
-            </View>
-
-            <View style={styles.footer}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t.continue}
-                accessibilityState={{ disabled: !pinValid }}
-                testID="register-pin-continue-button"
-                onPress={handleContinuePin}
-                disabled={!pinValid}
-                style={({ pressed }) => [
-                  styles.primaryButton,
-                  {
-                    backgroundColor: colors.primary,
-                    opacity: !pinValid ? 0.45 : pressed ? 0.88 : 1,
-                    transform: [{ scale: pressed && pinValid ? 0.985 : 1 }],
-                  },
-                ]}
-              >
-                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
-              </Pressable>
-            </View>
-          </>
-        ) : (
-          <>
-            <View style={styles.pinMain}>
-              <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
-                {t.confirmPinTitle}
-              </Text>
-              <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-                {t.confirmPinSubtitle}
-              </Text>
+              <View style={styles.confirmBlock} />
 
               <PinField
+                label={t.confirmPinTitle}
                 value={confirmPin}
                 onChange={(val) => {
                   setConfirmPin(val);
@@ -413,6 +401,14 @@ const styles = StyleSheet.create({
   },
   main: {
     marginTop: 48,
+  },
+  takenLogin: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    paddingVertical: 4,
+  },
+  confirmBlock: {
+    height: 22,
   },
   pinMain: {
     marginTop: 64,

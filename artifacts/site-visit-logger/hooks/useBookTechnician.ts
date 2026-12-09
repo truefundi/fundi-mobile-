@@ -6,6 +6,7 @@ import { mapBackendJobToFrontendJob, useFundi } from '@/context/FundiContext';
 import { ApiRequestError } from '@/lib/api';
 import { continueToCheckout, isOpenInStack, openPaidChat } from '@/lib/checkout-nav';
 import { fetchCustomerJob, type BackendJob } from '@/lib/jobs-api';
+import { tr } from '@/i18n';
 
 /** Jobs on the API have UUIDs; phone-only drafts have ids like job-123-abc. */
 const API_JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -69,7 +70,7 @@ export function useBookTechnician() {
           return;
         }
         // Not sent (e.g. the request is still waiting for another technician's answer).
-        openSentChat(jobId, undefined, err instanceof Error ? err.message : 'The request could not be sent to this technician.');
+        openSentChat(jobId, undefined, err instanceof Error ? err.message : tr().booking.payment.proposalFailed);
       }
     },
     [proposeTechnicianToJob, openSentChat],
@@ -148,7 +149,7 @@ export function useBookTechnician() {
         }
 
         if (!local) {
-          setError('This request is no longer on this phone. Open it from your requests and try again.');
+          setError(tr().booking.hooks.requestNotOnPhone);
           return;
         }
 

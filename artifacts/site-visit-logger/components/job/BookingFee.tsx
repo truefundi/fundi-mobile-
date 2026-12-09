@@ -9,12 +9,25 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { TechnicianCard } from '@/components/ui/TechnicianCard';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 
-const METHODS: { id: PaymentMethod; icon: keyof typeof Ionicons.glyphMap; detail: string }[] = [
-  { id: 'Card', icon: 'card-outline', detail: 'Visa, Mastercard' },
-  { id: 'Mobile Money', icon: 'phone-portrait-outline', detail: 'MTN, Airtel' },
-  { id: 'Fundi Wallet', icon: 'wallet-outline', detail: 'Balance $0.00' },
+const METHODS: { id: PaymentMethod; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { id: 'Card', icon: 'card-outline' },
+  { id: 'Mobile Money', icon: 'phone-portrait-outline' },
+  { id: 'Fundi Wallet', icon: 'wallet-outline' },
 ];
+
+/** Name and detail line for a payment method, in the current language. */
+function methodText(id: PaymentMethod, texts: ReturnType<typeof useLanguage>['t']['job']['stages']) {
+  switch (id) {
+    case 'Card':
+      return { name: texts.methodCard, detail: 'Visa, Mastercard' };
+    case 'Mobile Money':
+      return { name: texts.methodMobileMoney, detail: 'MTN, Airtel' };
+    case 'Fundi Wallet':
+      return { name: texts.methodWallet, detail: texts.walletBalance('$0.00') };
+  }
+}
 
 /**
  * Service Booking Fee explainer and payment sheet.
@@ -31,6 +44,7 @@ export function BookingFee({
   onBack?: () => void;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const [showPayment, setShowPayment] = useState(false);
   const [method, setMethod] = useState<PaymentMethod>('Card');
   const [paying, setPaying] = useState(false);
@@ -41,40 +55,40 @@ export function BookingFee({
   if (!showPayment) {
     return (
       <StageScreen
-        eyebrow="SERVICE BOOKING FEE"
-        title="Service Booking Fee"
+        eyebrow={t.job.serviceBookingFeeEyebrow}
+        title={t.job.serviceBookingFee}
         onBack={onBack}
         footer={
           <>
-            <Button label="Continue to payment" icon="arrow-forward" onPress={() => setShowPayment(true)} testID="booking-fee-continue-button" />
-            <Button label="Cancel request" variant="outline" onPress={onCancel} testID="booking-fee-cancel-button" />
+            <Button label={t.job.continueToPayment} icon="arrow-forward" onPress={() => setShowPayment(true)} testID="booking-fee-continue-button" />
+            <Button label={t.job.cancelRequest} variant="outline" onPress={onCancel} testID="booking-fee-cancel-button" />
           </>
         }
       >
         <SectionCard emphasis>
           <Text style={[styles.priceLabel, { color: colors.primaryForeground }]}>
-            {job.urgency === 'Emergency' ? 'Emergency dispatch fee' : 'Standard booking fee'}
+            {job.urgency === 'Emergency' ? t.job.stages.emergencyFee : t.job.stages.standardFee}
           </Text>
           <Text style={[styles.price, { color: colors.primaryForeground }]}>{formatBookingFee(bookingAmount)}</Text>
           <Text style={[styles.priceText, { color: colors.secondary }]}>
-            This confirms your request and unlocks direct real-time technician chat.
+            {t.job.stages.feeConfirms}
           </Text>
         </SectionCard>
 
-        <TechnicianCard requestId={job.id} technician={job.technician} compact caption="Available now" />
+        <TechnicianCard requestId={job.id} technician={job.technician} compact caption={t.job.stages.availableNow} />
 
-        <SectionCard title="Included">
-          <MoneyRow label="Direct technician chat" value="Unlocked" />
-          <MoneyRow label="Technician dispatch lock" value="Included" />
-          <MoneyRow label="Price negotiation in chat" value="Included" />
+        <SectionCard title={t.job.stages.included}>
+          <MoneyRow label={t.job.stages.directChat} value={t.job.stages.unlocked} />
+          <MoneyRow label={t.job.stages.dispatchLock} value={t.job.stages.included} />
+          <MoneyRow label={t.job.stages.negotiationInChat} value={t.job.stages.included} />
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          <MoneyRow label="Estimated arrival" value={`${job.technician.etaMinutes} min`} />
+          <MoneyRow label={t.job.stages.estimatedArrival} value={t.job.stages.minutes(job.technician.etaMinutes)} />
         </SectionCard>
 
         <Notice
           tone="neutral"
           icon="shield-checkmark-outline"
-          text="The Service Booking Fee secures your technician. Service labor and parts are agreed upon directly with the technician in chat."
+          text={t.job.stages.feeSecures}
         />
       </StageScreen>
     );
@@ -82,12 +96,12 @@ export function BookingFee({
 
   return (
     <StageScreen
-      eyebrow="SECURE PAYMENT"
-      title="Pay Service Booking Fee"
+      eyebrow={t.job.stages.securePaymentEyebrow}
+      title={t.job.payServiceBookingFee}
       onBack={() => setShowPayment(false)}
       footer={
         <Button
-          label={`Pay ${formatBookingFee(bookingAmount)}`}
+          label={t.job.stages.pay(formatBookingFee(bookingAmount))}
           loading={paying}
           onPress={() => {
             setPaying(true);
@@ -98,13 +112,14 @@ export function BookingFee({
       }
     >
       <SectionCard emphasis>
-        <Text style={[styles.priceLabel, { color: colors.primaryForeground }]}>Amount due</Text>
+        <Text style={[styles.priceLabel, { color: colors.primaryForeground }]}>{t.job.stages.amountDue}</Text>
         <Text style={[styles.price, { color: colors.primaryForeground }]}>{formatBookingFee(bookingAmount)}</Text>
       </SectionCard>
 
-      <SectionCard title="Payment method">
+      <SectionCard title={t.job.stages.paymentMethod}>
         {METHODS.map((option, index) => {
           const selected = option.id === method;
+          const text = methodText(option.id, t.job.stages);
           return (
             <Pressable
               key={option.id}
@@ -122,8 +137,8 @@ export function BookingFee({
                 <Ionicons name={option.icon} size={18} color={selected ? colors.primary : colors.mutedForeground} />
               </View>
               <View style={styles.methodCopy}>
-                <Text style={[styles.methodName, { color: colors.foreground }]}>{option.id}</Text>
-                <Text style={[styles.methodDetail, { color: colors.mutedForeground }]}>{option.detail}</Text>
+                <Text style={[styles.methodName, { color: colors.foreground }]}>{text.name}</Text>
+                <Text style={[styles.methodDetail, { color: colors.mutedForeground }]}>{text.detail}</Text>
               </View>
               <View style={[styles.radio, { borderColor: selected ? colors.primary : colors.input }]}>
                 {selected && <View style={[styles.radioDot, { backgroundColor: colors.primary }]} />}
@@ -133,7 +148,7 @@ export function BookingFee({
         })}
       </SectionCard>
 
-      <Notice tone="success" icon="lock-closed" text="Secured by TapFundi. Your details are encrypted." />
+      <Notice tone="success" icon="lock-closed" text={t.job.stages.securedBy} />
     </StageScreen>
   );
 }

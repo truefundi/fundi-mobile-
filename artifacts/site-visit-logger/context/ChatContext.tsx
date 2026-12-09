@@ -10,6 +10,7 @@
  */
 import React, { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { tr } from '@/i18n';
 import { useFundi } from '@/context/FundiContext';
 import type { BookingFee, RequestLifecycleStatus, RequestType } from '@/constants/jobs';
 import type { Coordinates } from '@/lib/location';
@@ -105,9 +106,10 @@ export function mapBackendConversationToThread(
   currentUserRole?: string,
 ): ChatThread {
   const isTechnician = currentUserRole === 'TECHNICIAN';
+  const text = tr().chat;
   const otherName = isTechnician
-    ? conv.customer?.fullName || 'Client'
-    : (conv.technician?.fullName || 'Technician');
+    ? conv.customer?.fullName || text.client
+    : (conv.technician?.fullName || text.technician);
   const otherAvatar = isTechnician
     ? conv.customer?.avatarUrl || conv.customer?.profilePictureUrl
     : conv.technician?.avatarUrl || conv.technician?.profilePictureUrl;
@@ -131,7 +133,7 @@ export function mapBackendConversationToThread(
     if (m.type === 'SERVICE_REQUEST' && conv.request) {
       serviceRequest = {
         id: conv.jobId,
-        serviceName: conv.request.service || 'Service Request',
+        serviceName: conv.request.service || text.serviceRequest,
         problem: conv.request.description,
         address: conv.request.locationAddress,
         latitude: conv.request.latitude,
@@ -150,14 +152,14 @@ export function mapBackendConversationToThread(
     return {
       id: m.id,
       senderId: m.senderId ?? 'system',
-      senderName: senderParty?.fullName || (m.senderRole === 'SYSTEM' ? 'System' : senderRole === 'technician' ? 'Technician' : 'Client'),
+      senderName: senderParty?.fullName || (m.senderRole === 'SYSTEM' ? text.system : senderRole === 'technician' ? text.technician : text.client),
       senderRole,
       text: m.text ?? '',
       timestamp: m.createdAt,
       priceOffer,
       serviceRequest,
       cancelledByRole: conv.status === 'DECLINED' ? 'technician' : undefined,
-      cancelledByName: conv.declinedById ? (isTechnician ? 'Client' : 'Technician') : undefined,
+      cancelledByName: conv.declinedById ? (isTechnician ? text.client : text.technician) : undefined,
     };
   });
 
@@ -175,7 +177,7 @@ export function mapBackendConversationToThread(
     otherParticipantName: otherName,
     otherParticipantRole: otherRole,
     otherParticipantAvatarUrl: otherAvatar,
-    lastMessage: lastMsg?.text || (conv.status === 'PENDING' ? 'Waiting for technician to accept' : 'Conversation active'),
+    lastMessage: lastMsg?.text || (conv.status === 'PENDING' ? text.waitingForTechnicianToAccept : text.conversationActive),
     lastMessageTime: conv.lastMessageAt || conv.startedAt,
     agreedPrice: conv.agreedAmount ?? undefined,
     messages: mappedMessages,
@@ -259,7 +261,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setThreads(sortThreads(conversations.map((c) => mapBackendConversationToThread(c, role(c)))));
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load negotiations.');
+      setError(err instanceof Error ? err.message : tr().chat.unableToLoadNegotiations);
     } finally {
       setIsLoading(false);
     }
@@ -287,7 +289,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     async (threadId: string, text: string, imageUri?: string) => {
       const body = text.trim();
       if (!body) {
-        if (imageUri) throw new Error('Photos can be shared in the job chat once a technician is assigned.');
+        if (imageUri) throw new Error(tr().chat.photosAfterAssignment);
         return;
       }
       upsert(await sendConversationMessage(threadId, body));
@@ -311,7 +313,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       }
       if (status === 'DECLINED') {
         const reasonText = reason?.trim();
-        if (!reasonText) throw new Error('Provide a reason for declining this request.');
+        if (!reasonText) throw new Error(tr().chat.provideDeclineReason);
         upsert(await declineJobRequestInConversation(threadId, reasonText));
         return;
       }
@@ -323,9 +325,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const sendPriceOffer = useCallback(
     async (threadId: string, amount: number, notes?: string) => {
-      if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter an offer amount greater than zero.');
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error(tr().chat.offerAmountPositive);
       const thread = threads.find((t) => t.id === threadId);
-      if (thread?.isEnded) throw new Error('This request has ended and cannot receive new offers.');
+      if (thread?.isEnded) throw new Error(tr().chat.requestEndedNoOffers);
       upsert(await apiSendPriceOffer(threadId, amount, notes?.trim() || undefined));
     },
     [threads, upsert],

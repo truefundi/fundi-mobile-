@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useWork } from '@/context/WorkContext';
 import { apiRequest } from '@/lib/api';
+import { tr } from '@/i18n';
 
 export interface AdItem {
   id: string;
@@ -50,7 +51,7 @@ function toAdItem(ad: ApiAd): AdItem {
     id: ad.id,
     title: ad.title,
     pitch: ad.description,
-    callToAction: ad.callToAction?.trim() || 'Learn more',
+    callToAction: ad.callToAction?.trim() || tr().home.learnMore,
     targetUrl: ad.targetUrl,
     imageSource: image ? { uri: image } : null,
     imageAlt: ad.imageAlt,

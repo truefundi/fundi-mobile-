@@ -34,7 +34,7 @@ export function AppHeader() {
   const { unreadCount } = useNotifications();
 
   const firstName = account?.name.split(' ')[0] ?? '';
-  const locationLabel = account?.location?.trim() || DEFAULT_LOCATION || 'Set location';
+  const locationLabel = account?.location?.trim() || DEFAULT_LOCATION || t.common.setLocation;
   const surfaceBg = isDark ? '#1c1c1e' : '#f1f5f9';
   const locationBg = isDark ? '#18181b' : '#fff7ed';
   const btnSize = isCompact ? 40 : 44;
@@ -47,7 +47,7 @@ export function AppHeader() {
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          accessibilityLabel={isDark ? t.common.switchToLightMode : t.common.switchToDarkMode}
           testID="home-theme-toggle"
           onPress={() => void toggleTheme()}
           style={({ pressed }) => [
@@ -59,7 +59,7 @@ export function AppHeader() {
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={unreadCount ? `Open notifications, ${unreadCount} unread` : 'Open notifications'}
+          accessibilityLabel={unreadCount ? t.common.openNotificationsUnread(unreadCount) : t.common.openNotifications}
           testID="home-notifications-button"
           onPress={() => router.navigate('/notifications')}
           style={({ pressed }) => [
@@ -92,7 +92,7 @@ export function AppHeader() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Current location: ${locationLabel}`}
+          accessibilityLabel={t.common.currentLocation(locationLabel)}
           onPress={() => router.push('/saved-locations')}
           hitSlop={6}
           style={({ pressed }) => [

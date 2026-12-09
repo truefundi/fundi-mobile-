@@ -17,10 +17,10 @@ import { Button } from '@/components/ui/Button';
 import { useColors } from '@/hooks/useColors';
 import { notify, vibrate } from '@/lib/haptics';
 import type { JobRatingState, RatingInput, RatingItem } from '@/lib/ratings-api';
+import { useLanguage } from '@/context/LanguageContext';
 import { SkeletonLines } from '@/components/ui/Skeleton';
 
 const NATIVE_DRIVER = Platform.OS !== 'web';
-const SCORE_LABEL = ['Tap a star', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
 const COMMENT_MAX = 2000;
 
 /** Five stars; the tapped one pops so the choice registers. */
@@ -38,6 +38,7 @@ function StarRow({
   testID?: string;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const scales = useRef([1, 2, 3, 4, 5].map(() => new Animated.Value(1))).current;
 
   const press = (star: number) => {
@@ -64,7 +65,7 @@ function StarRow({
             onPress={() => press(star)}
             hitSlop={size > 24 ? 4 : 6}
             accessibilityRole="button"
-            accessibilityLabel={`${label ? `${label}: ` : ''}${star} star${star > 1 ? 's' : ''}`}
+            accessibilityLabel={`${label ? `${label}: ` : ''}${t.chat.starCount(star)}`}
             testID={testID ? `${testID}-${star}` : undefined}
           >
             {icon}
@@ -96,6 +97,7 @@ export function RatingBar({
   onRate: (initialScore?: number) => void;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const rise = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     Animated.timing(rise, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: NATIVE_DRIVER }).start();
@@ -119,14 +121,14 @@ export function RatingBar({
       testID="rating-bar"
     >
       {loading && !state ? (
-        <SkeletonLines count={2} label="Loading rating" />
+        <SkeletonLines count={2} label={t.chat.loadingRating} />
       ) : rating ? (
         <View style={styles.barRow}>
           <View style={[styles.barIcon, { backgroundColor: colors.warning + '22' }]}>
             <Ionicons name="star" size={18} color={colors.warning} />
           </View>
           <View style={styles.flex1}>
-            <Text style={[styles.barTitle, { color: colors.foreground }]}>You rated {name}</Text>
+            <Text style={[styles.barTitle, { color: colors.foreground }]}>{t.chat.youRated(name)}</Text>
             <View style={styles.barStars}>
               <StarRow value={rating.averageScore ?? 0} size={14} />
               <Text style={[styles.barScore, { color: colors.mutedForeground }]}>
@@ -134,15 +136,15 @@ export function RatingBar({
               </Text>
             </View>
           </View>
-          <Text style={[styles.submittedLabel, { color: colors.mutedForeground }]}>Submitted</Text>
+          <Text style={[styles.submittedLabel, { color: colors.mutedForeground }]}>{t.chat.ratingSubmitted}</Text>
         </View>
       ) : (
         <View style={styles.inviteRow}>
           <View style={styles.flex1}>
-            <Text style={[styles.barTitle, { color: colors.foreground }]}>How did {name} do?</Text>
-            <Text style={[styles.barHint, { color: colors.mutedForeground }]}>Job complete · rate the work</Text>
+            <Text style={[styles.barTitle, { color: colors.foreground }]}>{t.chat.howDidTheyDo(name)}</Text>
+            <Text style={[styles.barHint, { color: colors.mutedForeground }]}>{t.chat.jobCompleteRateWork}</Text>
           </View>
-          <StarRow value={0} size={26} onChange={(score) => onRate(score)} label="Rate" testID="rating-bar-star" />
+          <StarRow value={0} size={26} onChange={(score) => onRate(score)} label={t.chat.rate} testID="rating-bar-star" />
         </View>
       )}
     </Animated.View>
@@ -166,6 +168,8 @@ export function RatingSheet({
   onSubmit: (input: RatingInput) => Promise<void>;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
+  const scoreLabels = [t.chat.scoreTapStar, t.chat.scorePoor, t.chat.scoreFair, t.chat.scoreGood, t.chat.scoreVeryGood, t.chat.scoreExcellent];
   const existing = state?.rating ?? null;
   // A rating keeps the items it was given on, even if admins changed the list since.
   const items: RatingItem[] = useMemo(() => {
@@ -225,7 +229,7 @@ export function RatingSheet({
 
   const submit = async () => {
     if (!complete) {
-      setError('Give every item a score from 1 to 5.');
+      setError(t.chat.scoreEveryItem);
       return;
     }
     setBusy(true);
@@ -236,7 +240,7 @@ export function RatingSheet({
       void notify('success');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save your rating. Try again.');
+      setError(err instanceof Error ? err.message : t.chat.couldNotSaveRating);
     } finally {
       setBusy(false);
     }
@@ -248,7 +252,7 @@ export function RatingSheet({
     <Modal visible transparent animationType="none" onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.flex1} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, { opacity: progress }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close rating" />
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={t.chat.closeRating} />
         </Animated.View>
         <Animated.View
           style={[
@@ -265,28 +269,28 @@ export function RatingSheet({
           <View style={styles.sheetHeader}>
             <View style={styles.flex1}>
               <Text style={[styles.sheetTitle, { color: colors.foreground }]}>
-                {existing ? 'Rating already submitted' : `Rate ${name}`}
+                {existing ? t.chat.ratingAlreadySubmitted : t.chat.rateName(name)}
               </Text>
               <Text style={[styles.sheetHint, { color: colors.mutedForeground }]}>
-                {existing ? 'Ratings cannot be changed after submission.' : 'Your rating helps other clients choose well.'}
+                {existing ? t.chat.ratingCannotChange : t.chat.ratingHelpsHint}
               </Text>
             </View>
-            <Pressable onPress={onClose} hitSlop={10} accessibilityLabel="Close">
+            <Pressable onPress={onClose} hitSlop={10} accessibilityLabel={t.chat.close}>
               <Ionicons name="close" size={22} color={colors.mutedForeground} />
             </Pressable>
           </View>
 
           <ScrollView style={styles.sheetBody} contentContainerStyle={{ paddingBottom: 6 }} keyboardShouldPersistTaps="handled">
             <View style={[styles.overall, { backgroundColor: colors.background, borderColor: colors.border }]}>
-              <StarRow value={average} size={38} onChange={existing ? undefined : setAll} label="Overall" testID="rating-overall" />
+              <StarRow value={average} size={38} onChange={existing ? undefined : setAll} label={t.chat.overall} testID="rating-overall" />
               <Text style={[styles.overallLabel, { color: average ? colors.foreground : colors.mutedForeground }]}>
-                {average ? `${average.toFixed(1)} · ${SCORE_LABEL[Math.round(average)]}` : SCORE_LABEL[0]}
+                {average ? `${average.toFixed(1)} · ${scoreLabels[Math.round(average)]}` : scoreLabels[0]}
               </Text>
             </View>
 
             {items.length === 0 ? (
               <Text style={[styles.sheetHint, { color: colors.mutedForeground, marginVertical: 12 }]}>
-                Rating isn't available right now. Try again later.
+                {t.chat.ratingUnavailable}
               </Text>
             ) : (
               items.map((item, index) => (
@@ -316,7 +320,7 @@ export function RatingSheet({
               maxLength={COMMENT_MAX}
               multiline
               editable={!existing}
-              placeholder="Add a comment (optional)"
+              placeholder={t.chat.addCommentOptional}
               placeholderTextColor={colors.mutedForeground}
               style={[styles.comment, { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground }]}
               testID="rating-comment-input"
@@ -325,7 +329,7 @@ export function RatingSheet({
 
           {error ? <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
           <Button
-            label={existing ? 'Close' : 'Submit rating'}
+            label={existing ? t.chat.close : t.chat.submitRating}
             onPress={() => (existing ? onClose() : void submit())}
             loading={busy}
             disabled={busy || (!existing && items.length === 0)}

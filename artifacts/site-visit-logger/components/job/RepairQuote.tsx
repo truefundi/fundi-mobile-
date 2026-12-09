@@ -7,6 +7,7 @@ import { Notice } from '@/components/ui/Notice';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 
 /** Spec 13 — the repair quote the customer must approve before work begins. */
 export function RepairQuote({
@@ -21,6 +22,7 @@ export function RepairQuote({
   onBack?: () => void;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
   if (!job.quote) return null;
 
   const partsTotal = job.quote.parts.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
@@ -29,22 +31,22 @@ export function RepairQuote({
 
   return (
     <StageScreen
-      eyebrow="REPAIR QUOTE"
-      title="Repair quote"
-      subtitle="Review the full cost before the repair starts."
+      eyebrow={t.job.stages.repairQuoteEyebrow}
+      title={t.job.stages.repairQuote}
+      subtitle={t.job.stages.quoteSubtitle}
       onBack={onBack}
       footer={
         <>
-          <Button label={`Approve repair · ${formatMoney(remaining)}`} onPress={onApprove} testID="quote-approve-button" />
-          <Button label="Decline quote" variant="danger" onPress={onDecline} testID="quote-decline-button" />
+          <Button label={t.job.stages.approveRepair(formatMoney(remaining))} onPress={onApprove} testID="quote-approve-button" />
+          <Button label={t.job.stages.declineQuote} variant="danger" onPress={onDecline} testID="quote-decline-button" />
         </>
       }
     >
-      <SectionCard title="Problem found">
+      <SectionCard title={t.job.stages.problemFound}>
         <Text style={[styles.diagnosis, { color: colors.foreground }]}>{job.quote.diagnosis}</Text>
       </SectionCard>
 
-      <SectionCard title="Parts">
+      <SectionCard title={t.job.parts}>
         {job.quote.parts.map((line) => (
           <MoneyRow
             key={line.label}
@@ -54,24 +56,24 @@ export function RepairQuote({
           />
         ))}
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
-        <MoneyRow label="Parts subtotal" value={formatMoney(partsTotal)} />
+        <MoneyRow label={t.job.stages.partsSubtotal} value={formatMoney(partsTotal)} />
       </SectionCard>
 
-      <SectionCard title="Labour">
-        <MoneyRow label="Workmanship" value={formatMoney(job.quote.labour)} />
+      <SectionCard title={t.job.labour}>
+        <MoneyRow label={t.job.stages.workmanship} value={formatMoney(job.quote.labour)} />
       </SectionCard>
 
-      <SectionCard title="Total">
-        <MoneyRow label="Repair total" value={formatMoney(total)} />
-        <MoneyRow label="Booking fee paid" value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} credit />
+      <SectionCard title={t.job.stages.total}>
+        <MoneyRow label={t.job.repairTotal} value={formatMoney(total)} />
+        <MoneyRow label={t.job.bookingFeePaid} value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} credit />
       </SectionCard>
 
       <SectionCard emphasis>
-        <Text style={[styles.dueLabel, { color: colors.primaryForeground }]}>REMAINING BALANCE · YOU PAY</Text>
+        <Text style={[styles.dueLabel, { color: colors.primaryForeground }]}>{t.job.stages.remainingYouPay}</Text>
         <Text style={[styles.due, { color: colors.primaryForeground }]}>{formatMoney(remaining)}</Text>
       </SectionCard>
 
-      <Notice tone="success" icon="shield-checkmark" text="You will not be charged for additional work without your approval." />
+      <Notice tone="success" icon="shield-checkmark" text={t.job.stages.noExtraCharge} />
     </StageScreen>
   );
 }

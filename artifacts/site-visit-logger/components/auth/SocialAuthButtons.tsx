@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 type Props = {
@@ -17,6 +18,7 @@ type Props = {
  */
 export function SocialAuthButtons({ onGoogle, onApple, loadingProvider, disabled }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const { isDark } = useTheme();
   const busy = Boolean(loadingProvider) || Boolean(disabled);
   const btnBg = isDark ? '#1c1c1e' : '#f1f5f9';
@@ -26,14 +28,14 @@ export function SocialAuthButtons({ onGoogle, onApple, loadingProvider, disabled
     <View style={styles.wrap}>
       <View style={styles.dividerRow}>
         <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
-        <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>or continue with</Text>
+        <Text style={[styles.dividerText, { color: colors.mutedForeground }]}>{t.common.orContinueWith}</Text>
         <View style={[styles.dividerLine, { backgroundColor: colors.border }]} />
       </View>
 
       <View style={styles.row}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Continue with Google"
+          accessibilityLabel={t.common.continueWithGoogle}
           testID="auth-google-button"
           onPress={onGoogle}
           disabled={busy}
@@ -58,7 +60,7 @@ export function SocialAuthButtons({ onGoogle, onApple, loadingProvider, disabled
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Continue with Apple"
+          accessibilityLabel={t.common.continueWithApple}
           testID="auth-apple-button"
           onPress={onApple}
           disabled={busy}

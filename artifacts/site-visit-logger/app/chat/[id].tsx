@@ -22,6 +22,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { localeTag, tr } from '@/i18n';
 import { useChat } from '@/context/ChatContext';
 import { useFundi } from '@/context/FundiContext';
 import { useWork } from '@/context/WorkContext';
@@ -79,18 +81,20 @@ type TimelineItem =
 
 type ReasonFlow = 'pull-out' | 'decline-request' | 'cancel-open-job' | 'restricted' | 'deny-offer' | 'hold';
 
-function formatTime(iso: string) {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+type ChatTexts = ReturnType<typeof useLanguage>['t']['chat'];
+
+function formatTime(iso: string, locale?: string) {
+  return new Date(iso).toLocaleTimeString(locale ?? [], { hour: '2-digit', minute: '2-digit' });
 }
 
-function dateLabel(iso: string): string {
+function dateLabel(iso: string, text: ChatTexts, locale: string): string {
   const date = new Date(iso);
   const now = new Date();
   const yesterday = new Date();
   yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === now.toDateString()) return 'Today';
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  if (date.toDateString() === now.toDateString()) return text.today;
+  if (date.toDateString() === yesterday.toDateString()) return text.yesterday;
+  return date.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 function formatBytes(bytes: number | null) {
@@ -100,15 +104,15 @@ function formatBytes(bytes: number | null) {
 }
 
 /** Why the room is read-only for messages, or null when it accepts them. */
-function roomLockReason(room: BackendChatRoom | null, isTechnician: boolean): string | null {
+function roomLockReason(room: BackendChatRoom | null, isTechnician: boolean, text: ChatTexts): string | null {
   if (!room) return null;
-  if (room.currentMember?.blockedAt) return 'You can no longer send messages in this chat.';
-  if (room.status === 'COMPLETED') return 'This job is complete. The chat is now read-only.';
+  if (room.currentMember?.blockedAt) return text.lockBlocked;
+  if (room.status === 'COMPLETED') return text.lockCompleted;
   if (room.status === 'DISABLED') {
-    return room.disabledReason ? `Chat closed: ${room.disabledReason}` : 'This chat has been closed.';
+    return room.disabledReason ? text.lockClosedReason(room.disabledReason) : text.lockClosed;
   }
   if (room.assignment.endedAt) {
-    return isTechnician ? 'You are no longer assigned to this job.' : 'This technician is no longer assigned to the job.';
+    return isTechnician ? text.lockNoLongerAssignedYou : text.lockNoLongerAssignedTechnician;
   }
   return null;
 }
@@ -119,26 +123,24 @@ const INPUT_MIN_HEIGHT = 42;
 const promptedRatings = new Set<string>();
 const INPUT_MAX_HEIGHT = 120;
 
-const ACTION_LABEL: Record<Exclude<LifecycleAction['kind'], 'work-step'>, string> = {
-  'accept-request': 'Accept request',
-  'make-offer': 'Propose price',
-  'respond-offer': 'Review offer',
-  'confirm-cooperation': 'Confirm & start',
-  'finish-job': 'Mark finished',
-  'confirm-completion': 'Confirm done',
-};
-
-/** The technician's next work step, by the status it moves to. */
-const WORK_STEP_LABEL: Record<Extract<LifecycleAction, { kind: 'work-step' }>['next'], string> = {
-  HEADING_TO_LOCATION: "I'm on my way",
-  ARRIVED: "I've arrived",
-  IN_PROGRESS: 'Start work',
-};
-
-function actionLabelFor(action: LifecycleAction, workStatus: string): string {
-  if (action.kind !== 'work-step') return ACTION_LABEL[action.kind];
+function actionLabelFor(action: LifecycleAction, workStatus: string, text: ChatTexts): string {
+  const actionLabel: Record<Exclude<LifecycleAction['kind'], 'work-step'>, string> = {
+    'accept-request': text.acceptRequest,
+    'make-offer': text.actionProposePrice,
+    'respond-offer': text.reviewOffer,
+    'confirm-cooperation': text.confirmAndStart,
+    'finish-job': text.markFinished,
+    'confirm-completion': text.confirmDone,
+  };
+  /** The technician's next work step, by the status it moves to. */
+  const workStepLabel: Record<Extract<LifecycleAction, { kind: 'work-step' }>['next'], string> = {
+    HEADING_TO_LOCATION: text.onMyWay,
+    ARRIVED: text.iveArrived,
+    IN_PROGRESS: text.startWork,
+  };
+  if (action.kind !== 'work-step') return actionLabel[action.kind];
   // From on hold, the same step reads as resuming.
-  return workStatus === 'ON_HOLD' ? 'Resume work' : WORK_STEP_LABEL[action.next];
+  return workStatus === 'ON_HOLD' ? text.resumeWork : workStepLabel[action.next];
 }
 
 function ChatPhoto({ uri, onPress }: { uri: string; onPress: (uri: string) => void }) {
@@ -158,6 +160,8 @@ function ChatPhoto({ uri, onPress }: { uri: string; onPress: (uri: string) => vo
 
 export default function JobChatScreen() {
   const colors = useColors();
+  const { t, language } = useLanguage();
+  const locale = localeTag(language);
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { account } = useAuth();
@@ -280,12 +284,14 @@ export default function JobChatScreen() {
       action: acceptedOffer || offerExpired ? null : ({ kind: 'accept-request' } as const),
       cancellation: 'none' as const,
       headline: acceptedOffer
-        ? 'Request accepted. Opening the chat…'
+        ? t.chat.requestAcceptedOpening
         : offerExpired
-          ? 'This request expired before it was answered.'
-          : `New request. Accept it${countdown ? ` within ${countdown}` : ''} to agree on a price.`,
+          ? t.chat.requestExpired
+          : countdown
+            ? t.chat.newRequestAcceptWithin(countdown)
+            : t.chat.newRequestAccept,
     };
-  }, [isTechnician, job, liveRoom, conversation, pendingOffer, acceptedOffer, offerExpired, offerSecondsLeft]);
+  }, [isTechnician, job, liveRoom, conversation, pendingOffer, acceptedOffer, offerExpired, offerSecondsLeft, t]);
 
   const localJob = jobId ? getJob(jobId) : undefined;
   const cachedFeePaid = localJob?.bookingFee?.status === 'PAID';
@@ -299,7 +305,7 @@ export default function JobChatScreen() {
   const feeBlocksClient = !isTechnician && feeStatus !== 'PAID';
 
   // After a pull-out the old room's "closed" notice no longer applies: the request is moving on.
-  const lockReason = releasedFromRoom ? null : roomLockReason(room, isTechnician);
+  const lockReason = releasedFromRoom ? null : roomLockReason(room, isTechnician, t.chat);
   const canMessage = Boolean(room && chat.canWrite && !feeBlocksClient);
   const canNegotiate = lifecycle.canNegotiate && !feeBlocksClient;
   const remainingOffers = offersRemaining(conversation, viewerSide);
@@ -356,7 +362,7 @@ export default function JobChatScreen() {
     setDialog({
       title,
       message,
-      actions: (buttons ?? [{ text: 'OK', style: 'cancel' }]).map((b) => ({ label: b.text, style: b.style, onPress: b.onPress })),
+      actions: (buttons ?? [{ text: tr().chat.ok, style: 'cancel' }]).map((b) => ({ label: b.text, style: b.style, onPress: b.onPress })),
     });
   }, []);
 
@@ -397,13 +403,13 @@ export default function JobChatScreen() {
       ? null
       : room?.job.technician ?? conversation?.technician ?? null;
   const otherName =
-    (releasedFromRoom && !job?.activeOffer ? 'Choose a technician' : undefined) ||
+    (releasedFromRoom && !job?.activeOffer ? t.chat.chooseATechnician : undefined) ||
     otherParty?.fullName ||
     (pendingOffer ? pendingOffer.customer?.fullName?.trim() : undefined) ||
     (!isTechnician
       ? job?.currentTechnician?.fullName || proposedTechnician?.name || routing?.technicianName || localJob?.technician?.name
       : undefined) ||
-    (isTechnician ? 'Client' : 'Technician');
+    (isTechnician ? t.chat.client : t.chat.technician);
   const otherAvatar = pendingOffer
     ? pendingOffer.customer?.profilePictureUrl ?? undefined
     : !isTechnician
@@ -424,8 +430,8 @@ export default function JobChatScreen() {
     : conversation?.technician?.phoneNumber ?? localJob?.technician?.phone;
   const nameForSide = (side: string) =>
     side === 'TECHNICIAN'
-      ? room?.job.technician?.fullName ?? conversation?.technician?.fullName ?? 'Technician'
-      : room?.job.customer?.fullName ?? conversation?.customer?.fullName ?? 'Client';
+      ? room?.job.technician?.fullName ?? conversation?.technician?.fullName ?? t.chat.technician
+      : room?.job.customer?.fullName ?? conversation?.customer?.fullName ?? t.chat.client;
 
   const summary = useMemo(
     () =>
@@ -434,7 +440,7 @@ export default function JobChatScreen() {
         : jobId
           ? buildRequestSummary(jobId, job, conversation, room)
           : null,
-    [pendingOffer, jobId, job, conversation, room],
+    [pendingOffer, jobId, job, conversation, room, t],
   );
 
   // ── Merged timeline (newest first for the inverted list) ────────────────
@@ -464,7 +470,7 @@ export default function JobChatScreen() {
 
   // ── Actions ─────────────────────────────────────────────────────────────
   const fail = (title: string) => (err: unknown) =>
-    showDialog(title, err instanceof Error ? err.message : 'Please try again.');
+    showDialog(title, err instanceof Error ? err.message : t.chat.pleaseTryAgain);
 
   const handleSend = () => {
     const text = draft.trim();
@@ -473,7 +479,7 @@ export default function JobChatScreen() {
       chat.sendText(text);
       setDraft('');
     } catch (err) {
-      fail('Message not sent')(err);
+      fail(t.chat.messageNotSent)(err);
     }
   };
 
@@ -511,17 +517,17 @@ export default function JobChatScreen() {
 
   const handleAttach = () => {
     if (!canMessage) return;
-    showDialog(`Share with your ${isTechnician ? 'client' : 'technician'}`, undefined, [
-      { text: 'Photo', onPress: () => void pickImage() },
-      { text: 'Document', onPress: () => void pickDocument() },
-      { text: 'Cancel', style: 'cancel' },
+    showDialog(isTechnician ? t.chat.shareWithClient : t.chat.shareWithTechnician, undefined, [
+      { text: t.chat.photo, onPress: () => void pickImage() },
+      { text: t.chat.document, onPress: () => void pickDocument() },
+      { text: t.chat.cancel, style: 'cancel' },
     ]);
   };
 
   const openOfferComposer = () => {
     if (!canNegotiate) return;
     if (remainingOffers <= 0) {
-      showDialog('Offer limit reached', 'You have used all your offers for this negotiation.');
+      showDialog(t.chat.offerLimitReached, t.chat.offerLimitReachedText);
       return;
     }
     const pending = conversation?.currentOffer?.status === 'PENDING' ? conversation.currentOffer : undefined;
@@ -530,11 +536,11 @@ export default function JobChatScreen() {
 
   const acceptOffer = (offer: PriceOfferItem) => {
     showDialog(
-      'Agree on this price?',
-      `${offer.currency} ${offer.amount.toLocaleString()} becomes the agreed repair price and the job is confirmed straight away. The booking fee is separate and is used up. Pulling out is no longer possible after this.`,
+      t.chat.agreeOnPriceTitle,
+      t.chat.agreeOnPriceText(`${offer.currency} ${offer.amount.toLocaleString()}`),
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Agree & confirm', onPress: () => void workspace.acceptOffer(offer.id).catch(fail('Could not accept offer')) },
+        { text: t.chat.cancel, style: 'cancel' },
+        { text: t.chat.agreeAndConfirm, onPress: () => void workspace.acceptOffer(offer.id).catch(fail(t.chat.couldNotAcceptOffer)) },
       ],
     );
   };
@@ -542,12 +548,12 @@ export default function JobChatScreen() {
   const denyOffer = (offer: PriceOfferItem) => {
     const canCounter = remainingOffers > 0;
     showDialog(
-      'Deny this offer?',
-      `Denying ends the price negotiation for this job.${canCounter ? ' To keep negotiating, send a counter-offer instead.' : ''}`,
+      t.chat.denyOfferTitle,
+      canCounter ? `${t.chat.denyOfferText} ${t.chat.denyOfferCounterHint}` : t.chat.denyOfferText,
       [
-        { text: 'Keep negotiating', style: 'cancel' },
-        ...(canCounter ? [{ text: 'Counter instead', onPress: () => setOfferSheet({ mode: 'counter' as const, reference: offer }) }] : []),
-        { text: 'Deny', style: 'destructive' as const, onPress: () => setReasonFlow({ flow: 'deny-offer', offer }) },
+        { text: t.chat.keepNegotiating, style: 'cancel' },
+        ...(canCounter ? [{ text: t.chat.counterInstead, onPress: () => setOfferSheet({ mode: 'counter' as const, reference: offer }) }] : []),
+        { text: t.chat.deny, style: 'destructive' as const, onPress: () => setReasonFlow({ flow: 'deny-offer', offer }) },
       ],
     );
   };
@@ -559,7 +565,7 @@ export default function JobChatScreen() {
           void acceptIncoming(pendingOffer);
           return;
         }
-        void workspace.acceptRequest().catch(fail('Could not accept request'));
+        void workspace.acceptRequest().catch(fail(t.chat.couldNotAcceptRequest));
         return;
       case 'make-offer':
         openOfferComposer();
@@ -569,27 +575,27 @@ export default function JobChatScreen() {
         return;
       case 'confirm-cooperation':
         showDialog(
-          'Confirm and start?',
-          'Once both of you confirm, the job is locked in and pulling out is no longer possible.',
+          t.chat.confirmAndStartTitle,
+          t.chat.confirmAndStartText,
           [
-            { text: 'Not yet', style: 'cancel' },
-            { text: 'Confirm', onPress: () => void workspace.confirmCooperation().catch(fail('Could not confirm')) },
+            { text: t.chat.notYet, style: 'cancel' },
+            { text: t.chat.confirm, onPress: () => void workspace.confirmCooperation().catch(fail(t.chat.couldNotConfirm)) },
           ],
         );
         return;
       case 'work-step':
-        void workspace.updateWorkStatus(action.next).catch(fail('Could not update the job'));
+        void workspace.updateWorkStatus(action.next).catch(fail(t.chat.couldNotUpdateJob));
         return;
       case 'finish-job':
       case 'confirm-completion':
         showDialog(
-          action.kind === 'finish-job' ? 'Mark the job finished?' : 'Confirm the job is done?',
+          action.kind === 'finish-job' ? t.chat.markFinishedTitle : t.chat.confirmDoneTitle,
           action.kind === 'finish-job'
-            ? 'The client will be asked to confirm completion.'
-            : 'This closes the job and the chat becomes read-only.',
+            ? t.chat.markFinishedText
+            : t.chat.confirmDoneText,
           [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Confirm', onPress: () => void workspace.completeWork().catch(fail('Could not update the job')) },
+            { text: t.chat.cancel, style: 'cancel' },
+            { text: t.chat.confirm, onPress: () => void workspace.completeWork().catch(fail(t.chat.couldNotUpdateJob)) },
           ],
         );
         return;
@@ -599,13 +605,13 @@ export default function JobChatScreen() {
   // Cancel button on the request card.
   const cancelLabel =
     lifecycle.cancellation === 'pull-out'
-      ? 'Pull Out'
+      ? t.chat.cancelLabelPullOut
       : lifecycle.cancellation === 'decline-request'
-        ? 'Decline Request'
+        ? t.chat.cancelLabelDecline
         : lifecycle.cancellation === 'cancel-open-job'
-          ? 'Cancel Request'
+          ? t.chat.cancelLabelCancelRequest
           : lifecycle.cancellation === 'restricted'
-            ? isTechnician ? 'Request cancellation' : 'Cancel Job'
+            ? isTechnician ? t.chat.requestCancellation : t.chat.cancelLabelCancelJob
             : null;
   const startCancel = () => {
     if (lifecycle.cancellation === 'none') return;
@@ -614,43 +620,43 @@ export default function JobChatScreen() {
 
   const reasonCopy: Record<ReasonFlow, { title: string; description: string; confirm: string; required: boolean }> = {
     'pull-out': {
-      title: isTechnician ? 'Pull out of this job' : 'Choose a different technician',
+      title: isTechnician ? t.chat.pullOutTitleTechnician : t.chat.pullOutTitleClient,
       description: isTechnician
-        ? 'You can pull out before the price is agreed. The job goes back to the client to find another technician.'
-        : 'You can pull out before the price is agreed. Your booking fee stays valid, so you can send this request to another technician without paying again.',
-      confirm: 'Pull out',
+        ? t.chat.pullOutTextTechnician
+        : t.chat.pullOutTextClient,
+      confirm: t.chat.pullOut,
       required: true,
     },
     'decline-request': {
-      title: 'Decline this request',
-      description: 'Tell the client why so they can find another technician.',
-      confirm: 'Decline request',
+      title: t.chat.declineRequestTitle,
+      description: t.chat.declineRequestText,
+      confirm: t.chat.declineRequest,
       required: true,
     },
     'cancel-open-job': {
-      title: 'Cancel this request',
-      description: 'No technician is assigned yet. Cancelling stops the search.',
-      confirm: 'Cancel request',
+      title: t.chat.cancelRequestTitle,
+      description: t.chat.cancelRequestText,
+      confirm: t.chat.cancelRequest,
       required: true,
     },
     restricted: {
-      title: isTechnician ? 'Request cancellation' : 'Cancel the job',
+      title: isTechnician ? t.chat.requestCancellation : t.chat.cancelJobTitle,
       description: isTechnician
-        ? 'The price is already agreed, so cancelling needs administrator review. Explain what happened.'
-        : 'The price is already agreed. Cancelling now ends the job with this technician.',
-      confirm: isTechnician ? 'Send for review' : 'Cancel job',
+        ? t.chat.restrictedTextTechnician
+        : t.chat.restrictedTextClient,
+      confirm: isTechnician ? t.chat.sendForReview : t.chat.cancelJob,
       required: true,
     },
     'deny-offer': {
-      title: 'Deny offer',
-      description: 'The negotiation stays open, so either of you can make another offer. Add a reason to help them (optional).',
-      confirm: 'Deny offer',
+      title: t.chat.denyOffer,
+      description: t.chat.denyOfferReasonText,
+      confirm: t.chat.denyOffer,
       required: false,
     },
     hold: {
-      title: 'Put the work on hold',
-      description: 'Tell the client why (waiting for a part, for example). Resume when you are back on it.',
-      confirm: 'Put on hold',
+      title: t.chat.holdTitle,
+      description: t.chat.holdText,
+      confirm: t.chat.putOnHold,
       required: true,
     },
   };
@@ -670,7 +676,7 @@ export default function JobChatScreen() {
       case 'restricted': {
         const result = await workspace.cancelAfterAgreement(reason);
         if (isTechnician) {
-          showDialog('Cancellation requested', result?.message ?? 'An administrator will review your request.');
+          showDialog(t.chat.cancellationRequested, result?.message ?? t.chat.adminWillReview);
         }
         return;
       }
@@ -690,14 +696,14 @@ export default function JobChatScreen() {
       setPreviewUri(url);
       return;
     }
-    Linking.openURL(url).catch(() => showDialog('Unable to open attachment', 'Try again in a moment.'));
+    Linking.openURL(url).catch(() => showDialog(t.chat.unableToOpenAttachment, t.chat.tryAgainInMoment));
   };
 
   const handleFailedPress = (message: ChatTimelineMessage) => {
-    showDialog('Message not sent', message.deliveryError ?? 'The message could not be delivered.', [
-      { text: 'Retry', onPress: () => chat.retryMessage(message.id) },
-      { text: 'Delete', style: 'destructive', onPress: () => chat.discardMessage(message.id) },
-      { text: 'Cancel', style: 'cancel' },
+    showDialog(t.chat.messageNotSent, message.deliveryError ?? t.chat.messageNotDelivered, [
+      { text: t.chat.retry, onPress: () => chat.retryMessage(message.id) },
+      { text: t.chat.delete, style: 'destructive', onPress: () => chat.discardMessage(message.id) },
+      { text: t.chat.cancel, style: 'cancel' },
     ]);
   };
 
@@ -717,7 +723,7 @@ export default function JobChatScreen() {
   const requestDelivered = awaitingTechnician && job?.dispatchStatus === 'OFFERED';
   // Time left for them to answer: a few minutes online, up to two hours when offline.
   const requestSecondsLeft = useSecondsUntil(requestDelivered ? routing?.expiresAt : null);
-  const routedName = proposedTechnician?.name ?? routing?.technicianName ?? localJob?.technician?.name ?? 'the technician';
+  const routedName = proposedTechnician?.name ?? routing?.technicianName ?? localJob?.technician?.name ?? null;
   const routedAvatar = proposedTechnician?.avatarUrl ?? routing?.technicianProfilePictureUrl ?? undefined;
   const chooseAnotherTechnician = () => {
     if (!jobId) return;
@@ -734,7 +740,7 @@ export default function JobChatScreen() {
       await retryJobDispatch(jobId);
       await workspace.refresh();
     } catch (err) {
-      fail('No technician found')(err);
+      fail(t.chat.noTechnicianFound)(err);
     } finally {
       setAutoRouting(false);
     }
@@ -742,7 +748,7 @@ export default function JobChatScreen() {
   const feeValidUntil = job?.bookingPayment?.validUntil ? new Date(job.bookingPayment.validUntil) : null;
   const feeValidityText =
     feeValidUntil && !Number.isNaN(feeValidUntil.getTime())
-      ? `Booking fee valid until ${feeValidUntil.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.`
+      ? t.chat.feeValidUntil(feeValidUntil.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }))
       : null;
   const resendToSameTechnician = async () => {
     if (!jobId || !proposedTechnicianId) return;
@@ -750,7 +756,7 @@ export default function JobChatScreen() {
       await proposeTechnicianToJob(jobId, proposedTechnicianId);
       await workspace.refresh();
     } catch (err) {
-      fail('Request not sent')(err);
+      fail(t.chat.requestNotSent)(err);
     }
   };
 
@@ -763,7 +769,7 @@ export default function JobChatScreen() {
       setAcceptedOffer(offer);
       chat.retryResolve();
     } catch (err) {
-      fail('Could not accept this request')(err);
+      fail(t.chat.couldNotAcceptThisRequest)(err);
     } finally {
       setAcceptingOffer(false);
     }
@@ -778,21 +784,21 @@ export default function JobChatScreen() {
       <View style={[styles.screen, { backgroundColor: colors.background }]}>
         <View style={[styles.topBar, { paddingTop: Platform.OS === 'web' ? 14 : insets.top + 8, borderBottomColor: colors.border, backgroundColor: colors.card }]}>
           <BackButton onPress={goBack} />
-          <Text style={[styles.headerName, { color: colors.foreground, marginLeft: 10 }]}>Chat</Text>
+          <Text style={[styles.headerName, { color: colors.foreground, marginLeft: 10 }]}>{t.chat.chat}</Text>
         </View>
         {stillLoading ? (
-          <SkeletonChat label="Opening conversation" testID="chat-loading" />
+          <SkeletonChat label={t.chat.openingConversation} testID="chat-loading" />
         ) : (
         <View style={styles.centerState}>
           {chat.resolution === 'error' || workspace.loadError ? (
             <>
               <Ionicons name="cloud-offline-outline" size={40} color={colors.mutedForeground} />
-              <Text style={[styles.centerTitle, { color: colors.foreground }]}>Can't reach chat right now</Text>
+              <Text style={[styles.centerTitle, { color: colors.foreground }]}>{t.chat.cantReachChat}</Text>
               <Text style={[styles.centerText, { color: colors.mutedForeground }]}>
-                {chat.resolveError ?? workspace.loadError ?? 'Check your connection and try again.'}
+                {chat.resolveError ?? workspace.loadError ?? t.chat.checkConnection}
               </Text>
               <Button
-                label="Try again"
+                label={t.tryAgain}
                 size="small"
                 onPress={() => {
                   chat.retryResolve();
@@ -804,9 +810,9 @@ export default function JobChatScreen() {
           ) : (
             <>
               <Ionicons name="chatbubbles-outline" size={40} color={colors.mutedForeground} />
-              <Text style={[styles.centerTitle, { color: colors.foreground }]}>Chat not open yet</Text>
+              <Text style={[styles.centerTitle, { color: colors.foreground }]}>{t.chat.chatNotOpenYet}</Text>
               <Text style={[styles.centerText, { color: colors.mutedForeground }]}>
-                The chat opens once a technician is assigned to your request.
+                {t.chat.chatOpensOnceAssigned}
               </Text>
             </>
           )}
@@ -824,7 +830,7 @@ export default function JobChatScreen() {
     return show ? (
       <View style={styles.dateSeparatorWrap}>
         <View style={[styles.dateSeparatorPill, { backgroundColor: colors.muted + '40' }]}>
-          <Text style={[styles.dateSeparatorText, { color: colors.mutedForeground }]}>{dateLabel(item.at)}</Text>
+          <Text style={[styles.dateSeparatorText, { color: colors.mutedForeground }]}>{dateLabel(item.at, t.chat, locale)}</Text>
         </View>
       </View>
     ) : null;
@@ -836,7 +842,7 @@ export default function JobChatScreen() {
         <Ionicons name={icon} size={14} color={tone} />
         <Text style={[styles.systemText, { color: colors.secondaryForeground }]}>{text}</Text>
       </View>
-      <Text style={[styles.systemTime, { color: colors.mutedForeground }]}>{formatTime(at)}</Text>
+      <Text style={[styles.systemTime, { color: colors.mutedForeground }]}>{formatTime(at, locale)}</Text>
     </View>
   );
 
@@ -860,22 +866,25 @@ export default function JobChatScreen() {
           onAccept={() => acceptOffer(offer)}
           onCounter={() => setOfferSheet({ mode: 'counter', reference: offer })}
           onDecline={() => denyOffer(offer)}
-          time={formatTime(message.createdAt)}
+          time={formatTime(message.createdAt, locale)}
         />
       );
     }
     if (message.type === 'TECHNICIAN_RESPONSE') {
       const declined = message.metadata?.decision === 'DECLINED';
       const reason = typeof message.metadata?.reason === 'string' ? message.metadata.reason : null;
-      const who = isTechnician ? 'You' : nameForSide('TECHNICIAN');
-      const text = declined
-        ? `${who} declined the request${reason ? `: ${reason}` : '.'}`
-        : `${who} accepted the request. Agree on a price to continue.`;
+      const text = isTechnician
+        ? declined
+          ? reason ? t.chat.youDeclinedReason(reason) : t.chat.youDeclined
+          : t.chat.youAccepted
+        : declined
+          ? reason ? t.chat.theyDeclinedReason(nameForSide('TECHNICIAN'), reason) : t.chat.theyDeclined(nameForSide('TECHNICIAN'))
+          : t.chat.theyAccepted(nameForSide('TECHNICIAN'));
       return systemBanner(text, message.createdAt, declined ? 'close-circle-outline' : 'checkmark-circle-outline', declined ? colors.destructive : colors.success);
     }
     if (message.type === 'SYSTEM') {
       const agreed = message.text?.startsWith('Agreed');
-      return systemBanner(message.text ?? 'Update', message.createdAt, agreed ? 'ribbon-outline' : 'information-circle-outline', agreed ? colors.success : colors.primary);
+      return systemBanner(message.text ?? t.chat.update, message.createdAt, agreed ? 'ribbon-outline' : 'information-circle-outline', agreed ? colors.success : colors.primary);
     }
     // Negotiation text notes render as regular bubbles.
     const isMe = message.senderRole === viewerSide;
@@ -902,7 +911,7 @@ export default function JobChatScreen() {
   const renderChatItem = (item: ChatTimelineMessage) => {
     if (item.type === 'SYSTEM' || item.senderRole === 'SYSTEM' || item.senderRole === 'ADMIN') {
       return systemBanner(
-        item.senderRole === 'ADMIN' ? `TapFundi support: ${item.text ?? ''}` : item.text ?? 'Update',
+        item.senderRole === 'ADMIN' ? t.chat.supportPrefix(item.text ?? '') : item.text ?? t.chat.update,
         item.createdAt,
         item.senderRole === 'ADMIN' ? 'shield-checkmark-outline' : 'information-circle-outline',
       );
@@ -925,7 +934,7 @@ export default function JobChatScreen() {
     if (hidden) {
       content = (
         <Text style={[styles.bubbleText, styles.hiddenText, { color: metaColor }]}>
-          {item.isTombstone ? 'This message was deleted' : 'This message was removed by a moderator'}
+          {item.isTombstone ? t.chat.messageDeleted : t.chat.messageRemoved}
         </Text>
       );
     } else if (imageUri) {
@@ -941,7 +950,7 @@ export default function JobChatScreen() {
       );
     } else if (item.type === 'FILE' || item.type === 'VIDEO') {
       const icon = item.type === 'VIDEO' ? 'video-outline' : 'file-document-outline';
-      const label = item.fileName || (item.type === 'VIDEO' ? 'Video' : 'Document');
+      const label = item.fileName || (item.type === 'VIDEO' ? t.chat.video : t.chat.document);
       const detail = formatBytes(item.sizeBytes);
       content = (
         <Pressable onPress={() => openAttachment(item)} disabled={!item.downloadUrl} style={styles.attachmentRow}>
@@ -969,13 +978,13 @@ export default function JobChatScreen() {
         >
           {content}
           <View style={styles.bubbleMeta}>
-            {item.editedAt && !hidden ? <Text style={[styles.bubbleTime, { color: metaColor }]}>edited · </Text> : null}
-            <Text style={[styles.bubbleTime, { color: metaColor }]}>{formatTime(item.createdAt)}</Text>
+            {item.editedAt && !hidden ? <Text style={[styles.bubbleTime, { color: metaColor }]}>{t.chat.edited} · </Text> : null}
+            <Text style={[styles.bubbleTime, { color: metaColor }]}>{formatTime(item.createdAt, locale)}</Text>
             {deliveryIcon}
           </View>
         </Pressable>
         {item.delivery === 'failed' ? (
-          <Text style={[styles.failedText, { color: colors.destructive }]}>Not sent · tap to retry</Text>
+          <Text style={[styles.failedText, { color: colors.destructive }]}>{t.chat.notSentTapRetry}</Text>
         ) : null}
       </View>
     );
@@ -996,7 +1005,7 @@ export default function JobChatScreen() {
           {chat.isLoadingOlder ? (
             <ActivityIndicator size="small" color={colors.primary} />
           ) : (
-            <Text style={[styles.loadOlderText, { color: colors.primary }]}>Load earlier messages</Text>
+            <Text style={[styles.loadOlderText, { color: colors.primary }]}>{t.chat.loadEarlier}</Text>
           )}
         </Pressable>
       ) : null}
@@ -1012,7 +1021,7 @@ export default function JobChatScreen() {
           summary={summary}
           badge={lifecycle.badge}
           cancelLabel={cancelLabel}
-          cancelHint={lifecycle.cancellation === 'restricted' && isTechnician ? 'Needs admin review' : null}
+          cancelHint={lifecycle.cancellation === 'restricted' && isTechnician ? t.chat.needsAdminReview : null}
           onCancel={startCancel}
           onPreviewImage={setPreviewUri}
         />
@@ -1028,32 +1037,32 @@ export default function JobChatScreen() {
                 <Ionicons name="swap-horizontal" size={18} color={colors.primary} />
               </View>
             ) : (
-              <ProfileAvatar uri={routedAvatar} name={routedName} size={36} />
+              <ProfileAvatar uri={routedAvatar} name={routedName ?? t.chat.technician} size={36} />
             )}
             <View style={{ flex: 1 }}>
               <Text style={[styles.dispatchTitle, { color: colors.foreground }]}>
                 {requestDelivered
-                  ? `Request sent to ${routedName}`
+                  ? routedName ? t.chat.requestSentTo(routedName) : t.chat.requestSentToTechnician
                   : leftNegotiation
-                    ? 'This technician is no longer on the job'
+                    ? t.chat.technicianNoLongerOnJob
                   : proposalError && !routing
-                    ? 'Your request was not delivered'
-                    : `${routedName === 'the technician' ? 'The technician' : routedName} didn't accept`}
+                    ? t.chat.requestNotDelivered
+                    : routedName ? t.chat.nameDidntAccept(routedName) : t.chat.technicianDidntAccept}
               </Text>
               <Text style={[styles.dispatchText, { color: colors.mutedForeground }]}>
                 {requestDelivered
                   ? requestSecondsLeft !== null && requestSecondsLeft > 0
-                    ? `It is in their inbox now. They have ${formatWait(requestSecondsLeft)} left to accept; you will be notified here.`
-                    : 'It is in their inbox now. You will be notified here when they answer.'
+                    ? t.chat.inInboxTimeLeft(formatWait(requestSecondsLeft))
+                    : t.chat.inInbox
                   : leftNegotiation
-                    ? 'The negotiation ended before a price was agreed. Your booking fee still covers this job, so you can send it to another technician without paying again.'
+                    ? t.chat.negotiationEndedText
                   : proposalError && !routing
                     ? proposalError
                     : routing?.status === 'EXPIRED'
-                      ? 'The request timed out before they answered. Your booking fee still covers this job.'
+                      ? t.chat.requestTimedOutText
                       : routing?.status === 'REJECTED'
-                        ? 'They declined this request. Your booking fee still covers this job.'
-                        : 'The request was declined or timed out. Your booking fee still covers this job.'}
+                        ? t.chat.theyDeclinedText
+                        : t.chat.declinedOrTimedOutText}
               </Text>
               {!requestDelivered && feeValidityText ? (
                 <Text style={[styles.dispatchText, { color: colors.mutedForeground }]}>{feeValidityText}</Text>
@@ -1064,7 +1073,7 @@ export default function JobChatScreen() {
           {!requestDelivered ? (
             <>
               <Button
-                label="Let TapFundi find someone"
+                label={t.chat.letTapFundiFind}
                 size="small"
                 onPress={() => void findAnotherTechnician()}
                 loading={autoRouting}
@@ -1074,10 +1083,10 @@ export default function JobChatScreen() {
               />
               <View style={styles.dispatchActions}>
                 {proposedTechnicianId && !leftNegotiation ? (
-                  <Button label="Send again" size="small" variant="outline" onPress={() => void resendToSameTechnician()} disabled={autoRouting} style={{ flex: 1 }} />
+                  <Button label={t.chat.sendAgain} size="small" variant="outline" onPress={() => void resendToSameTechnician()} disabled={autoRouting} style={{ flex: 1 }} />
                 ) : null}
                 <Button
-                  label="Choose myself"
+                  label={t.chat.chooseMyself}
                   size="small"
                   variant="outline"
                   onPress={chooseAnotherTechnician}
@@ -1096,15 +1105,15 @@ export default function JobChatScreen() {
   // Kept to a word or two: next to three buttons on a narrow phone, anything longer wraps.
   const inputPlaceholder = !liveRoom
     ? pendingOffer
-      ? 'Accept first'
-      : 'Not open yet'
+      ? t.chat.placeholderAcceptFirst
+      : t.chat.placeholderNotOpen
     : lockReason
-      ? 'Chat closed'
+      ? t.chat.chatClosed
       : feeBlocksClient
-        ? feeStatus === 'checking' ? 'Checking…' : 'Pay to chat'
-        : 'Message';
+        ? feeStatus === 'checking' ? t.chat.placeholderChecking : t.chat.placeholderPayToChat
+        : t.chat.message;
 
-  const actionLabel = lifecycle.action ? actionLabelFor(lifecycle.action, lifecycle.workStatus) : null;
+  const actionLabel = lifecycle.action ? actionLabelFor(lifecycle.action, lifecycle.workStatus, t.chat) : null;
   const actionBusy =
     lifecycle.action?.kind === 'accept-request'
       ? workspace.busy === 'accept-request' || acceptingOffer
@@ -1128,7 +1137,7 @@ export default function JobChatScreen() {
             router.push({ pathname: `/technician/${technicianProfileId}` as any, params: jobId ? { requestId: jobId } : {} })
           }
           accessibilityRole="button"
-          accessibilityLabel={`View ${otherName}'s profile`}
+          accessibilityLabel={t.chat.viewProfile(otherName)}
           style={styles.headerIdentity}
           testID="chat-header-identity"
         >
@@ -1144,12 +1153,12 @@ export default function JobChatScreen() {
             ) : null}
             <Text numberOfLines={1} style={[styles.headerJobStatus, { color: chat.otherTyping ? colors.primary : colors.mutedForeground }]}>
               {chat.otherTyping
-                ? 'typing…'
+                ? t.chat.typing
                 : lifecycle.isPriceAgreed && lifecycle.agreedAmount
-                  ? `${lifecycle.currency} ${lifecycle.agreedAmount.toLocaleString()} agreed`
+                  ? t.chat.amountAgreed(`${lifecycle.currency} ${lifecycle.agreedAmount.toLocaleString()}`)
                   : awaitingTechnician
-                    ? requestDelivered ? 'Request sent · awaiting reply' : 'Not assigned yet'
-                    : isTechnician ? 'Client' : 'Your technician'}
+                    ? requestDelivered ? t.chat.requestSentAwaitingReply : t.chat.notAssignedYet
+                    : isTechnician ? t.chat.client : t.chat.yourTechnician}
             </Text>
           </View>
           </View>
@@ -1158,7 +1167,7 @@ export default function JobChatScreen() {
           {/* Numbers are shared only once both sides confirm the deal. */}
           {otherPhone && lifecycle.dealConfirmed ? (
             <Pressable
-              accessibilityLabel="Call"
+              accessibilityLabel={t.chat.call}
               onPress={() => void Linking.openURL(`tel:${otherPhone}`)}
               style={[styles.headerIconBtn, { backgroundColor: colors.secondary, borderColor: colors.border }]}
             >
@@ -1167,7 +1176,7 @@ export default function JobChatScreen() {
           ) : null}
           {chatDispute || (job?.status === 'CANCELLED' && Boolean(job.currentTechnician)) ? (
             <Pressable
-              accessibilityLabel={chatDispute ? 'View dispute' : 'Report disagreement'}
+              accessibilityLabel={chatDispute ? t.chat.viewDispute : t.chat.reportDisagreement}
               onPress={() => {
                 if (chatDispute) setShowDisputeDetails(true);
                 else setShowDisputeReport(true);
@@ -1209,10 +1218,10 @@ export default function JobChatScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
             <Feather name="shield" size={14} color={colors.primary} />
             <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 12, color: colors.primary }}>
-              Dispute: {chatDispute.status.replace('_', ' ')} • Submitted to Web Admin
+              {t.chat.disputeBanner(chatDispute.status.replace('_', ' '))}
             </Text>
           </View>
-          <Text style={{ fontFamily: 'Inter_700Bold', fontSize: 11, color: colors.primary }}>Details →</Text>
+          <Text style={{ fontFamily: 'Inter_700Bold', fontSize: 11, color: colors.primary }}>{t.chat.detailsArrow}</Text>
         </Pressable>
       ) : null}
 
@@ -1223,7 +1232,7 @@ export default function JobChatScreen() {
         actionLabel={stepperActionAllowed ? actionLabel : null}
         onAction={lifecycle.action ? () => runLifecycleAction(lifecycle.action!) : undefined}
         actionBusy={actionBusy}
-        secondaryLabel={lifecycle.canHold ? 'Put on hold' : null}
+        secondaryLabel={lifecycle.canHold ? t.chat.putOnHold : null}
         onSecondary={() => setReasonFlow({ flow: 'hold' })}
       />
 
@@ -1232,7 +1241,7 @@ export default function JobChatScreen() {
         <View style={[styles.connectionBar, { backgroundColor: colors.warning + '1A' }]} testID="chat-connection-banner">
           <ActivityIndicator size="small" color={colors.warning} />
           <Text style={[styles.connectionText, { color: colors.foreground }]}>
-            {chat.socketStatus === 'connecting' ? 'Connecting…' : 'Reconnecting — messages will still sync.'}
+            {chat.socketStatus === 'connecting' ? t.chat.connecting : t.chat.reconnecting}
           </Text>
         </View>
       ) : null}
@@ -1246,7 +1255,7 @@ export default function JobChatScreen() {
         >
           <Ionicons name="refresh" size={14} color={colors.destructive} />
           <Text style={[styles.connectionText, { color: colors.foreground }]}>
-            {chat.historyError ?? workspace.loadError} Tap to retry.
+            {chat.historyError ?? workspace.loadError} {t.chat.tapToRetry}
           </Text>
         </Pressable>
       ) : null}
@@ -1262,8 +1271,8 @@ export default function JobChatScreen() {
             tone="success"
             icon="checkmark-circle-outline"
             text={isTechnician
-              ? 'You are assigned to this job. Agree on a price with your client here.'
-              : 'Booking fee paid. You can now message your technician and agree on a price.'}
+              ? t.chat.assignedNotice
+              : t.chat.feePaidNotice}
           />
         </View>
       ) : null}
@@ -1288,12 +1297,12 @@ export default function JobChatScreen() {
           {feeStatus === 'checking' ? (
             <View style={styles.lockedBannerTop}>
               <ActivityIndicator color={colors.primary} />
-              <Text style={[styles.lockedBannerTitle, { color: colors.foreground, marginLeft: 10 }]}>Verifying your booking fee…</Text>
+              <Text style={[styles.lockedBannerTitle, { color: colors.foreground, marginLeft: 10 }]}>{t.chat.verifyingFee}</Text>
             </View>
           ) : feeStatus === 'unknown' ? (
             <>
-              <Text style={[styles.lockedBannerTitle, { color: colors.foreground }]}>We couldn't confirm your booking fee payment.</Text>
-              <Button label="Check again" size="small" variant="outline" onPress={() => void workspace.refresh()} style={{ marginTop: 10 }} />
+              <Text style={[styles.lockedBannerTitle, { color: colors.foreground }]}>{t.chat.couldNotConfirmFee}</Text>
+              <Button label={t.chat.checkAgain} size="small" variant="outline" onPress={() => void workspace.refresh()} style={{ marginTop: 10 }} />
             </>
           ) : (
             <>
@@ -1302,11 +1311,11 @@ export default function JobChatScreen() {
                   <Ionicons name="lock-closed" size={18} color={colors.warning} />
                 </View>
                 <Text style={[styles.lockedBannerTitle, { color: colors.foreground, flex: 1, marginLeft: 10 }]}>
-                  Booking fee pending. Complete payment to message and negotiate with this technician.
+                  {t.chat.feePendingText}
                 </Text>
               </View>
               <Button
-                label="Pay Booking Fee"
+                label={t.chat.payBookingFee}
                 icon="arrow-forward"
                 testID="chat-pay-booking-fee-button"
                 onPress={() =>
@@ -1342,7 +1351,7 @@ export default function JobChatScreen() {
           ]}
         >
           <Button
-            label="Decline"
+            label={t.chat.decline}
             variant="outline"
             onPress={() => setDecliningOffer(true)}
             disabled={acceptingOffer}
@@ -1350,7 +1359,7 @@ export default function JobChatScreen() {
             testID="incoming-request-decline"
           />
           <Button
-            label="Accept request"
+            label={t.chat.acceptRequest}
             onPress={() => void acceptIncoming(pendingOffer)}
             loading={acceptingOffer}
             disabled={acceptingOffer}
@@ -1369,7 +1378,7 @@ export default function JobChatScreen() {
         {recordingVoice ? (
           <VoiceRecorderBar
             onCancel={() => setRecordingVoice(false)}
-            onError={(message) => showDialog('Voice note', message)}
+            onError={(message) => showDialog(t.chat.voiceNote, message)}
             onSend={(file, seconds) => {
               setRecordingVoice(false);
               chat.sendMedia('VOICE_NOTE', file, seconds);
@@ -1380,7 +1389,7 @@ export default function JobChatScreen() {
         <Pressable
           disabled={!canNegotiate}
           onPress={openOfferComposer}
-          accessibilityLabel="Propose a price"
+          accessibilityLabel={t.chat.proposePrice}
           testID="chat-offer-button"
           style={[styles.actionIconBtn, { backgroundColor: canNegotiate ? colors.primary + '18' : colors.muted, opacity: canNegotiate ? 1 : 0.6 }]}
         >
@@ -1389,7 +1398,7 @@ export default function JobChatScreen() {
         <Pressable
           disabled={!canMessage}
           onPress={handleAttach}
-          accessibilityLabel="Attach photo or document"
+          accessibilityLabel={t.chat.attachPhotoOrDocument}
           testID="chat-attach-button"
           style={[styles.actionIconBtn, { backgroundColor: canMessage ? colors.primary + '18' : colors.muted, opacity: canMessage ? 1 : 0.6 }]}
         >
@@ -1428,7 +1437,7 @@ export default function JobChatScreen() {
         <Pressable
           disabled={!canMessage}
           onPress={handleSend}
-          accessibilityLabel="Send message"
+          accessibilityLabel={t.chat.sendMessage}
           testID="chat-send-button"
           style={[styles.sendBtn, { backgroundColor: canMessage ? colors.primary : colors.muted }]}
         >
@@ -1439,7 +1448,7 @@ export default function JobChatScreen() {
         <Pressable
           disabled={!canMessage}
           onPress={() => setRecordingVoice(true)}
-          accessibilityLabel="Record a voice note"
+          accessibilityLabel={t.chat.recordVoiceNote}
           testID="chat-voice-button"
           style={[styles.sendBtn, { backgroundColor: canMessage ? colors.primary : colors.muted }]}
         >
@@ -1465,9 +1474,9 @@ export default function JobChatScreen() {
       />
       <ReasonSheet
         visible={decliningOffer}
-        title="Decline this request"
-        description="The client will be able to choose another technician. A short reason helps them."
-        confirmLabel="Decline request"
+        title={t.chat.declineRequestTitle}
+        description={t.chat.declineIncomingText}
+        confirmLabel={t.chat.declineRequest}
         required={false}
         busy={false}
         onClose={() => setDecliningOffer(false)}

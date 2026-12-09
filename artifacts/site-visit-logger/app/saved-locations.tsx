@@ -10,11 +10,13 @@ import { BackButton } from '@/components/ui/BackButton';
 import { Button } from '@/components/ui/Button';
 import { PageHeading } from '@/components/ui/PageHeading';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { useProfile } from '@/context/ProfileContext';
 import { PLACE_ICON, type SavedPlace } from '@/constants/places';
 
 export default function SavedLocationsScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { savedPlaces, addSavedPlace, updateSavedPlace, removeSavedPlace } = useProfile();
@@ -32,7 +34,7 @@ export default function SavedLocationsScreen() {
       if (Platform.OS !== 'web') {
         const perm = await Location.requestForegroundPermissionsAsync();
         if (!perm.granted) {
-          setError('Location permission is required to capture your current location.');
+          setError(t.home.locationPermissionRequired);
           setIsCapturing(false);
           return;
         }
@@ -51,17 +53,17 @@ export default function SavedLocationsScreen() {
 
       setEditingPlace({
         id: 'new-' + Date.now(),
-        label: 'Current Spot',
+        label: t.home.currentSpot,
         address: streetAddress,
         kind: 'Home',
         latitude: lat,
         longitude: lng,
       });
-      setLabelInput('Current Spot');
+      setLabelInput(t.home.currentSpot);
       setAddressInput(streetAddress);
       await vibrate();
     } catch {
-      setError('Could not retrieve your current location.');
+      setError(t.home.couldNotGetLocation);
     } finally {
       setIsCapturing(false);
     }
@@ -69,7 +71,7 @@ export default function SavedLocationsScreen() {
 
   const savePlace = async () => {
     if (!labelInput.trim() || !addressInput.trim()) {
-      setError('Both name and address label/landmark are required.');
+      setError(t.home.nameAndAddressRequired);
       return;
     }
     setError('');
@@ -100,7 +102,7 @@ export default function SavedLocationsScreen() {
       setEditingPlace(null);
       notify('success');
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Could not save this location.');
+      setError(problem instanceof Error ? problem.message : t.home.couldNotSaveLocation);
     }
   };
 
@@ -109,7 +111,7 @@ export default function SavedLocationsScreen() {
     try {
       await removeSavedPlace(id);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Could not remove this location.');
+      setError(problem instanceof Error ? problem.message : t.home.couldNotRemoveLocation);
     }
   };
 
@@ -117,19 +119,19 @@ export default function SavedLocationsScreen() {
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <View style={[styles.topBar, { paddingTop: Platform.OS === 'web' ? 12 : insets.top + 8 }]}>
         <BackButton onPress={() => router.back()} />
-        <Text style={[styles.titleTop, { color: colors.foreground }]}>Saved Locations</Text>
+        <Text style={[styles.titleTop, { color: colors.foreground }]}>{t.savedLocations}</Text>
         <View style={{ width: 34 }} />
       </View>
 
       <KeyboardAwareScrollViewCompat contentContainerStyle={styles.content}>
         <PageHeading
-          eyebrow="Locations"
-          title="Manage your spots"
-          subtitle="Capture your current GPS location or edit saved addresses for quick booking."
+          eyebrow={t.home.locationsEyebrow}
+          title={t.home.manageSpots}
+          subtitle={t.home.manageSpotsSubtitle}
         />
 
         <Button
-          label="Capture current location"
+          label={t.home.captureCurrentLocation}
           icon="navigate"
           loading={isCapturing}
           onPress={captureCurrentLocation}
@@ -141,31 +143,31 @@ export default function SavedLocationsScreen() {
         {editingPlace && (
           <View style={[styles.editorCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Text style={[styles.editorTitle, { color: colors.foreground }]}>
-              {editingPlace.id.startsWith('new-') ? 'Add Saved Location' : 'Edit Saved Location'}
+              {editingPlace.id.startsWith('new-') ? t.addSavedLocation : t.home.editSavedLocation}
             </Text>
             
-            <Text style={[styles.inputFieldLabel, { color: colors.foreground }]}>Name (for recognition)</Text>
+            <Text style={[styles.inputFieldLabel, { color: colors.foreground }]}>{t.home.placeNameLabel}</Text>
             <TextInput
               value={labelInput}
               onChangeText={setLabelInput}
-              placeholder="e.g. Home, Gym, Office"
+              placeholder={t.home.placeNamePlaceholder}
               placeholderTextColor={colors.mutedForeground}
               style={[styles.input, { backgroundColor: colors.background, color: colors.foreground, borderColor: colors.border }]}
             />
 
-            <Text style={[styles.inputFieldLabel, { color: colors.foreground }]}>Address Label / Landmark / Direction</Text>
+            <Text style={[styles.inputFieldLabel, { color: colors.foreground }]}>{t.home.addressLabel}</Text>
             <TextInput
               value={addressInput}
               onChangeText={setAddressInput}
-              placeholder="e.g. Near main gate, blue building 2nd floor"
+              placeholder={t.home.addressPlaceholder}
               placeholderTextColor={colors.mutedForeground}
               multiline
               style={[styles.input, { backgroundColor: colors.background, color: colors.foreground, borderColor: colors.border, minHeight: 70 }]}
             />
 
             <View style={styles.editorActions}>
-              <Button label="Cancel" variant="outline" size="small" onPress={() => setEditingPlace(null)} style={{ flex: 1 }} />
-              <Button label="Save Location" size="small" onPress={savePlace} style={{ flex: 1 }} />
+              <Button label={t.home.cancel} variant="outline" size="small" onPress={() => setEditingPlace(null)} style={{ flex: 1 }} />
+              <Button label={t.home.saveLocation} size="small" onPress={savePlace} style={{ flex: 1 }} />
             </View>
           </View>
         )}

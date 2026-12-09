@@ -8,6 +8,7 @@ import { Notice } from '@/components/ui/Notice';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { OTP_LENGTH, formatPhone } from '@/constants/auth';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import { useCountdown } from '@/hooks/useCountdown';
 import { cleanAndNormalizePhone } from '@/lib/auth-api';
@@ -22,6 +23,7 @@ const RESEND_COOLDOWN_MS = 60_000;
  */
 export default function VerifyNumberScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const router = useRouter();
   const { account, adoptVerifiedPhone } = useAuth();
 
@@ -59,7 +61,7 @@ export default function VerifyNumberScreen() {
   const sendCode = async () => {
     setError(null);
     if (target.replace(/\D/g, '').length < 12) {
-      setError('Enter a full Rwandan mobile number, e.g. 0788 123 456.');
+      setError(t.home.enterFullRwandaNumber);
       return;
     }
     setBusy('send');
@@ -68,7 +70,7 @@ export default function VerifyNumberScreen() {
         verified?: boolean;
       };
       if (res.verified && !res.verificationId) {
-        setDone(`${formatPhone(target)} is already verified.`);
+        setDone(t.home.numberAlreadyVerified(formatPhone(target)));
         setStatus({ phoneNumber: target, verified: true });
         return;
       }
@@ -78,7 +80,7 @@ export default function VerifyNumberScreen() {
       setSentAt(new Date().toISOString());
       setCode('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The code could not be sent. Try again.');
+      setError(err instanceof Error ? err.message : t.home.codeNotSent);
     } finally {
       setBusy(null);
     }
@@ -97,11 +99,11 @@ export default function VerifyNumberScreen() {
       setPhoneInput(res.phoneNumber);
       setDone(
         isNewNumber
-          ? `${formatPhone(res.phoneNumber)} is verified and is now the number you sign in with.`
-          : `${formatPhone(res.phoneNumber)} is verified. Your requests no longer ask for a code.`,
+          ? t.home.numberVerifiedNewSignIn(formatPhone(res.phoneNumber))
+          : t.home.numberVerifiedNoCode(formatPhone(res.phoneNumber)),
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'That code did not work. Check it and try again.');
+      setError(err instanceof Error ? err.message : t.home.codeDidNotWork);
       setCode('');
     } finally {
       setBusy(null);
@@ -109,10 +111,10 @@ export default function VerifyNumberScreen() {
   };
 
   const footer = done ? (
-    <Button label="Done" icon="checkmark" onPress={leave} testID="verify-number-done" />
+    <Button label={t.home.done} icon="checkmark" onPress={leave} testID="verify-number-done" />
   ) : verificationId ? (
     <Button
-      label="Verify number"
+      label={t.home.verifyNumber}
       icon="shield-checkmark"
       onPress={() => void confirmCode()}
       loading={busy === 'verify'}
@@ -121,7 +123,7 @@ export default function VerifyNumberScreen() {
     />
   ) : (
     <Button
-      label={alreadyVerified ? 'Already verified' : 'Send code'}
+      label={alreadyVerified ? t.home.alreadyVerified : t.home.sendCode}
       icon={alreadyVerified ? 'checkmark-circle' : 'chatbubble-ellipses-outline'}
       onPress={() => void sendCode()}
       loading={busy === 'send'}
@@ -132,9 +134,9 @@ export default function VerifyNumberScreen() {
 
   return (
     <StageScreen
-      eyebrow="Profile"
-      title="Verify your number"
-      subtitle="A verified number lets you send requests without entering a code each time."
+      eyebrow={t.tabProfile}
+      title={t.home.verifyYourNumber}
+      subtitle={t.home.verifyNumberSubtitle}
       onBack={leave}
       footer={footer}
     >
@@ -159,10 +161,10 @@ export default function VerifyNumberScreen() {
             />
             <View style={{ flex: 1 }}>
               <Text style={[styles.statusTitle, { color: colors.foreground }]}>
-                {status.phoneNumber ? formatPhone(status.phoneNumber) : 'No phone number added'}
+                {status.phoneNumber ? formatPhone(status.phoneNumber) : t.home.noPhoneAdded}
               </Text>
               <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
-                {status.verified ? 'Verified' : 'Not verified yet: requests ask for a code until it is.'}
+                {status.verified ? t.home.statusVerified : t.home.notVerifiedYet}
               </Text>
             </View>
           </View>
@@ -171,9 +173,9 @@ export default function VerifyNumberScreen() {
 
           {!done ? (
             <View>
-              <FieldLabel label="Phone number" required style={{ marginTop: 8 }} />
+              <FieldLabel label={t.phoneNumber} required style={{ marginTop: 8 }} />
               <TextInput
-                accessibilityLabel="Phone number"
+                accessibilityLabel={t.phoneNumber}
                 testID="verify-number-phone"
                 value={phoneInput}
                 onChangeText={(value) => {
@@ -192,17 +194,17 @@ export default function VerifyNumberScreen() {
               />
               <Text style={[styles.hint, { color: colors.mutedForeground }]}>
                 {isNewNumber
-                  ? 'Once verified, this new number replaces your current one: you will sign in with it.'
-                  : 'We send a 6-digit code to this number.'}
+                  ? t.home.newNumberHint
+                  : t.home.codeHint(OTP_LENGTH)}
               </Text>
             </View>
           ) : null}
 
           {verificationId && sentTo && !done ? (
             <View style={styles.otpSection}>
-              <FieldLabel label={`Code sent to ${formatPhone(sentTo)}`} style={{ marginTop: 8 }} />
+              <FieldLabel label={t.home.codeSentTo(formatPhone(sentTo))} style={{ marginTop: 8 }} />
               <TextInput
-                accessibilityLabel="Verification code"
+                accessibilityLabel={t.home.verificationCode}
                 testID="verify-number-code"
                 value={code}
                 onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, OTP_LENGTH))}
@@ -223,9 +225,9 @@ export default function VerifyNumberScreen() {
                   testID="verify-number-development-otp"
                   style={[styles.developmentOtp, { backgroundColor: colors.warningMuted, borderColor: colors.warning }]}
                 >
-                  <Text style={[styles.developmentOtpLabel, { color: colors.mutedForeground }]}>DEVELOPMENT CODE</Text>
+                  <Text style={[styles.developmentOtpLabel, { color: colors.mutedForeground }]}>{t.home.developmentCode}</Text>
                   <Text selectable style={[styles.developmentOtpCode, { color: colors.foreground }]}>{developmentOtp}</Text>
-                  <Text style={[styles.hint, { color: colors.mutedForeground }]}>Shown only by the development API.</Text>
+                  <Text style={[styles.hint, { color: colors.mutedForeground }]}>{t.home.developmentCodeHint}</Text>
                 </View>
               ) : null}
               <Pressable
@@ -242,7 +244,7 @@ export default function VerifyNumberScreen() {
                     { color: remainingSeconds > 0 ? colors.mutedForeground : colors.primary },
                   ]}
                 >
-                  {remainingSeconds > 0 ? `Send again in ${remainingSeconds}s` : 'Send the code again'}
+                  {remainingSeconds > 0 ? t.home.sendAgainIn(remainingSeconds) : t.home.sendCodeAgain}
                 </Text>
               </Pressable>
             </View>

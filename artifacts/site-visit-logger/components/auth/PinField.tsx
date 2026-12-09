@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, type TextInputInstanc
 import { Feather } from '@expo/vector-icons';
 import { PIN_LENGTH } from '@/constants/auth';
 import { useTheme } from '@/context/ThemeContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 
@@ -32,6 +33,7 @@ export function PinField({
   masked = true,
 }: PinFieldProps) {
   const colors = useColors();
+  const { t } = useLanguage();
   const { isDark } = useTheme();
   const { isCompact, isShort } = useResponsive();
   const cellHeight = isCompact || isShort ? 54 : 62;
@@ -53,7 +55,7 @@ export function PinField({
               hitSlop={10}
               style={({ pressed }) => [styles.toggleBtn, { opacity: pressed ? 0.65 : 1 }]}
               accessibilityRole="button"
-              accessibilityLabel={isSecure ? 'Show PIN' : 'Hide PIN'}
+              accessibilityLabel={isSecure ? t.common.showPin : t.common.hidePin}
               testID={`${testID}-toggle-visibility`}
             >
               <Feather
@@ -68,7 +70,7 @@ export function PinField({
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={label ?? `Enter ${length} digit PIN`}
+        accessibilityLabel={label ?? t.common.enterPinDigits(length)}
         onPress={() => inputRef.current?.focus()}
         style={[styles.cellRow, { gap: cellGap }]}
       >
@@ -109,7 +111,7 @@ export function PinField({
 
         <TextInput
           ref={inputRef}
-          accessibilityLabel={label ?? 'PIN input'}
+          accessibilityLabel={label ?? t.common.pinInput}
           testID={testID}
           value={cleanDigits}
           onChangeText={(text) => {

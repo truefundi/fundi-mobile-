@@ -23,6 +23,7 @@ import { ApiRequestError, apiRequest, apiUpload } from '@/lib/api';
 import { companyBody, updateMyCompany } from '@/lib/companies-api';
 import { cleanAndNormalizePhone, refreshTokens } from '@/lib/auth-api';
 import { getAccessToken } from '@/lib/auth-session';
+import { tr } from '@/i18n';
 import { acquireEventsSocket, onAppEvent } from '@/lib/events-socket';
 import {
   technicianUploadFile,
@@ -123,10 +124,10 @@ async function appendDocumentFile(form: FormData, file: TechnicianUploadFile) {
     let blob = upload.file;
     if (!blob) {
       const response = await fetch(upload.uri);
-      if (!response.ok) throw new Error('Could not read one of the selected documents.');
+      if (!response.ok) throw new Error(tr().work.readDocumentsFailed);
       blob = await response.blob();
     }
-    if (blob.size === 0) throw new Error('The selected document is empty.');
+    if (blob.size === 0) throw new Error(tr().work.documentEmpty);
     technicianUploadFile({ ...upload, size: blob.size }, upload.name);
     form.append('file', blob, upload.name);
     return;
@@ -168,7 +169,7 @@ async function uploadTechnicianProfilePicture(
   const form = new FormData();
   const upload = technicianUploadFile(file, file.name);
   if (!upload.mimeType.startsWith('image/')) {
-    throw new Error('A profile picture must be an image.');
+    throw new Error(tr().work.profilePictureMustBeImage);
   }
   await appendDocumentFile(form, upload);
   return apiRequest<ApiTechnicianProfile>('/api/v1/technicians/profile/picture', {
@@ -345,15 +346,15 @@ function validateApplicationFile(
   allowPdf = false,
 ): string {
   if (sizeBytes === undefined || !Number.isFinite(sizeBytes) || sizeBytes < 0) {
-    throw new Error(`Please choose ${label} again so its size can be checked (maximum ${MAX_UPLOAD_SIZE_LABEL}).`);
+    throw new Error(tr().work.fileSizeUnknownNamed(label, MAX_UPLOAD_SIZE_LABEL));
   }
   if (sizeBytes > MAX_UPLOAD_SIZE_BYTES) {
-    throw new Error(`${label} must be no larger than ${MAX_UPLOAD_SIZE_LABEL}.`);
+    throw new Error(tr().work.fileTooLargeNamed(label, MAX_UPLOAD_SIZE_LABEL));
   }
   const mimeType = inferUploadMimeType(uri, declaredMimeType);
   if (mimeType?.startsWith('image/')) return mimeType;
   if (allowPdf && mimeType === 'application/pdf') return mimeType;
-  throw new Error(allowPdf ? `${label} must be a photo or PDF.` : `${label} must be a photo.`);
+  throw new Error(allowPdf ? tr().work.mustBePhotoOrPdf(label) : tr().work.mustBePhoto(label));
 }
 
 async function appendLocalFile(form: FormData, uri: string, fileName: string, mimeType: string): Promise<void> {
@@ -365,7 +366,7 @@ async function appendLocalFile(form: FormData, uri: string, fileName: string, mi
   const fullName = `${fileName}.${extension}`;
   if (Platform.OS === 'web') {
     const response = await fetch(uri);
-    if (!response.ok) throw new Error('Could not read the selected document.');
+    if (!response.ok) throw new Error(tr().work.readDocumentFailed);
     form.append('file', await response.blob(), fullName);
     return;
   }
@@ -759,7 +760,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
               {
                 id: `evt-${Date.now()}`,
                 status: 'CANCELLED' as JobStatus,
-                title: 'Job cancelled by technician',
+                title: tr().work.jobCancelledByTechnician,
                 text: reason,
                 at: now,
               },
@@ -851,7 +852,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
           capacityOffline: Boolean(serverProfile.capacityAutoOffline),
           profile: mapProfile(serverProfile, documents, current.profile),
           applicationError: applicationNeedsFiles
-            ? 'Your application is missing your national ID document. Add your ID and retry.'
+            ? tr().work.missingNationalId
             : null,
           submissionFailed: applicationNeedsFiles,
         };
@@ -876,7 +877,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
         });
         return;
       }
-      const message = error instanceof Error ? error.message : 'Could not load your technician application.';
+      const message = error instanceof Error ? error.message : tr().work.loadApplicationFailed;
       setState((current) => ({ ...current, applicationError: message }));
       throw error;
     }
@@ -899,7 +900,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
       })
       .catch((error: unknown) => {
         if (!mounted) return;
-        const message = error instanceof Error ? error.message : 'Could not load saved technician application.';
+        const message = error instanceof Error ? error.message : tr().work.loadSavedApplicationFailed;
         setState({ ...EMPTY, applicationError: message });
       });
     return () => {
@@ -1005,7 +1006,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
             applicationError: null,
           }));
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'Could not update your availability.';
+          const message = error instanceof Error ? error.message : tr().work.updateAvailabilityFailed;
           update((current) => ({ ...current, applicationError: message }));
           throw error;
         }
@@ -1067,14 +1068,14 @@ export function WorkProvider({ children }: { children: ReactNode }) {
         await refreshApplication();
       },
       apply: async (application) => {
-        if (!account) throw new Error('Sign in and verify your phone before submitting a technician application.');
+        if (!account) throw new Error(tr().work.signInBeforeApplying);
         try {
           await refreshTokens();
         } catch {
-          throw new Error('Your sign-in session has expired. Sign in again, then submit your technician application.');
+          throw new Error(tr().work.sessionExpiredApply);
         }
         if (!(await getAccessToken())) {
-          throw new Error('Your sign-in session has expired. Sign in again, then submit your technician application.');
+          throw new Error(tr().work.sessionExpiredApply);
         }
         const phone = account?.phone || application.phoneNumber;
         const targetStorageKey = phone ? workKey(phone) : storageKey;
@@ -1096,14 +1097,14 @@ export function WorkProvider({ children }: { children: ReactNode }) {
         try {
           const profilePictureMimeType = application.profilePictureUri && !/^https?:\/\//i.test(application.profilePictureUri)
             ? validateApplicationFile(
-                'Your profile picture',
+                tr().work.yourProfilePicture,
                 application.profilePictureUri,
                 application.profilePictureSizeBytes,
                 application.profilePictureMimeType,
               )
             : undefined;
           const idPhotoMimeType = validateApplicationFile(
-            'Your ID document',
+            tr().work.yourIdDocument,
             application.idPhotoUri,
             application.idPhotoSizeBytes,
             application.idPhotoMimeType,
@@ -1111,7 +1112,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
           );
           const certificateMimeTypes = application.certificateUris.map((uri, index) =>
             validateApplicationFile(
-              `Certificate ${index + 1}`,
+              tr().work.certificateNumber(index + 1),
               uri,
               application.certificateSizeBytes?.[index],
               application.certificateMimeTypes?.[index],
@@ -1185,7 +1186,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
 
           if (application.profilePictureUri && !serverProfile.profilePictureUrl) {
             const form = new FormData();
-            if (!profilePictureMimeType) throw new Error('Choose a profile photo before uploading.');
+            if (!profilePictureMimeType) throw new Error(tr().work.chooseProfilePhotoFirst);
             await appendLocalFile(form, application.profilePictureUri, 'profile-picture', profilePictureMimeType);
             serverProfile = await apiUpload<ApiTechnicianProfile>(
               '/api/v1/technicians/profile/picture',
@@ -1262,7 +1263,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
           const failedState: Stored = {
             ...savedState,
             profile: savedState.profile ?? localDraft,
-            applicationError: error instanceof Error ? error.message : 'Technician application submission failed.',
+            applicationError: error instanceof Error ? error.message : tr().work.applicationSubmitFailed,
             submissionFailed: true,
           };
           setState(failedState);
@@ -1274,9 +1275,9 @@ export function WorkProvider({ children }: { children: ReactNode }) {
       },
       resubmitDocument: async (documentId, file) => {
         const current = state.profile?.documents?.find((document) => document.id === documentId);
-        if (!current) throw new Error('This document is no longer on your application. Pull to refresh.');
-        if (current.status !== 'DENIED') throw new Error('Only documents that need changes can be replaced.');
-        const label = current.type === 'NATIONAL_ID' ? 'Your ID document' : current.title;
+        if (!current) throw new Error(tr().work.documentGone);
+        if (current.status !== 'DENIED') throw new Error(tr().work.onlyDeniedReplaceable);
+        const label = current.type === 'NATIONAL_ID' ? tr().work.yourIdDocument : current.title;
         const mimeType = validateApplicationFile(label, file.uri, file.size, file.mimeType, true);
         const form = new FormData();
         await appendLocalFile(form, file.uri, current.type === 'NATIONAL_ID' ? 'national-id' : 'certificate', mimeType);

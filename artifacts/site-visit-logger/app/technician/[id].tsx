@@ -23,9 +23,13 @@ import { getServiceBookingFee } from '@/constants/services';
 import { getServiceIcon } from '@/lib/categories-api';
 import { fetchPublicTechnicianById, fetchTechnicianReviews, type TechnicianReviews } from '@/lib/technicians-api';
 import { SkeletonLines, SkeletonProfile } from '@/components/ui/Skeleton';
+import { useLanguage } from '@/context/LanguageContext';
+import { localeTag } from '@/i18n';
 
 export default function TechnicianProfileScreen() {
   const colors = useColors();
+  const { t, language } = useLanguage();
+  const tx = t.booking.profile;
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { getJob } = useFundi();
@@ -67,7 +71,7 @@ export default function TechnicianProfileScreen() {
 
     return {
       id: technicianId,
-      name: params.techName || 'Verified Specialist',
+      name: params.techName || tx.verifiedSpecialist,
       service: params.techService || params.service || 'General Maintenance',
       services: parsedServices,
       // Only what the previous screen actually knew; the live profile fills in the rest.
@@ -80,7 +84,7 @@ export default function TechnicianProfileScreen() {
       phoneNumber: '',
       avatarUrl: params.techAvatarUrl || undefined,
     };
-  }, [technicianId, params]);
+  }, [technicianId, params, tx]);
 
   const [tech, setTech] = useState<MarketplaceTechnician | null>(initialTech);
   const [loading, setLoading] = useState<boolean>(!initialTech);
@@ -138,27 +142,27 @@ export default function TechnicianProfileScreen() {
     if (!tech) return;
     void book({ requestId: params.requestId, technician: tech, service: targetService, categoryId: params.categoryId });
   };
-  const firstName = tech?.name.split(' ')[0] ?? 'technician';
+  const firstName = tech?.name.split(' ')[0] ?? tx.technicianFallback;
   const sameTechnician = Boolean(job?.technician?.id && job.technician.id === tech?.id);
   const bookLabel = !job
-    ? `Request ${firstName}`
+    ? tx.request(firstName)
     : isTerminated(job.status)
-      ? `Book ${firstName} again`
+      ? tx.bookAgain(firstName)
       : sameTechnician && job.bookingFee?.status === 'PAID'
-        ? 'Open the chat'
+        ? tx.openChat
         : sameTechnician
-          ? `Continue booking ${firstName}`
-          : `Select & Book ${firstName}`;
+          ? tx.continueBooking(firstName)
+          : tx.selectAndBook(firstName);
 
   if (loading && !tech) {
     return (
       <View style={[styles.screen, { backgroundColor: colors.background }]}>
         <View style={[styles.topBar, { paddingTop: Platform.OS === 'web' ? 14 : insets.top + 8 }]}>
           <BackButton onPress={() => router.back()} />
-          <Text style={[styles.titleTop, { color: colors.foreground }]}>Technician Profile</Text>
+          <Text style={[styles.titleTop, { color: colors.foreground }]}>{tx.title}</Text>
           <View style={{ width: 34 }} />
         </View>
-        <SkeletonProfile label="Loading specialist profile" testID="technician-loading" style={{ paddingHorizontal: 20 }} />
+        <SkeletonProfile label={tx.loadingProfile} testID="technician-loading" style={{ paddingHorizontal: 20 }} />
       </View>
     );
   }
@@ -168,17 +172,17 @@ export default function TechnicianProfileScreen() {
       <View style={[styles.screen, { backgroundColor: colors.background }]}>
         <View style={[styles.topBar, { paddingTop: Platform.OS === 'web' ? 14 : insets.top + 8 }]}>
           <BackButton onPress={() => router.back()} />
-          <Text style={[styles.titleTop, { color: colors.foreground }]}>Technician Profile</Text>
+          <Text style={[styles.titleTop, { color: colors.foreground }]}>{tx.title}</Text>
           <View style={{ width: 34 }} />
         </View>
         <View style={styles.centerContainer}>
           <Feather name="user-x" size={48} color={colors.mutedForeground} />
-          <Text style={[styles.notFoundTitle, { color: colors.foreground }]}>Technician Not Found</Text>
+          <Text style={[styles.notFoundTitle, { color: colors.foreground }]}>{tx.notFoundTitle}</Text>
           <Text style={[styles.notFoundSub, { color: colors.mutedForeground }]}>
-            This technician profile could not be loaded or is currently not available.
+            {tx.notFoundText}
           </Text>
           <Button
-            label="Back to available technicians"
+            label={tx.backToList}
             onPress={() => router.back()}
             style={{ marginTop: 16 }}
           />
@@ -200,7 +204,7 @@ export default function TechnicianProfileScreen() {
         ]}
       >
         <BackButton onPress={() => router.back()} />
-        <Text style={[styles.titleTop, { color: colors.foreground }]}>Technician Profile</Text>
+        <Text style={[styles.titleTop, { color: colors.foreground }]}>{tx.title}</Text>
         <View style={{ width: 34 }} />
       </View>
 
@@ -237,7 +241,7 @@ export default function TechnicianProfileScreen() {
               <Text style={[styles.techTrade, { color: colors.foreground }]}>{tech.service}</Text>
             </View>
             <Text style={[styles.locationLabel, { color: colors.mutedForeground }]}>
-              📍 {tech.publicLocationLabel || 'Location not provided'}
+              📍 {tech.publicLocationLabel || tx.noLocation}
             </Text>
           </View>
 
@@ -263,7 +267,7 @@ export default function TechnicianProfileScreen() {
                 fontWeight: '600',
               }}
             >
-              {tech.isAvailable ? 'Available for Booking' : 'Currently Offline / Busy'}
+              {tech.isAvailable ? tx.availableForBooking : tx.offlineOrBusy}
             </Text>
           </View>
         </View>
@@ -278,7 +282,7 @@ export default function TechnicianProfileScreen() {
               </Text>
             </View>
             <Text style={[styles.statSub, { color: colors.mutedForeground }]}>
-              {reviewCount ? `${reviewCount} ${reviewCount === 1 ? 'review' : 'reviews'}` : 'No reviews yet'}
+              {reviewCount ? tx.reviewCount(reviewCount) : t.booking.technicians.noReviews}
             </Text>
           </View>
 
@@ -291,7 +295,7 @@ export default function TechnicianProfileScreen() {
                 {tech.jobsCompleted}
               </Text>
             </View>
-            <Text style={[styles.statSub, { color: colors.mutedForeground }]}>Jobs Done</Text>
+            <Text style={[styles.statSub, { color: colors.mutedForeground }]}>{tx.jobsDone}</Text>
           </View>
 
           <View style={[styles.statDivider, { backgroundColor: colors.border }]} />
@@ -300,10 +304,10 @@ export default function TechnicianProfileScreen() {
             <View style={styles.statIconRow}>
               <Ionicons name="briefcase-outline" size={16} color={colors.primary} />
               <Text style={[styles.statValue, { color: colors.foreground }]}>
-                {tech.yearsExperience || 3}+ yrs
+                {tx.years(tech.yearsExperience || 3)}
               </Text>
             </View>
-            <Text style={[styles.statSub, { color: colors.mutedForeground }]}>Experience</Text>
+            <Text style={[styles.statSub, { color: colors.mutedForeground }]}>{t.experience}</Text>
           </View>
         </View>
 
@@ -312,26 +316,26 @@ export default function TechnicianProfileScreen() {
           <View style={styles.trustHeader}>
             <Ionicons name="shield-checkmark-outline" size={18} color={colors.primary} />
             <Text style={[styles.trustHeaderTitle, { color: colors.foreground }]}>
-              Verified TapFundi Specialist
+              {tx.verifiedTitle}
             </Text>
           </View>
           <View style={styles.trustList}>
             <View style={styles.trustItem}>
               <Feather name="check" size={14} color={colors.primary} />
               <Text style={[styles.trustText, { color: colors.mutedForeground }]}>
-                Government identity and legal credentials verified
+                {tx.trustIdentity}
               </Text>
             </View>
             <View style={styles.trustItem}>
               <Feather name="check" size={14} color={colors.primary} />
               <Text style={[styles.trustText, { color: colors.mutedForeground }]}>
-                Practical trade experience &amp; skill competency vetted
+                {tx.trustSkills}
               </Text>
             </View>
             <View style={styles.trustItem}>
               <Feather name="check" size={14} color={colors.primary} />
               <Text style={[styles.trustText, { color: colors.mutedForeground }]}>
-                Committed to transparent pricing and verified customer satisfaction
+                {tx.trustPricing}
               </Text>
             </View>
           </View>
@@ -339,7 +343,7 @@ export default function TechnicianProfileScreen() {
 
         {/* Approved Services & Capabilities */}
         <View style={[styles.infoCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[styles.infoTitle, { color: colors.foreground }]}>Approved Specialties</Text>
+          <Text style={[styles.infoTitle, { color: colors.foreground }]}>{tx.specialties}</Text>
           <View style={styles.pillWrap}>
             {tech.services.map((item) => (
               <View
@@ -365,26 +369,25 @@ export default function TechnicianProfileScreen() {
           <View style={styles.pricingHeader}>
             <Ionicons name="pricetag-outline" size={18} color={colors.primary} />
             <Text style={[styles.pricingTitle, { color: colors.foreground }]}>
-              Transparent TapFundi Pricing
+              {tx.pricingTitle}
             </Text>
           </View>
           <Text style={[styles.pricingBody, { color: colors.mutedForeground }]}>
-            Pay only a single flat{' '}
+            {tx.pricingBefore}{' '}
             <Text style={{ color: colors.foreground, fontWeight: '700' }}>
-              Service Booking Fee ({formatBookingFee(serviceBookingFee)})
+              {tx.pricingFee(formatBookingFee(serviceBookingFee))}
             </Text>{' '}
-            to secure {tech.name} and unlock direct chat coordination.
+            {tx.pricingAfter(tech.name)}
           </Text>
           <Text style={[styles.pricingBody, { color: colors.mutedForeground, marginTop: 6 }]}>
-            There are zero hidden platform markups. Service labor and parts are discussed,
-            agreed upon, and settled directly between you and your specialist.
+            {tx.pricingNote}
           </Text>
         </View>
 
         {/* Customer Satisfaction Feedback Summary */}
         <View style={[styles.feedbackCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.feedbackTop}>
-            <Text style={[styles.infoTitle, { color: colors.foreground }]}>Customer Feedback</Text>
+            <Text style={[styles.infoTitle, { color: colors.foreground }]}>{tx.feedback}</Text>
             {averageScore !== null && reviewCount ? (
               <View style={styles.feedbackRatingBadge}>
                 <Ionicons name="star" size={13} color="#F59E0B" />
@@ -416,22 +419,22 @@ export default function TechnicianProfileScreen() {
                   <Text style={[styles.feedbackQuote, { color: colors.mutedForeground }]}>&ldquo;{review.comment}&rdquo;</Text>
                 ) : null}
                 <Text style={[styles.reviewMeta, { color: colors.mutedForeground }]}>
-                  {[review.service, new Date(review.submittedAt).toLocaleDateString()].filter(Boolean).join(' · ')}
+                  {[review.service, new Date(review.submittedAt).toLocaleDateString(localeTag(language))].filter(Boolean).join(' · ')}
                 </Text>
               </View>
             ))
           ) : !reviews && !reviewsError ? (
-            <SkeletonLines count={3} label="Loading reviews" testID="technician-reviews-loading" />
+            <SkeletonLines count={3} label={tx.loadingReviews} testID="technician-reviews-loading" />
           ) : (
             <Text style={[styles.feedbackQuote, { color: colors.mutedForeground }]} testID="technician-no-reviews">
               {reviewsError
-                ? 'Reviews could not be loaded right now.'
-                : 'No reviews yet. Ratings from customers appear here after their jobs are done.'}
+                ? tx.reviewsFailed
+                : tx.noReviewsText}
             </Text>
           )}
           {reviewCount > (reviews?.data.length ?? 0) && reviews?.data.length ? (
             <Text style={[styles.reviewMeta, { color: colors.mutedForeground }]}>
-              Showing the {reviews.data.length} newest of {reviewCount} reviews.
+              {tx.showingNewest(reviews.data.length, reviewCount)}
             </Text>
           ) : null}
         </View>
@@ -440,7 +443,7 @@ export default function TechnicianProfileScreen() {
         <Notice
           tone="info"
           icon="shield-checkmark-outline"
-          text="This booking secures your specialist and starts your direct chat. You can coordinate your visit schedule, receive a diagnosis, and agree on fair repair terms."
+          text={tx.notice}
         />
       </ScrollView>
 

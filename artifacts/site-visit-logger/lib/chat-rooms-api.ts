@@ -1,3 +1,4 @@
+import { tr } from '@/i18n';
 import { apiRequest, apiUpload } from '@/lib/api';
 
 /**
@@ -151,7 +152,7 @@ export async function sendChatRoomMedia(
   if (Platform.OS === 'web') {
     // A browser form needs the file's bytes; the { uri } shorthand only works on a phone.
     const response = await fetch(file.uri);
-    if (!response.ok) throw new Error('The attachment could not be read. Attach it again.');
+    if (!response.ok) throw new Error(tr().chat.attachmentUnreadable);
     const blob = await response.blob();
     formData.append('file', new Blob([blob], { type: file.mimeType || blob.type || mimeType }), name);
   } else {
@@ -232,18 +233,19 @@ export function pickRoomForJob(rooms: BackendChatRoom[], jobId: string): Backend
 
 /** Short human-readable preview for a message, used in lists and notifications. */
 export function describeChatMessage(message: BackendChatMessage): string {
-  if (message.isTombstone) return 'Message deleted';
-  if (message.isBlocked) return 'Message removed by a moderator';
+  const text = tr().chat;
+  if (message.isTombstone) return text.previewDeleted;
+  if (message.isBlocked) return text.previewRemoved;
   switch (message.type) {
     case 'IMAGE':
-      return 'Photo';
+      return text.photo;
     case 'VIDEO':
-      return 'Video';
+      return text.video;
     case 'VOICE_NOTE':
-      return 'Voice note';
+      return text.voiceNote;
     case 'FILE':
-      return message.fileName ? `Document · ${message.fileName}` : 'Document';
+      return message.fileName ? `${text.document} · ${message.fileName}` : text.document;
     default:
-      return message.text?.trim() || 'Message';
+      return message.text?.trim() || text.message;
   }
 }

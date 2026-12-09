@@ -22,6 +22,7 @@ import { distanceMeters, formatDistance } from '@/lib/location';
 import { getServiceIcon, resolveServiceCategoryId } from '@/lib/categories-api';
 import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 import { SkeletonCards } from '@/components/ui/Skeleton';
+import { useLanguage } from '@/context/LanguageContext';
 
 
 type SortKey = 'distance' | 'rating' | 'jobs' | 'experience';
@@ -30,21 +31,19 @@ type FilterKey = 'near' | 'rated' | 'experienced';
 /** "Within 5 km" (straight line). */
 const NEAR_METERS = 5000;
 
-const SORTS: Array<{ key: SortKey; label: string; icon: keyof typeof Ionicons.glyphMap }> = [
-  { key: 'distance', label: 'Nearest', icon: 'navigate-outline' },
-  { key: 'rating', label: 'Top rated', icon: 'star-outline' },
-  { key: 'jobs', label: 'Most jobs', icon: 'checkmark-done-outline' },
-  { key: 'experience', label: 'Most experienced', icon: 'briefcase-outline' },
+const SORTS: Array<{ key: SortKey; icon: keyof typeof Ionicons.glyphMap }> = [
+  { key: 'distance', icon: 'navigate-outline' },
+  { key: 'rating', icon: 'star-outline' },
+  { key: 'jobs', icon: 'checkmark-done-outline' },
+  { key: 'experience', icon: 'briefcase-outline' },
 ];
 
-const FILTERS: Array<{ key: FilterKey; label: string }> = [
-  { key: 'near', label: 'Within 5 km' },
-  { key: 'rated', label: '4★ and up' },
-  { key: 'experienced', label: '5+ years' },
-];
+const FILTERS: Array<{ key: FilterKey }> = [{ key: 'near' }, { key: 'rated' }, { key: 'experienced' }];
 
 export default function SelectTechnicianScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
+  const tx = t.booking.technicians;
   const { isDark } = useTheme();
   const cardBg = isDark ? '#141416' : '#f8fafc';
   const cardBorder = isDark ? '#27272a' : '#e2e8f0';
@@ -262,7 +261,7 @@ export default function SelectTechnicianScreen() {
           const technician: MarketplaceTechnician = {
             id: match.technicianId,
             name: match.fullName,
-            service: services[0] ?? service ?? 'Technician',
+            service: services[0] ?? service ?? tx.technician,
             services,
             rating: null,
             reviewsCount: 0,
@@ -345,19 +344,19 @@ export default function SelectTechnicianScreen() {
                   <View style={styles.companyRow} testID={`tech-company-${item.id}`}>
                     <Ionicons name="business-outline" size={12} color={colors.primary} />
                     <Text style={[styles.companyText, { color: colors.primary }]} numberOfLines={1}>
-                      Company · {company.name}
+                      {tx.company(company.name)}
                     </Text>
                   </View>
                 ) : null}
               </View>
               {offline ? (
                 <View style={[styles.statusBadge, { backgroundColor: colors.muted }]}>
-                  <Text style={{ color: colors.mutedForeground, fontSize: 11, fontWeight: '600' }}>Offline</Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 11, fontWeight: '600' }}>{tx.offline}</Text>
                 </View>
               ) : (
                 <View style={[styles.statusBadge, { backgroundColor: item.isAvailable ? colors.success + '20' : colors.muted }]}>
                   <Text style={{ color: item.isAvailable ? colors.success : colors.mutedForeground, fontSize: 11, fontWeight: '600' }}>
-                    {item.isAvailable ? 'Available' : 'Busy'}
+                    {item.isAvailable ? tx.available : tx.busy}
                   </Text>
                 </View>
               )}
@@ -371,18 +370,18 @@ export default function SelectTechnicianScreen() {
                   <Ionicons name="star" size={14} color="#F59E0B" />
                 )}
                 <Text style={[styles.metaText, { color: colors.foreground }]}>
-                  {offline ? 'Replies within 2 hours' : reviewsLabel(item.rating, item.reviewsCount)}
+                  {offline ? tx.repliesWithin2h : reviewsLabel(item.rating, item.reviewsCount)}
                 </Text>
               </View>
               <View style={styles.metaItem}>
                 <Ionicons name="location-outline" size={14} color={colors.primary} />
                 <Text style={[styles.metaText, { color: colors.foreground }]}>
-                  {formatDistance(distance) ?? 'Distance unavailable'}
+                  {formatDistance(distance) ?? tx.distanceUnavailable}
                 </Text>
               </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`View ${item.name} profile`}
+                accessibilityLabel={tx.viewProfile(item.name)}
                 onPress={(e) => {
                   e.stopPropagation();
                   router.push({
@@ -407,7 +406,7 @@ export default function SelectTechnicianScreen() {
                 }}
                 style={[styles.profilePill, { backgroundColor: colors.secondary }]}
               >
-                <Text style={[styles.profilePillText, { color: colors.primary }]}>Profile →</Text>
+                <Text style={[styles.profilePillText, { color: colors.primary }]}>{tx.profileLink}</Text>
               </Pressable>
             </View>
           </Pressable>
@@ -419,7 +418,7 @@ export default function SelectTechnicianScreen() {
       <View style={[styles.topBar, { paddingTop: Platform.OS === 'web' ? 12 : insets.top + 8 }]}>
         {/* Back to the request review (or wherever the list was opened from). */}
         <BackButton onPress={() => (router.canGoBack() ? router.back() : router.replace('/activity'))} />
-        <Text style={[styles.titleTop, { color: colors.foreground }]}>Choose Technician</Text>
+        <Text style={[styles.titleTop, { color: colors.foreground }]}>{tx.chooseTitle}</Text>
         <View style={{ width: 34 }} />
       </View>
 
@@ -456,10 +455,10 @@ export default function SelectTechnicianScreen() {
             )}
             <View style={styles.controls}>
               <View style={styles.controlHeaderRow}>
-                <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>Sort</Text>
+                <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>{tx.sort}</Text>
                 {!loading ? (
                   <Text style={[styles.resultText, { color: colors.mutedForeground }]} testID="tech-result-count">
-                    {technicians.length} available
+                    {tx.availableCount(technicians.length)}
                   </Text>
                 ) : null}
               </View>
@@ -484,17 +483,17 @@ export default function SelectTechnicianScreen() {
                     >
                       <Ionicons name={option.icon} size={13} color={selected ? colors.primaryForeground : colors.mutedForeground} />
                       <Text style={[styles.filterText, { color: selected ? colors.primaryForeground : colors.foreground }]}>
-                        {option.label}
+                        {tx.sorts[option.key]}
                       </Text>
                     </Pressable>
                   );
                 })}
               </View>
               <View style={styles.controlHeaderRow}>
-                <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>Filter</Text>
+                <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>{tx.filter}</Text>
                 {activeFilters.length ? (
                   <Pressable accessibilityRole="button" onPress={clearFilters} hitSlop={6} testID="tech-clear-filters">
-                    <Text style={[styles.clearText, { color: colors.primary }]}>Clear</Text>
+                    <Text style={[styles.clearText, { color: colors.primary }]}>{tx.clear}</Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -522,7 +521,7 @@ export default function SelectTechnicianScreen() {
                         size={14}
                         color={on ? colors.primary : colors.mutedForeground}
                       />
-                      <Text style={[styles.filterText, { color: on ? colors.primary : colors.foreground }]}>{option.label}</Text>
+                      <Text style={[styles.filterText, { color: on ? colors.primary : colors.foreground }]}>{tx.filters[option.key]}</Text>
                     </Pressable>
                   );
                 })}
@@ -532,19 +531,19 @@ export default function SelectTechnicianScreen() {
         }
         ListEmptyComponent={
           loading ? (
-            <SkeletonCards count={3} label="Finding verified technicians" testID="tech-loading" />
+            <SkeletonCards count={3} label={tx.finding} testID="tech-loading" />
           ) : (
             <View style={{ alignItems: 'center', gap: 10, paddingVertical: 24 }}>
               <Text style={[styles.emptyText, { color: colors.mutedForeground, paddingVertical: 0 }]}>
                 {activeFilters.length
-                  ? 'No technician matches these filters.'
+                  ? tx.noMatchFilters
                   : offlineTechnicians.length
-                    ? 'Nobody is online for this right now. You can still send it to an offline technician below.'
-                    : 'No technician for this service is available near this address right now.'}
+                    ? tx.nobodyOnline
+                    : tx.noneNearby}
               </Text>
               {activeFilters.length ? (
                 <Pressable accessibilityRole="button" onPress={clearFilters} testID="tech-empty-clear">
-                  <Text style={[styles.clearText, { color: colors.primary }]}>Clear filters</Text>
+                  <Text style={[styles.clearText, { color: colors.primary }]}>{tx.clearFilters}</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -554,9 +553,9 @@ export default function SelectTechnicianScreen() {
         ListFooterComponent={
           !loading && offlineTechnicians.length ? (
             <View style={styles.offlineSection} testID="offline-technicians">
-              <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>Offline technicians</Text>
+              <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>{tx.offlineTitle}</Text>
               <Text style={[styles.offlineHint, { color: colors.mutedForeground }]}>
-                Not online now, but you can still send them your request. They have 2 hours to reply; if they don't, your booking fee still covers another technician.
+                {tx.offlineHint}
               </Text>
               {offlineTechnicians.map(({ technician, distance }) => (
                 <React.Fragment key={technician.id}>{renderCard(technician, distance, true)}</React.Fragment>

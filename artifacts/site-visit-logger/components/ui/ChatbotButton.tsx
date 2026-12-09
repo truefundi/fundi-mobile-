@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import { vibrate } from '@/lib/haptics';
 
@@ -47,11 +48,12 @@ export function ChatbotButton({
   iconName = 'robot',
   iconSize,
   style,
-  accessibilityLabel = 'Open AI Assistant',
-  accessibilityHint = 'Chat with TapFundi AI for instant support, job estimates, and recommendations',
+  accessibilityLabel,
+  accessibilityHint,
   testID = 'chatbot-fab-button',
 }: ChatbotButtonProps) {
   const colors = useColors();
+  const { t } = useLanguage();
   const router = useRouter();
   const pressScale = useRef(new Animated.Value(1)).current;
 
@@ -95,8 +97,8 @@ export function ChatbotButton({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityHint={accessibilityHint}
+      accessibilityLabel={accessibilityLabel ?? t.common.openAssistant}
+      accessibilityHint={accessibilityHint ?? t.common.assistantHint}
       testID={testID}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}

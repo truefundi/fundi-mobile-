@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import { SkeletonRows } from '@/components/ui/Skeleton';
 
@@ -33,17 +34,18 @@ type ChatRoom = {
   };
 };
 
-const WORK_STATUS_LABEL: Record<string, string> = {
-  PENDING: 'Waiting for technician',
-  HEADING_TO_LOCATION: 'Heading to location',
-  ARRIVED: 'Arrived',
-  IN_PROGRESS: 'In progress',
-  ON_HOLD: 'On hold',
-  COMPLETED: 'Completed',
-};
 
 export default function ChatsScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
+  const workStatusLabel: Record<string, string> = {
+    PENDING: t.chat.waitingForTechnician,
+    HEADING_TO_LOCATION: t.chat.headingToLocation,
+    ARRIVED: t.chat.arrived,
+    IN_PROGRESS: t.chat.inProgress,
+    ON_HOLD: t.chat.onHold,
+    COMPLETED: t.completed,
+  };
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { account, apiRequest } = useAuth();
@@ -65,12 +67,12 @@ export default function ChatsScreen() {
     try {
       await load();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Could not load chats.');
+      setError(failure instanceof Error ? failure.message : t.chat.couldNotLoadChatsPeriod);
     } finally {
       setRefreshing(false);
       setLoading(false);
     }
-  }, [load]);
+  }, [load, t]);
 
   useEffect(() => {
     let active = true;
@@ -80,7 +82,7 @@ export default function ChatsScreen() {
       } catch (failure) {
         if (active) {
           setError(
-            failure instanceof Error ? failure.message : 'Could not load chats.',
+            failure instanceof Error ? failure.message : t.chat.couldNotLoadChatsPeriod,
           );
         }
       } finally {
@@ -101,7 +103,7 @@ export default function ChatsScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
-      <Stack.Screen options={{ title: 'Chats' }} />
+      <Stack.Screen options={{ title: t.chatsTitle }} />
       <AppHeader />
       <ScrollView
         contentContainerStyle={[
@@ -116,19 +118,19 @@ export default function ChatsScreen() {
           />
         }
       >
-        <Text style={[styles.eyebrow, { color: colors.primary }]}>MESSAGES</Text>
-        <Text style={[styles.title, { color: colors.foreground }]}>Job chats</Text>
+        <Text style={[styles.eyebrow, { color: colors.primary }]}>{t.messagesEyebrow.toUpperCase()}</Text>
+        <Text style={[styles.title, { color: colors.foreground }]}>{t.chat.jobChats}</Text>
         <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-          Chat with the other participant and follow job progress here.
+          {t.chat.jobChatsSubtitle}
         </Text>
 
         {loading ? (
-          <SkeletonRows count={5} label="Loading your chats" testID="chats-loading" />
+          <SkeletonRows count={5} label={t.chat.loadingYourChats} testID="chats-loading" />
         ) : error && rooms.length === 0 ? (
           <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Feather name="alert-circle" size={23} color={colors.destructive} />
             <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-              Could not load chats
+              {t.chat.couldNotLoadChats}
             </Text>
             <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
               {error}
@@ -139,7 +141,7 @@ export default function ChatsScreen() {
               style={[styles.retryButton, { backgroundColor: colors.primary }]}
             >
               <Text style={[styles.retryText, { color: colors.primaryForeground }]}>
-                Try again
+                {t.tryAgain}
               </Text>
             </Pressable>
           </View>
@@ -147,12 +149,12 @@ export default function ChatsScreen() {
           <View style={[styles.emptyCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <Feather name="message-circle" size={23} color={colors.primary} />
             <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-              No job chats yet
+              {t.chat.noJobChatsYet}
             </Text>
             <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
               {isTechnician
-                ? 'A chat opens here after you accept a job request.'
-                : 'A chat opens here after a technician accepts your request.'}
+                ? t.chat.chatOpensAfterYouAccept
+                : t.chat.chatOpensAfterTechnicianAccepts}
             </Text>
           </View>
         ) : (
@@ -160,13 +162,13 @@ export default function ChatsScreen() {
             {rooms.map((room) => {
               const otherParticipant = isTechnician
                 ? room.job.customer.fullName
-                : room.job.technician?.fullName ?? 'Technician';
-              const service = room.job.service ?? 'Job';
+                : room.job.technician?.fullName ?? t.chat.technician;
+              const service = room.job.service ?? t.chat.job;
               return (
                 <Pressable
                   key={room.id}
                   accessibilityRole="button"
-                  accessibilityLabel={`Open ${service} chat with ${otherParticipant}`}
+                  accessibilityLabel={t.chat.openChatWith(service, otherParticipant)}
                   testID={`job-chat-${room.jobId}`}
                   onPress={() => router.push(`/chat/${room.jobId}`)}
                   style={({ pressed }) => [
@@ -194,15 +196,15 @@ export default function ChatsScreen() {
                         </View>
                       ) : null}
                       <Text style={[styles.progress, { color: colors.primary }]}>
-                        {WORK_STATUS_LABEL[room.job.workStatus] ?? room.job.workStatus}
+                        {workStatusLabel[room.job.workStatus] ?? room.job.workStatus}
                       </Text>
                     </View>
                     <Text style={[styles.otherParticipant, { color: colors.mutedForeground }]} numberOfLines={1}>
-                      With {otherParticipant}
+                      {t.chat.withName(otherParticipant)}
                     </Text>
                     <Text style={[styles.description, { color: colors.mutedForeground }]} numberOfLines={2}>
                       {room.job.workStatus === 'ON_HOLD' && room.job.workStatusReason
-                        ? `On hold: ${room.job.workStatusReason}`
+                        ? t.chat.onHoldReason(room.job.workStatusReason)
                         : room.job.description}
                     </Text>
                   </View>

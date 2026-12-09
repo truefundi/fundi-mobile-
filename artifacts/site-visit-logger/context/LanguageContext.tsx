@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { messagesFor, setCurrentLanguage, type AreaMessages } from '@/i18n';
 
 export type AppLanguage = 'rw' | 'en' | 'fr';
 
@@ -42,6 +43,12 @@ type AppTranslations = {
   noAccount: string;
   loginPinTitle: string;
   loginPinSubtitle: string;
+  /** One-screen login: phone number and PIN together. */
+  loginSubtitle: string;
+  /** Register: the number already has an account. */
+  phoneTaken: string;
+  /** Register: shown while the number is being checked. */
+  checkingPhone: string;
   forgotPin: string;
 
   // Navigation tabs
@@ -216,6 +223,9 @@ const TRANSLATIONS: Record<AppLanguage, AppTranslations> = {
     noAccount: 'No account?',
     loginPinTitle: 'Glad to see you again!',
     loginPinSubtitle: 'Enter your 5-digit PIN to access your account.',
+    loginSubtitle: 'Enter your phone number and 5-digit PIN to sign in.',
+    phoneTaken: 'This number already has an account. Log in instead.',
+    checkingPhone: 'Checking your number…',
     forgotPin: 'Forgot PIN?',
 
     tabHome: 'Home',
@@ -378,6 +388,9 @@ const TRANSLATIONS: Record<AppLanguage, AppTranslations> = {
     noAccount: 'Nta konti ufite?',
     loginPinTitle: 'Nishimiye kongera kukubona!',
     loginPinSubtitle: 'Andika PIN yawe y’imibare 5 kugira ngo winjire muri konti.',
+    loginSubtitle: 'Andika nimero ya telefoni na PIN yawe y’imibare 5 kugira ngo winjire.',
+    phoneTaken: 'Iyi nimero isanzwe ifite konti. Injira aho kwiyandikisha.',
+    checkingPhone: 'Turimo kugenzura nimero yawe…',
     forgotPin: 'Wibagiwe PIN?',
 
     tabHome: 'Ahabanza',
@@ -540,6 +553,9 @@ const TRANSLATIONS: Record<AppLanguage, AppTranslations> = {
     noAccount: 'Pas de compte ?',
     loginPinTitle: 'Ravi de vous revoir !',
     loginPinSubtitle: 'Entrez votre code PIN à 5 chiffres pour accéder à votre compte.',
+    loginSubtitle: 'Entrez votre numéro de téléphone et votre code PIN à 5 chiffres pour vous connecter.',
+    phoneTaken: 'Ce numéro a déjà un compte. Connectez-vous plutôt.',
+    checkingPhone: 'Vérification de votre numéro…',
     forgotPin: 'Code PIN oublié ?',
 
     tabHome: 'Accueil',
@@ -674,10 +690,17 @@ const TRANSLATIONS: Record<AppLanguage, AppTranslations> = {
   },
 };
 
+/** The original shared texts (t.logIn, ...) plus one group per app area (t.chat.send, ...); see i18n/index.ts. */
+export type Translations = AppTranslations & AreaMessages;
+
+function translationsFor(language: AppLanguage): Translations {
+  return { ...TRANSLATIONS[language], ...messagesFor(language) };
+}
+
 type LanguageContextValue = {
   language: AppLanguage;
   setLanguage: (lang: AppLanguage) => void;
-  t: AppTranslations;
+  t: Translations;
   shortLabel: string;
 };
 
@@ -696,7 +719,11 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       .catch(() => undefined);
   }, []);
 
+  // Code outside components (error messages, API helpers) reads the language from i18n/index.ts.
+  setCurrentLanguage(language);
+
   const setLanguage = (next: AppLanguage) => {
+    setCurrentLanguage(next);
     setLanguageState(next);
     AsyncStorage.setItem(LANGUAGE_KEY, next).catch(() => undefined);
   };
@@ -706,7 +733,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     return {
       language,
       setLanguage,
-      t: TRANSLATIONS[language],
+      t: translationsFor(language),
       shortLabel: option.shortLabel,
     };
   }, [language]);
@@ -720,7 +747,7 @@ export function useLanguage(): LanguageContextValue {
     return {
       language: 'en',
       setLanguage: () => undefined,
-      t: TRANSLATIONS.en,
+      t: translationsFor('en'),
       shortLabel: 'EN',
     };
   }

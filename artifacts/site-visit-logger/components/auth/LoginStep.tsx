@@ -1,9 +1,8 @@
 import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { groupDigits, nationalDigits, PIN_LENGTH } from '@/constants/auth';
 import { DEFAULT_COUNTRY, type Country } from '@/constants/countries';
-import { AuthStepTransition, type TransitionDirection } from '@/components/auth/AuthStepTransition';
 import { CountryPickerModal } from '@/components/auth/CountryPickerModal';
 import { LanguageSwitcher } from '@/components/auth/LanguageSwitcher';
 import { SocialAuthButtons } from '@/components/auth/SocialAuthButtons';
@@ -21,12 +20,8 @@ type Props = {
   onForgotPin: () => void;
 };
 
-type LoginStage = 'phone' | 'pin';
-
 /**
- * Two-step Login matching the clean reference layout:
- * 1) Enter phone number (split flag + phone input) -> Continue.
- * 2) "Glad to see you again!" + 5-digit PIN boxes + right-aligned "Forgot PIN?" -> Continue.
+ * Login on one screen: phone number and PIN together, then Log in.
  */
 export function LoginStep({ onBack, onRegister, onForgotPin }: Props) {
   const colors = useColors();
@@ -35,8 +30,6 @@ export function LoginStep({ onBack, onRegister, onForgotPin }: Props) {
   const { login, googleLogin, appleLogin } = useAuth();
   const [socialLoading, setSocialLoading] = useState<'google' | 'apple' | null>(null);
 
-  const [stage, setStage] = useState<LoginStage>('phone');
-  const [stageDirection, setStageDirection] = useState<TransitionDirection>('forward');
   const [digits, setDigits] = useState('');
   const [selectedCountry, setSelectedCountry] = useState<Country>(DEFAULT_COUNTRY);
   const [pickerVisible, setPickerVisible] = useState(false);
@@ -49,6 +42,7 @@ export function LoginStep({ onBack, onRegister, onForgotPin }: Props) {
   const minPhoneDigits = selectedCountry.nationalDigits ? selectedCountry.nationalDigits - 1 : 7;
   const phoneValid = digits.length >= minPhoneDigits;
   const pinValid = pin.length === PIN_LENGTH;
+  const ready = phoneValid && pinValid && !isLoggingIn;
 
   const handleGoogleLogin = async () => {
     setSocialLoading('google');
@@ -56,7 +50,7 @@ export function LoginStep({ onBack, onRegister, onForgotPin }: Props) {
     try {
       await googleLogin();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Google sign-in failed.');
+      setError(err instanceof Error ? err.message : t.common.googleSignInFailed);
     } finally {
       setSocialLoading(null);
     }
@@ -68,39 +62,21 @@ export function LoginStep({ onBack, onRegister, onForgotPin }: Props) {
     try {
       await appleLogin();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Apple sign-in failed.');
+      setError(err instanceof Error ? err.message : t.common.appleSignInFailed);
     } finally {
       setSocialLoading(null);
     }
   };
 
-  const handleContinuePhone = () => {
-    if (!phoneValid) return;
-    setError('');
-    setStageDirection('forward');
-    setStage('pin');
-  };
-
-  const handleBack = () => {
-    setError('');
-    if (stage === 'pin') {
-      setStageDirection('back');
-      setStage('phone');
-      return;
-    }
-    onBack();
-  };
-
-  const submitPin = async () => {
-    if (!pinValid || isLoggingIn) return;
+  const submit = async () => {
+    if (!ready) return;
     setIsLoggingIn(true);
     setError('');
-
     try {
       const fullPhoneNumber = `${selectedCountry.dialCode}${digits.replace(/^0+/, '')}`;
       await login(fullPhoneNumber, pin);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Sign in failed. Please check your credentials.');
+      setError(problem instanceof Error ? problem.message : t.common.signInFailed);
     } finally {
       setIsLoggingIn(false);
     }
@@ -111,177 +87,132 @@ export function LoginStep({ onBack, onRegister, onForgotPin }: Props) {
       <View style={styles.topBar}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t.common.back}
           testID="login-back-button"
-          onPress={handleBack}
+          onPress={onBack}
           hitSlop={12}
           style={({ pressed }) => [styles.backBtn, { opacity: pressed ? 0.6 : 1 }]}
         >
           <Feather name="chevron-left" size={28} color={colors.foreground} />
         </Pressable>
-        {stage === 'phone' ? <LanguageSwitcher /> : null}
+        <LanguageSwitcher />
       </View>
 
-      <AuthStepTransition stepKey={stage} direction={stageDirection} style={styles.stageContainer}>
-      {stage === 'phone' ? (
-        <>
-          <View style={styles.main}>
-            <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
-              {t.loginPhoneTitle}
-            </Text>
-            <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-              {t.loginPhoneSubtitle}
-            </Text>
+      <View style={styles.stageContainer}>
+        <View style={styles.main}>
+          <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
+            {t.loginPinTitle}
+          </Text>
+          <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>{t.loginSubtitle}</Text>
 
-            <View style={styles.phoneRow}>
-              <Pressable
-                onPress={() => setPickerVisible(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Select country calling code"
-                style={({ pressed }) => [
-                  styles.flagBox,
-                  { backgroundColor: fieldBg, opacity: pressed ? 0.75 : 1 },
-                ]}
-              >
-                <CountryFlag code={selectedCountry.code} fallbackEmoji={selectedCountry.flag} size={22} />
-              </Pressable>
-
-              <View style={[styles.phoneInputBox, { backgroundColor: fieldBg }]}>
-                <Text style={[styles.dialPrefix, { color: digits ? colors.foreground : colors.mutedForeground }]}>
-                  {selectedCountry.dialCode}
-                </Text>
-                <TextInput
-                  accessibilityLabel="Phone number"
-                  testID="login-phone-input"
-                  value={groupDigits(digits)}
-                  onChangeText={(entered) => {
-                    setDigits(nationalDigits(entered, selectedCountry.nationalDigits));
-                    setError('');
-                  }}
-                  placeholder={selectedCountry.sampleNumber ?? '789 534 491'}
-                  placeholderTextColor={colors.mutedForeground}
-                  keyboardType="phone-pad"
-                  textContentType="telephoneNumber"
-                  autoComplete="tel"
-                  returnKeyType="done"
-                  onSubmitEditing={handleContinuePhone}
-                  style={[styles.textInput, { color: colors.foreground }]}
-                />
-              </View>
-            </View>
-
-            {error ? (
-              <Text testID="login-error" style={[styles.error, { color: colors.destructive }]}>
-                {error}
-              </Text>
-            ) : null}
-          </View>
-
-          <View style={styles.footer}>
+          <View style={styles.phoneRow}>
             <Pressable
+              onPress={() => setPickerVisible(true)}
               accessibilityRole="button"
-              accessibilityLabel={t.continue}
-              accessibilityState={{ disabled: !phoneValid }}
-              testID="login-continue-button"
-              onPress={handleContinuePhone}
-              disabled={!phoneValid}
-              style={({ pressed }) => [
-                styles.primaryButton,
-                {
-                  backgroundColor: colors.primary,
-                  opacity: !phoneValid ? 0.45 : pressed ? 0.88 : 1,
-                  transform: [{ scale: pressed && phoneValid ? 0.985 : 1 }],
-                },
-              ]}
+              accessibilityLabel={t.common.selectCallingCode}
+              style={({ pressed }) => [styles.flagBox, { backgroundColor: fieldBg, opacity: pressed ? 0.75 : 1 }]}
             >
-              <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
+              <CountryFlag code={selectedCountry.code} fallbackEmoji={selectedCountry.flag} size={22} />
             </Pressable>
 
-            <SocialAuthButtons
-              onGoogle={() => void handleGoogleLogin()}
-              onApple={() => void handleAppleLogin()}
-              loadingProvider={socialLoading}
-            />
-
-            <View style={styles.switchRow}>
-              <Text style={[styles.switchText, { color: colors.mutedForeground }]}>{t.noAccount}</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t.register}
-                testID="go-to-register-button"
-                onPress={onRegister}
-                hitSlop={10}
-                style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-              >
-                <Text style={[styles.switchAction, { color: colors.primary }]}>{t.register}</Text>
-              </Pressable>
+            <View style={[styles.phoneInputBox, { backgroundColor: fieldBg }]}>
+              <Text style={[styles.dialPrefix, { color: digits ? colors.foreground : colors.mutedForeground }]}>
+                {selectedCountry.dialCode}
+              </Text>
+              <TextInput
+                accessibilityLabel={t.phoneNumber}
+                testID="login-phone-input"
+                value={groupDigits(digits)}
+                onChangeText={(entered) => {
+                  setDigits(nationalDigits(entered, selectedCountry.nationalDigits));
+                  setError('');
+                }}
+                placeholder={selectedCountry.sampleNumber ?? '789 534 491'}
+                placeholderTextColor={colors.mutedForeground}
+                keyboardType="phone-pad"
+                textContentType="telephoneNumber"
+                autoComplete="tel"
+                returnKeyType="next"
+                style={[styles.textInput, { color: colors.foreground }]}
+              />
             </View>
           </View>
-        </>
-      ) : (
-        <>
-          <View style={styles.main}>
-            <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
-              {t.loginPinTitle}
-            </Text>
-            <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-              {t.loginPinSubtitle}
-            </Text>
 
+          <View style={styles.pinBlock}>
             <PinField
               value={pin}
               onChange={(val) => {
                 setPin(val);
                 setError('');
               }}
+              label="PIN"
               testID="login-pin-input"
             />
+          </View>
 
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t.forgotPin}
+            testID="login-forgot-pin"
+            onPress={onForgotPin}
+            hitSlop={10}
+            style={({ pressed }) => [styles.forgotRow, { opacity: pressed ? 0.7 : 1 }]}
+          >
+            <Text style={[styles.forgotText, { color: colors.primary }]}>{t.forgotPin}</Text>
+          </Pressable>
+
+          {error ? (
+            <Text testID="login-error" accessibilityRole="alert" style={[styles.error, { color: colors.destructive }]}>
+              {error}
+            </Text>
+          ) : null}
+        </View>
+
+        <View style={styles.footer}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t.logIn}
+            accessibilityState={{ disabled: !ready, busy: isLoggingIn }}
+            testID="login-button"
+            onPress={() => void submit()}
+            disabled={!ready}
+            style={({ pressed }) => [
+              styles.primaryButton,
+              {
+                backgroundColor: colors.primary,
+                opacity: !ready ? 0.45 : pressed ? 0.88 : 1,
+                transform: [{ scale: pressed && ready ? 0.985 : 1 }],
+              },
+            ]}
+          >
+            {isLoggingIn ? (
+              <ActivityIndicator size="small" color={colors.primaryForeground} />
+            ) : (
+              <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.logIn}</Text>
+            )}
+          </Pressable>
+
+          <SocialAuthButtons
+            onGoogle={() => void handleGoogleLogin()}
+            onApple={() => void handleAppleLogin()}
+            loadingProvider={socialLoading}
+          />
+
+          <View style={styles.switchRow}>
+            <Text style={[styles.switchText, { color: colors.mutedForeground }]}>{t.noAccount}</Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={t.forgotPin}
-              testID="login-forgot-pin"
-              onPress={onForgotPin}
+              accessibilityLabel={t.register}
+              testID="go-to-register-button"
+              onPress={onRegister}
               hitSlop={10}
-              style={({ pressed }) => [styles.forgotRow, { opacity: pressed ? 0.7 : 1 }]}
+              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
             >
-              <Text style={[styles.forgotText, { color: colors.primary }]}>{t.forgotPin}</Text>
-            </Pressable>
-
-            {error ? (
-              <Text testID="login-error" style={[styles.error, { color: colors.destructive }]}>
-                {error}
-              </Text>
-            ) : null}
-          </View>
-
-          <View style={styles.footer}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t.continue}
-              accessibilityState={{ disabled: !pinValid || isLoggingIn, busy: isLoggingIn }}
-              testID="login-button"
-              onPress={submitPin}
-              disabled={!pinValid || isLoggingIn}
-              style={({ pressed }) => [
-                styles.primaryButton,
-                {
-                  backgroundColor: colors.primary,
-                  opacity: !pinValid || isLoggingIn ? 0.45 : pressed ? 0.88 : 1,
-                  transform: [{ scale: pressed && pinValid && !isLoggingIn ? 0.985 : 1 }],
-                },
-              ]}
-            >
-              {isLoggingIn ? (
-                <ActivityIndicator size="small" color={colors.primaryForeground} />
-              ) : (
-                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
-              )}
+              <Text style={[styles.switchAction, { color: colors.primary }]}>{t.register}</Text>
             </Pressable>
           </View>
-        </>
-      )}
-      </AuthStepTransition>
+        </View>
+      </View>
 
       <CountryPickerModal
         visible={pickerVisible}
@@ -315,7 +246,10 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   main: {
-    marginTop: 64,
+    marginTop: 40,
+  },
+  pinBlock: {
+    marginTop: 22,
   },
   title: {
     fontFamily: 'Inter_700Bold',

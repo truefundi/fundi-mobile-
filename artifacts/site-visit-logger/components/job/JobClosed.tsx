@@ -2,13 +2,14 @@ import React, { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
-import { balanceDue, formatBookingFee, formatMoney, getServiceBookingFee, repairTotal, type Job } from '@/constants/jobs';
+import { balanceDue, formatBookingFee, formatMoney, getServiceBookingFee, repairTotal, settlementMethodLabel, type Job } from '@/constants/jobs';
 import { Button } from '@/components/ui/Button';
 import { MoneyRow } from '@/components/ui/MoneyRow';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { useDisputes } from '@/context/DisputeContext';
 import { useProfile } from '@/context/ProfileContext';
 import { ReportDisputeModal } from '@/components/dispute/ReportDisputeModal';
@@ -18,6 +19,7 @@ import { DisputeDetailsModal } from '@/components/dispute/DisputeDetailsModal';
 export function JobClosed({ job, hideBack = false, onRebook }: { job: Job; hideBack?: boolean; onRebook?: () => void }) {
   const colors = useColors();
   const router = useRouter();
+  const { t } = useLanguage();
   const { profile } = useProfile();
   const { getDisputeForJob } = useDisputes();
   const [showDisputeReport, setShowDisputeReport] = useState(false);
@@ -31,9 +33,9 @@ export function JobClosed({ job, hideBack = false, onRebook }: { job: Job; hideB
 
   return (
     <StageScreen
-      eyebrow={declined ? 'DECLINED' : cancelled ? 'CANCELLED' : 'COMPLETED'}
-      title={declined ? 'Request declined' : cancelled ? 'Request cancelled' : 'Job completed'}
-      subtitle={terminated ? 'This request ended and no repair was carried out. You can rebook with another technician.' : undefined}
+      eyebrow={declined ? t.job.stages.declinedEyebrow : cancelled ? t.job.stages.cancelledEyebrow : t.job.completedEyebrow}
+      title={declined ? t.job.stages.requestDeclined : cancelled ? t.job.stages.requestCancelled : t.job.jobCompleted}
+      subtitle={terminated ? t.job.stages.terminatedSubtitle : undefined}
       hideBack={hideBack}
       onBack={goBack}
       footer={
@@ -41,20 +43,20 @@ export function JobClosed({ job, hideBack = false, onRebook }: { job: Job; hideB
           <>
             {onRebook ? (
               <Button
-                label="Book next technician"
+                label={t.job.stages.bookNextTechnician}
                 icon="person-add-outline"
                 onPress={onRebook}
                 testID="closed-rebook-button"
               />
             ) : null}
-            <Button label="Go back" variant="outline" onPress={goBack} testID="closed-back-button" />
+            <Button label={t.job.goBack} variant="outline" onPress={goBack} testID="closed-back-button" />
           </>
         ) : (
           <>
-            <Button label="View invoice" onPress={() => router.push(`/invoice/${job.id}`)} testID="closed-invoice-button" />
+            <Button label={t.job.stages.viewInvoice} onPress={() => router.push(`/invoice/${job.id}`)} testID="closed-invoice-button" />
             {!job.rating ? (
               <Button
-                label="Rate technician"
+                label={t.job.stages.rateTechnician}
                 variant="outline"
                 onPress={() => router.push({ pathname: '/chat/[id]', params: { id: job.id, rate: '1' } })}
                 testID="closed-rate-button"
@@ -78,29 +80,27 @@ export function JobClosed({ job, hideBack = false, onRebook }: { job: Job; hideB
         <Text style={[styles.problem, { color: colors.mutedForeground }]}>{job.problem}</Text>
       </SectionCard>
 
-      <SectionCard title="Summary">
-        <MoneyRow label="Job ID" value={job.reference} />
-        <MoneyRow label="Technician" value={job.technician?.name ?? 'Not matched'} />
-        <MoneyRow label="Location" value={job.locationLabel} />
+      <SectionCard title={t.job.stages.summary}>
+        <MoneyRow label={t.job.jobId} value={job.reference} />
+        <MoneyRow label={t.job.technician} value={job.technician?.name ?? t.job.stages.notMatched} />
+        <MoneyRow label={t.job.location} value={job.locationLabel} />
         {!cancelled && (
           <>
-            <MoneyRow label="Repair total" value={formatMoney(repairTotal(job))} />
-            <MoneyRow label="Booking fee" value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} />
-            <MoneyRow label="Settled by" value={job.settlementMethod ?? '—'} />
-            <MoneyRow label="Balance" value={formatMoney(balanceDue(job))} strong />
+            <MoneyRow label={t.job.repairTotal} value={formatMoney(repairTotal(job))} />
+            <MoneyRow label={t.job.bookingFee} value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} />
+            <MoneyRow label={t.job.stages.settledBy} value={settlementMethodLabel(job.settlementMethod)} />
+            <MoneyRow label={t.job.stages.balance} value={formatMoney(balanceDue(job))} strong />
           </>
         )}
       </SectionCard>
 
       {(cancelled && Boolean(job.technician)) || existingDispute ? (
-        <SectionCard title="Need Help or Have a Disagreement?">
+        <SectionCard title={t.job.stages.needHelp}>
           <Text style={[styles.problem, { color: colors.mutedForeground, marginTop: 0 }]}>
-            {existingDispute
-              ? 'You have submitted a disagreement statement for this job. Our support team on the web admin dashboard will review and mediate.'
-              : 'You can report a disagreement for a cancelled job for web admin review.'}
+            {existingDispute ? t.job.stages.disputeFiled : t.job.stages.disputeIntroCancelled}
           </Text>
           <Button
-            label={existingDispute ? 'View Dispute Details' : 'Report Disagreement with Technician'}
+            label={existingDispute ? t.job.stages.viewDisputeDetails : t.job.stages.reportWithTechnician}
             variant="outline"
             size="small"
             icon="shield-outline"
@@ -117,7 +117,7 @@ export function JobClosed({ job, hideBack = false, onRebook }: { job: Job; hideB
       ) : null}
 
       {job.rating ? (
-        <SectionCard title="Your rating">
+        <SectionCard title={t.job.stages.yourRating}>
           <View style={styles.starsRow}>
             {[1, 2, 3, 4, 5].map((star) => (
               <Ionicons
@@ -141,11 +141,11 @@ export function JobClosed({ job, hideBack = false, onRebook }: { job: Job; hideB
           jobReference={job.reference}
           service={job.service}
           role="client"
-          submitterName={profile?.name || 'Client'}
+          submitterName={profile?.name || t.job.client}
           submitterPhone={profile?.phone || ''}
-          clientName={profile?.name || 'Client'}
+          clientName={profile?.name || t.job.client}
           clientPhone={profile?.phone || ''}
-          technicianName={job.technician?.name || 'Assigned Technician'}
+          technicianName={job.technician?.name || t.job.assignedTechnician}
           technicianPhone={job.technician?.phone || ''}
           agreedPrice={job.agreedPrice}
           existingDispute={existingDispute}

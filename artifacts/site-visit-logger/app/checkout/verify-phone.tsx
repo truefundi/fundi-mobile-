@@ -26,11 +26,14 @@ import { cleanAndNormalizePhone } from '@/lib/auth-api';
 import { resolveServiceCategoryId } from '@/lib/categories-api';
 import { fetchJobPhoneStatus } from '@/lib/jobs-api';
 import { notify } from '@/lib/haptics';
+import { useLanguage } from '@/context/LanguageContext';
 
 const RESEND_COOLDOWN_MS = 60 * 1000;
 
 export default function VerifyPhoneScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
+  const tx = t.booking.verifyPhone;
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams<{
@@ -89,11 +92,11 @@ export default function VerifyPhoneScreen() {
       setVerificationId(response.verificationId);
       setDevelopmentOtp(response.developmentOtp);
       setSentAt(new Date().toISOString());
-      setInfoMessage(`Verification code sent to ${formatted}`);
+      setInfoMessage(tx.codeSentTo(formatted));
       await notify('success');
       setTimeout(() => inputRef.current?.focus(), 150);
     } catch (err: any) {
-      const msg = err?.message || 'Could not send verification code. Please check the phone number.';
+      const msg = err?.message || tx.sendFailed;
       setError(msg);
       await notify('error');
     } finally {
@@ -131,7 +134,7 @@ export default function VerifyPhoneScreen() {
         if (!phone) {
           if (active) {
             setIsEditingPhone(true);
-            setInfoMessage('Add a phone number to verify before continuing with your first booking.');
+            setInfoMessage(tx.addPhoneFirst);
             setCheckingStatus(false);
             setIsRequesting(false);
           }
@@ -153,11 +156,11 @@ export default function VerifyPhoneScreen() {
   // Submit entered OTP
   const handleVerify = async (otpToVerify: string) => {
     if (!verificationId) {
-      setError('Please request a verification code first.');
+      setError(tx.requestCodeFirst);
       return;
     }
     if (otpToVerify.length !== OTP_LENGTH) {
-      setError(`Please enter the complete ${OTP_LENGTH}-digit code.`);
+      setError(tx.enterCompleteCode(OTP_LENGTH));
       return;
     }
 
@@ -195,11 +198,11 @@ export default function VerifyPhoneScreen() {
 
       setIsExpiredOrInvalid(true);
       if (isExpired) {
-        setError('This verification code has expired. Please request a new code.');
+        setError(tx.codeExpired);
       } else if (isInvalid) {
-        setError('Incorrect verification code. Please check the code and try again.');
+        setError(tx.codeIncorrect);
       } else {
-        setError(rawMsg || 'Verification failed. Please try again.');
+        setError(rawMsg || tx.verifyFailed);
       }
       setCode('');
       await notify('error');
@@ -217,7 +220,7 @@ export default function VerifyPhoneScreen() {
   const handleSavePhone = () => {
     const normalized = cleanAndNormalizePhone(phoneInput);
     if (!/^\+250(?:78|79|72|73)\d{7}$/.test(normalized)) {
-      setError('Enter a valid Rwandan mobile number (e.g. +250 788 123 456).');
+      setError(tx.invalidPhone);
       return;
     }
     setPhone(normalized);
@@ -249,7 +252,7 @@ export default function VerifyPhoneScreen() {
         ]}
       >
         <BackButton onPress={() => router.back()} />
-        <Text style={[styles.titleTop, { color: colors.foreground }]}>Phone Verification</Text>
+        <Text style={[styles.titleTop, { color: colors.foreground }]}>{tx.title}</Text>
         <View style={{ width: 34 }} />
       </View>
 
@@ -262,11 +265,11 @@ export default function VerifyPhoneScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <PageHeading
-          eyebrow="SECURITY VERIFICATION"
-          title="Verify Your Phone"
+          eyebrow={tx.eyebrow}
+          title={tx.heading}
           subtitle={verificationId
-            ? `Enter the ${OTP_LENGTH}-digit code sent by SMS to verify this number for your booking.`
-            : 'Add a phone number and verify it to continue with your booking.'}
+            ? tx.subtitleCode(OTP_LENGTH)
+            : tx.subtitleAddPhone}
         />
 
         {/* Phone display / edit card */}
@@ -277,7 +280,7 @@ export default function VerifyPhoneScreen() {
             </View>
             <View style={{ flex: 1, marginLeft: 12 }}>
               <Text style={[styles.phoneLabel, { color: colors.mutedForeground }]}>
-                Verification Phone Number
+                {tx.phoneLabel}
               </Text>
               {!isEditingPhone ? (
                 <Text style={[styles.phoneValue, { color: colors.foreground }]}>
@@ -305,7 +308,7 @@ export default function VerifyPhoneScreen() {
                     style={[styles.smallBtn, { backgroundColor: colors.primary }]}
                     onPress={handleSavePhone}
                   >
-                    <Text style={{ color: '#fff', fontWeight: '600', fontSize: 13 }}>Send Code</Text>
+                    <Text style={{ color: '#fff', fontWeight: '600', fontSize: 13 }}>{tx.sendCode}</Text>
                   </Pressable>
                 </View>
               )}
@@ -354,7 +357,7 @@ export default function VerifyPhoneScreen() {
               {isExpiredOrInvalid && canResend && (
                 <Pressable onPress={handleResend} style={{ marginTop: 6 }}>
                   <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 13 }}>
-                    Request a new code now →
+                    {tx.requestNewCode}
                   </Text>
                 </Pressable>
               )}
@@ -365,12 +368,12 @@ export default function VerifyPhoneScreen() {
         {/* OTP Input Boxes */}
         <View style={styles.otpSection}>
           <Text style={[styles.otpSectionLabel, { color: colors.mutedForeground }]}>
-            ENTER 6-DIGIT CODE
+            {tx.enterCodeCaps(OTP_LENGTH)}
           </Text>
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Enter the ${OTP_LENGTH} digit code`}
+            accessibilityLabel={tx.enterCodeLabel(OTP_LENGTH)}
             onPress={() => inputRef.current?.focus()}
             style={styles.cellRow}
           >
@@ -404,7 +407,7 @@ export default function VerifyPhoneScreen() {
 
             <TextInput
               ref={inputRef}
-              accessibilityLabel="Verification code"
+              accessibilityLabel={tx.codeLabel}
               testID="job-otp-input"
               value={code}
               onChangeText={(value) => {
@@ -429,7 +432,7 @@ export default function VerifyPhoneScreen() {
         {/* Resend Code Section with 60-second Countdown */}
         <View style={styles.resendContainer}>
           <Text style={[styles.resendText, { color: colors.mutedForeground }]}>
-            Didn't receive the code?
+            {tx.didntReceive}
           </Text>
 
           {canResend ? (
@@ -443,7 +446,7 @@ export default function VerifyPhoneScreen() {
               ) : (
                 <View style={styles.resendButtonContent}>
                   <Ionicons name="refresh-outline" size={16} color={colors.primary} style={{ marginRight: 6 }} />
-                  <Text style={[styles.resendActiveText, { color: colors.primary }]}>Resend Code</Text>
+                  <Text style={[styles.resendActiveText, { color: colors.primary }]}>{t.booking.payment.resendCode}</Text>
                 </View>
               )}
             </Pressable>
@@ -451,7 +454,7 @@ export default function VerifyPhoneScreen() {
             <View style={[styles.resendDisabledBadge, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Ionicons name="time-outline" size={15} color={colors.mutedForeground} style={{ marginRight: 5 }} />
               <Text style={[styles.countdownText, { color: colors.mutedForeground }]}>
-                Resend code in <Text style={{ fontWeight: '700', color: colors.foreground }}>{remainingSeconds}s</Text>
+                {tx.resendInPrefix} <Text style={{ fontWeight: '700', color: colors.foreground }}>{remainingSeconds}s</Text>
               </Text>
             </View>
           )}
@@ -460,7 +463,7 @@ export default function VerifyPhoneScreen() {
         {/* Verify & Continue Button */}
         <View style={styles.footerSection}>
           <Button
-            label={isVerifying ? 'Verifying Code...' : 'Verify & Continue to Booking'}
+            label={isVerifying ? tx.verifying : tx.verifyContinue}
             onPress={() => handleVerify(code)}
             disabled={code.length !== OTP_LENGTH || isVerifying}
             loading={isVerifying}
@@ -471,7 +474,7 @@ export default function VerifyPhoneScreen() {
           <View style={styles.secureNote}>
             <MaterialCommunityIcons name="shield-check-outline" size={16} color={colors.mutedForeground} />
             <Text style={[styles.secureText, { color: colors.mutedForeground }]}>
-              Verified by Fundi Secure SMS Authentication
+              {tx.secureNote}
             </Text>
           </View>
         </View>

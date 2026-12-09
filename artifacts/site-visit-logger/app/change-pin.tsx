@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { PIN_LENGTH } from '@/constants/auth';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import { changePin } from '@/lib/auth-api';
 import { notify } from '@/lib/haptics';
@@ -22,6 +23,7 @@ type ChangeStage = 'current' | 'next' | 'confirm';
  */
 export default function ChangePinScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { account } = useAuth();
@@ -68,7 +70,7 @@ export default function ChangePinScreen() {
   const handleContinueNext = () => {
     if (next.length !== PIN_LENGTH) return;
     if (next === current) {
-      setError('Choose a PIN different from your current one.');
+      setError(t.home.pinMustDiffer);
       return;
     }
     setConfirm('');
@@ -76,16 +78,16 @@ export default function ChangePinScreen() {
   };
 
   const submit = async () => {
-    if (next !== confirm) return setError('The two new PINs do not match.');
-    if (next === current) return setError('Choose a PIN different from your current one.');
+    if (next !== confirm) return setError(t.home.newPinsMismatch);
+    if (next === current) return setError(t.home.pinMustDiffer);
     setBusy(true);
     setError('');
     try {
       await changePin(current, next);
       await notify('success');
-      setDone('Your PIN was changed. Use the new one next time you sign in.');
+      setDone(t.home.pinChanged);
     } catch (problem) {
-      setError(problem instanceof Error && problem.message ? problem.message : 'We could not change your PIN. Try again.');
+      setError(problem instanceof Error && problem.message ? problem.message : t.home.couldNotChangePin);
       setCurrent('');
       setNext('');
       setConfirm('');
@@ -99,11 +101,11 @@ export default function ChangePinScreen() {
   if (done) {
     return (
       <StageScreen
-        eyebrow="Security"
-        title="PIN updated"
+        eyebrow={t.securitySection}
+        title={t.home.pinUpdated}
         subtitle={done}
         onBack={goBack}
-        footer={<Button label="Back to settings" onPress={goBack} testID="pin-done-button" />}
+        footer={<Button label={t.home.backToSettings} onPress={goBack} testID="pin-done-button" />}
       >
         <View />
       </StageScreen>
@@ -113,14 +115,14 @@ export default function ChangePinScreen() {
   if (mode === 'reset') {
     return (
       <StageScreen
-        eyebrow="Security"
-        title="Reset your PIN"
-        subtitle="We'll text a code to your phone. Enter it with a new PIN. Any other device signed in to this account will be signed out."
+        eyebrow={t.securitySection}
+        title={t.home.resetPinTitle}
+        subtitle={t.home.resetPinSubtitle}
         onBack={() => (initialMode === 'reset' ? goBack() : setMode('change'))}
       >
         <PinResetFlow
           phone={account.phone}
-          onDone={() => setDone('Your PIN was reset. Use the new one next time you sign in.')}
+          onDone={() => setDone(t.home.pinReset)}
         />
       </StageScreen>
     );
@@ -145,7 +147,7 @@ export default function ChangePinScreen() {
       <View style={styles.topBar}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t.home.back}
           onPress={handleBack}
           hitSlop={12}
           style={({ pressed }) => [styles.backBtn, { opacity: pressed ? 0.6 : 1 }]}
@@ -159,10 +161,10 @@ export default function ChangePinScreen() {
           <>
             <View style={styles.main}>
               <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
-                Enter current PIN
+                {t.home.enterCurrentPin}
               </Text>
               <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-                Enter your current {PIN_LENGTH}-digit PIN to continue.
+                {t.home.enterCurrentPinSubtitle(PIN_LENGTH)}
               </Text>
 
               <PinField
@@ -184,7 +186,7 @@ export default function ChangePinScreen() {
                 hitSlop={10}
                 style={({ pressed }) => [styles.forgotRow, { opacity: pressed ? 0.7 : 1 }]}
               >
-                <Text style={[styles.forgotText, { color: colors.primary }]}>Forgot PIN?</Text>
+                <Text style={[styles.forgotText, { color: colors.primary }]}>{t.forgotPin}</Text>
               </Pressable>
 
               {error ? (
@@ -197,7 +199,7 @@ export default function ChangePinScreen() {
             <View style={styles.footer}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Continue"
+                accessibilityLabel={t.continue}
                 disabled={!currentReady}
                 onPress={handleContinueCurrent}
                 style={({ pressed }) => [
@@ -208,7 +210,7 @@ export default function ChangePinScreen() {
                   },
                 ]}
               >
-                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>Continue</Text>
+                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
               </Pressable>
             </View>
           </>
@@ -216,10 +218,10 @@ export default function ChangePinScreen() {
           <>
             <View style={styles.main}>
               <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
-                Create new PIN
+                {t.home.createNewPin}
               </Text>
               <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-                Choose a new {PIN_LENGTH}-digit PIN for your account.
+                {t.home.createNewPinSubtitle(PIN_LENGTH)}
               </Text>
 
               <PinField
@@ -241,7 +243,7 @@ export default function ChangePinScreen() {
             <View style={styles.footer}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Continue"
+                accessibilityLabel={t.continue}
                 disabled={!nextReady}
                 onPress={handleContinueNext}
                 style={({ pressed }) => [
@@ -252,7 +254,7 @@ export default function ChangePinScreen() {
                   },
                 ]}
               >
-                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>Continue</Text>
+                <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.continue}</Text>
               </Pressable>
             </View>
           </>
@@ -260,10 +262,10 @@ export default function ChangePinScreen() {
           <>
             <View style={styles.main}>
               <Text accessibilityRole="header" style={[styles.title, { color: colors.foreground }]}>
-                Confirm new PIN
+                {t.home.confirmNewPin}
               </Text>
               <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-                Re-enter your new {PIN_LENGTH}-digit PIN to confirm.
+                {t.home.confirmNewPinSubtitle(PIN_LENGTH)}
               </Text>
 
               <PinField
@@ -272,7 +274,7 @@ export default function ChangePinScreen() {
                   setConfirm(value);
                   setError('');
                 }}
-                error={pinMismatch ? 'PINs do not match' : undefined}
+                error={pinMismatch ? t.pinsMismatch : undefined}
                 testID="change-pin-confirm"
               />
 
@@ -286,7 +288,7 @@ export default function ChangePinScreen() {
             <View style={styles.footer}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Save new PIN"
+                accessibilityLabel={t.home.saveNewPin}
                 testID="change-pin-submit"
                 disabled={!confirmReady || busy}
                 onPress={() => void submit()}
@@ -301,7 +303,7 @@ export default function ChangePinScreen() {
                 {busy ? (
                   <ActivityIndicator size="small" color={colors.primaryForeground} />
                 ) : (
-                  <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>Save new PIN</Text>
+                  <Text style={[styles.primaryText, { color: colors.primaryForeground }]}>{t.home.saveNewPin}</Text>
                 )}
               </Pressable>
             </View>

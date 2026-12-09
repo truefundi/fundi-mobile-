@@ -10,6 +10,7 @@ import { shortDate } from '@/components/jobs/JobListItem';
 import type { Job } from '@/constants/jobs';
 import { useFundi } from '@/context/FundiContext';
 import { useNotifications, type NotificationGroup } from '@/context/NotificationContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useWork } from '@/context/WorkContext';
 import { useColors } from '@/hooks/useColors';
 import { getServiceIcon } from '@/lib/categories-api';
@@ -41,6 +42,7 @@ const KIND_ICON: Record<NotificationKind, keyof typeof Ionicons.glyphMap> = {
  */
 export default function NotificationsScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { groups, unreadCount, isHydrated, loadError, refresh, markGroupRead, markAllRead } = useNotifications();
@@ -83,10 +85,10 @@ export default function NotificationsScreen() {
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <View style={[styles.header, { paddingTop: Platform.OS === 'web' ? 18 : insets.top + 8 }]}>
         <BackButton onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} testID="notifications-back-button" />
-        <Text style={[styles.title, { color: colors.foreground }]}>Notifications</Text>
+        <Text style={[styles.title, { color: colors.foreground }]}>{t.notifications}</Text>
         {unreadCount > 0 ? (
           <Pressable accessibilityRole="button" onPress={markAllRead} hitSlop={8} testID="notifications-mark-all-read">
-            <Text style={[styles.markAll, { color: colors.primary }]}>Mark all read</Text>
+            <Text style={[styles.markAll, { color: colors.primary }]}>{t.home.markAllRead}</Text>
           </Pressable>
         ) : (
           <View style={styles.headerSpacer} />
@@ -99,33 +101,33 @@ export default function NotificationsScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={colors.primary} />}
       >
         {!isHydrated ? (
-          <LoadingState label="Loading notifications…" />
+          <LoadingState label={t.home.loadingNotifications} />
         ) : groups.length === 0 ? (
           loadError ? (
             <EmptyState
               icon="wifi-off"
-              title="Couldn't load notifications"
+              title={t.home.couldntLoadNotificationsTitle}
               text={loadError}
-              action={{ label: 'Try again', onPress: () => void refresh() }}
+              action={{ label: t.tryAgain, onPress: () => void refresh() }}
             />
           ) : (
             <EmptyState
               icon="bell"
-              title="You're all caught up"
-              text="Updates about your requests, prices and jobs will appear here."
+              title={t.home.allCaughtUp}
+              text={t.home.allCaughtUpText}
             />
           )
         ) : (
           <>
             {fresh.length > 0 ? (
-              <Section title="New" groups={fresh} jobById={jobById} onOpen={open} />
+              <Section title={t.home.newSection} groups={fresh} jobById={jobById} onOpen={open} />
             ) : (
               <View style={[styles.caughtUp, { backgroundColor: colors.secondary }]}>
                 <Ionicons name="checkmark-circle" size={18} color={colors.success} />
-                <Text style={[styles.caughtUpText, { color: colors.foreground }]}>You're all caught up.</Text>
+                <Text style={[styles.caughtUpText, { color: colors.foreground }]}>{t.home.allCaughtUpLine}</Text>
               </View>
             )}
-            {earlier.length > 0 ? <Section title="Earlier" groups={earlier} jobById={jobById} onOpen={open} /> : null}
+            {earlier.length > 0 ? <Section title={t.home.earlierSection} groups={earlier} jobById={jobById} onOpen={open} /> : null}
           </>
         )}
       </ScrollView>
@@ -175,9 +177,10 @@ function NotificationRow({
   onPress: () => void;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const { latest } = group;
   const unread = group.unread > 0;
-  const heading = job?.service ?? (group.jobId ? 'Your job' : latest.title);
+  const heading = job?.service ?? (group.jobId ? t.home.yourJob : latest.title);
   const line = group.jobId ? latest.title : latest.body;
   const detail = group.jobId ? latest.body : null;
   const more = group.items.length - 1;
@@ -227,7 +230,7 @@ function NotificationRow({
         ) : null}
         {more > 0 ? (
           <Text style={[styles.more, { color: colors.mutedForeground }]}>
-            {group.unread > 1 ? `${group.unread} new updates` : `+${more} earlier update${more === 1 ? '' : 's'}`}
+            {group.unread > 1 ? t.home.newUpdates(group.unread) : t.home.earlierUpdates(more)}
           </Text>
         ) : null}
       </View>

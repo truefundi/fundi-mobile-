@@ -63,7 +63,7 @@ export default function ActivityScreen() {
 function ClientJobs() {
   const router = useRouter();
   const colors = useColors();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { jobs, isHydrated, refreshJobs, deleteUnacceptedRequest } = useFundi();
   // Requests move on elsewhere (a technician accepts, a payment is confirmed,
   // a job is cancelled from its chat): show where each one is now.
@@ -90,7 +90,9 @@ function ClientJobs() {
         .sort((a, b) => Number(b.summary.yourTurn) - Number(a.summary.yourTurn) || newestFirst(a.job, b.job)),
       history: rows.filter((row) => !row.summary.ongoing).sort((a, b) => newestFirst(a.job, b.job)),
     };
-  }, [jobs]);
+    // The summaries are worded in the current language.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobs, language]);
 
   const open = (job: Job) => openClientJob(router, job);
 
@@ -103,8 +105,8 @@ function ClientJobs() {
         value={tab}
         onChange={setTab}
         options={[
-          { value: 'Ongoing', count: ongoing.length },
-          { value: 'History', count: history.length },
+          { value: 'Ongoing', count: ongoing.length, label: t.ongoingTab },
+          { value: 'History', count: history.length, label: t.historyTab },
         ]}
       />
 
@@ -130,7 +132,7 @@ function ClientJobs() {
       ) : (
         <View style={styles.list}>
           {tab === 'Ongoing' && waitingOnYou > 0 ? (
-            <SectionNote text={waitingOnYou === 1 ? '1 service needs you' : `${waitingOnYou} services need you`} />
+            <SectionNote text={t.job.list.servicesNeedYou(waitingOnYou)} />
           ) : null}
           {rows.map(({ job, summary }) => {
             const dispute = getDisputeForJob(job.id);
@@ -138,7 +140,7 @@ function ClientJobs() {
               <JobListItem
                 key={job.id}
                 service={job.service}
-                summary={tab === 'History' && isTerminated(job.status) ? { ...summary, hint: `${summary.hint} Tap to book again.` } : summary}
+                summary={tab === 'History' && isTerminated(job.status) ? { ...summary, hint: t.job.list.tapToBookAgain(summary.hint) } : summary}
                 person={job.technician ? { name: job.technician.name, avatarUrl: job.technician.avatarUrl } : null}
                 location={job.locationLabel}
                 at={lastActive(job)}
@@ -164,7 +166,7 @@ function ClientJobs() {
                     >
                       <Feather name="shield" size={9} color={colors.primary} />
                       <Text style={{ fontFamily: 'Inter_700Bold', fontSize: 10, color: colors.primary }}>
-                        Dispute: {dispute.status.replace('_', ' ')}
+                        {t.job.dispute.statusBadge(t.job.dispute.status[dispute.status] ?? dispute.status.replace('_', ' '))}
                       </Text>
                     </Pressable>
                   ) : null
@@ -174,7 +176,7 @@ function ClientJobs() {
                     {['REQUESTED', 'MATCHING', 'OFFERED', 'SEARCHING_DISPATCH'].includes(job.status) ? (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel="Delete unaccepted request"
+                        accessibilityLabel={t.job.deleteUnacceptedRequest}
                         testID={`delete-request-${job.id}`}
                         onPress={(e) => {
                           e.stopPropagation();
@@ -185,7 +187,7 @@ function ClientJobs() {
                       >
                         <Feather name="trash-2" size={11} color={colors.destructive} />
                         <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.destructive }}>
-                          Delete request
+                          {t.job.deleteRequest}
                         </Text>
                       </Pressable>
                     ) : <View />}
@@ -207,7 +209,7 @@ function ClientJobs() {
                       >
                         <Feather name="shield" size={11} color={colors.primary} />
                         <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.primary }}>
-                          {dispute ? 'View Dispute' : 'Report Disagreement'}
+                          {dispute ? t.job.viewDispute : t.job.reportDisagreement}
                         </Text>
                       </Pressable>
                     ) : null}
@@ -222,8 +224,8 @@ function ClientJobs() {
 
       <ConfirmDialog
         visible={Boolean(deletingRequest)}
-        title="Delete this request?"
-        message="You can delete it only before a technician accepts. This action cannot be undone."
+        title={t.job.deleteRequestTitle}
+        message={t.job.deleteRequestMessage}
         confirmLabel="Delete request"
         destructive
         busy={isDeletingRequest}
@@ -238,7 +240,7 @@ function ClientJobs() {
             .then(() => setDeletingRequest(null))
             .catch((error: unknown) => {
               setDeleteRequestError(
-                error instanceof Error ? error.message : 'The request could not be deleted.',
+                error instanceof Error ? error.message : t.job.deleteRequestFailed,
               );
               setDeletingRequest(null);
             })
@@ -254,11 +256,11 @@ function ClientJobs() {
           jobReference={disputeReportJob.reference}
           service={disputeReportJob.service}
           role="client"
-          submitterName={account?.name || 'Client'}
+          submitterName={account?.name || t.job.client}
           submitterPhone={account?.phone || ''}
-          clientName={account?.name || 'Client'}
+          clientName={account?.name || t.job.client}
           clientPhone={account?.phone || ''}
-          technicianName={disputeReportJob.technician?.name || 'Assigned Technician'}
+          technicianName={disputeReportJob.technician?.name || t.job.assignedTechnician}
           technicianPhone={disputeReportJob.technician?.phone || ''}
           agreedPrice={disputeReportJob.agreedPrice}
           existingDispute={getDisputeForJob(disputeReportJob.id)}

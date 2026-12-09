@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, type TextStyle } from 'react-native';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 type Props = {
@@ -14,14 +15,15 @@ type Props = {
 /** The label above a form field, with the same required/optional marks on every form. */
 export function FieldLabel({ label, required, optional, style }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   return (
     <Text
-      accessibilityLabel={required ? `${label}, required` : optional ? `${label}, optional` : label}
+      accessibilityLabel={required ? t.common.fieldRequired(label) : optional ? t.common.fieldOptional(label) : label}
       style={[styles.label, { color: colors.foreground }, style]}
     >
       {label}
       {required ? <Text style={{ color: colors.destructive }}> *</Text> : null}
-      {optional ? <Text style={[styles.optional, { color: colors.mutedForeground }]}> (optional)</Text> : null}
+      {optional ? <Text style={[styles.optional, { color: colors.mutedForeground }]}> {t.common.optionalMark}</Text> : null}
     </Text>
   );
 }

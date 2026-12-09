@@ -8,6 +8,7 @@ import {
   type SubmitPaymentClaimInput,
 } from '@/lib/payments-api';
 import { formatBookingFee } from '@/constants/jobs';
+import { tr } from '@/i18n';
 
 const POLL_MS = 10_000;
 const storageKey = (requestId: string) => `fundi.paymentClaim.${requestId}`;
@@ -95,9 +96,9 @@ export function usePaymentClaim(requestId: string | undefined) {
         if (err instanceof ApiRequestError && typeof err.details?.expectedAmount === 'number') {
           const expected = err.details.expectedAmount;
           setExpectedAmount(expected);
-          setError(`The booking fee is now ${formatBookingFee(expected)}. Check what you paid, then tap "I have paid" again.`);
+          setError(tr().booking.hooks.feeChanged(formatBookingFee(expected)));
         } else {
-          setError(err instanceof Error ? err.message : 'Your payment could not be reported. Please try again.');
+          setError(err instanceof Error ? err.message : tr().booking.payment.reportFailed);
         }
         return null;
       } finally {

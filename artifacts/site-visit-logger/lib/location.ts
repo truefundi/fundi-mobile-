@@ -1,4 +1,5 @@
 import { Linking, Platform } from 'react-native';
+import { tr } from '@/i18n';
 
 export type Coordinates = {
   latitude: number;
@@ -97,9 +98,9 @@ export function distanceMeters(from: unknown, to: unknown): number | null {
 
 export function formatDistance(meters: number | null): string | null {
   if (meters === null || !Number.isFinite(meters) || meters < 0) return null;
-  if (meters < 1_000) return `${Math.round(meters)} m away`;
+  if (meters < 1_000) return tr().common.distanceMeters(Math.round(meters));
   const kilometers = meters / 1_000;
-  return `${Number(kilometers.toFixed(1))} km away`;
+  return tr().common.distanceKm(String(Number(kilometers.toFixed(1))));
 }
 
 export function googleMapsUrl(value: unknown): string | null {

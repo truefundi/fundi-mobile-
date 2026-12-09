@@ -7,6 +7,7 @@
  */
 import type { Coordinates } from '@/lib/location';
 import { DEFAULT_BOOKING_FEE, getServiceBookingFee } from '@/constants/services';
+import { tr } from '@/i18n';
 
 export { getServiceBookingFee };
 
@@ -66,35 +67,18 @@ export type RequestLifecycleStatus =
   | 'COOPERATION_CONFIRMED'
   | 'ACTIVE' | 'IN_PROGRESS';
 
-/** Customer-facing wording for each status. */
-export const STATUS_LABEL: Record<JobStatus, string> = {
-  REQUESTED: 'Request sent',
-  MATCHING: 'Choose a technician',
-  SEARCHING_DISPATCH: 'Dispatching technician',
-  OFFERED: 'Technician found',
-  ACCEPTED: 'Request accepted',
-  PAYMENT_PENDING: 'Booking fee pending',
-  PAID: 'Booking fee paid · chat ready',
-  VISIT_PAID: 'Booking fee paid · chat ready',
-  DISPATCHED: 'Technician dispatched',
-  NEGOTIATING: 'Price negotiation',
-  COOPERATION_CONFIRMED: 'Cooperation confirmed',
-  ACTIVE: 'Active', IN_PROGRESS: 'In Progress',
-  EN_ROUTE: 'On the way',
-  ARRIVED: 'Technician arrived',
-  DIAGNOSING: 'Diagnosing',
-  DIAGNOSIS_COMPLETE: 'Diagnosis complete',
-  QUOTE_PENDING: 'Quote awaiting approval',
-  QUOTE_APPROVED: 'Quote approved',
-  REPAIR_IN_PROGRESS: 'Repair in progress',
-  ADDITIONAL_APPROVAL_REQUIRED: 'Extra work needs approval',
-  REPAIR_COMPLETED: 'Repair completed',
-  PAYMENT_REPORTED: 'Payment recorded',
-  COMPLETED: 'Completed',
-  CANCELLED: 'Cancelled',
-  DECLINED: 'Declined',
-  DISPUTED: 'Disputed',
-};
+/** Customer-facing wording for a status, in the current language. */
+export function statusLabel(status: JobStatus): string {
+  return tr().job.status[status] ?? status;
+}
+
+/**
+ * Customer-facing wording for each status. Each lookup reads the current
+ * language; prefer statusLabel(status) in new code.
+ */
+export const STATUS_LABEL: Record<JobStatus, string> = new Proxy({} as Record<JobStatus, string>, {
+  get: (_target, key) => (typeof key === 'string' ? statusLabel(key as JobStatus) : undefined),
+});
 
 /** Which palette token a status badge should use. */
 export type StatusTone = 'progress' | 'action' | 'success' | 'danger';
@@ -303,7 +287,17 @@ export function formatSchedule(iso: string): string {
 
 /** Urgency as the customer reads it, with the booked time for a scheduled visit. */
 export function urgencyText(job: Pick<Job, 'urgency' | 'scheduledFor'>): string {
-  return job.urgency === 'Schedule' && job.scheduledFor ? `Schedule · ${formatSchedule(job.scheduledFor)}` : job.urgency;
+  const texts = tr().job;
+  return job.urgency === 'Schedule' && job.scheduledFor
+    ? texts.scheduledFor(formatSchedule(job.scheduledFor))
+    : texts.urgency[job.urgency] ?? job.urgency;
+}
+
+/** How a repair balance was settled, as shown to the customer. */
+export function settlementMethodLabel(method?: SettlementMethod): string {
+  if (!method) return '—';
+  const labels = tr().job.settlementMethod;
+  return method === 'Mobile Money' ? labels.MobileMoney : labels[method] ?? method;
 }
 
 export function quoteSubtotal(quote: Quote): number {

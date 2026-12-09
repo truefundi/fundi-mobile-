@@ -42,6 +42,7 @@ import { inferUploadMimeType } from '@/constants/uploads';
 import { fetchCustomerJob, fetchJobPhoneStatus } from '@/lib/jobs-api';
 import { TechnicianCard } from '@/components/ui/TechnicianCard';
 import { ApiRequestError } from '@/lib/api';
+import { useLanguage } from '@/context/LanguageContext';
 
 /** Local request media as upload parts for the job create call. */
 function requestMediaParts(uris: Array<string | undefined>, kind: 'photo' | 'video') {
@@ -66,6 +67,8 @@ type PaymentSource =
 
 export default function CheckoutPaymentScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
+  const tx = t.booking.payment;
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { account, adoptVerifiedPhone } = useAuth();
@@ -236,7 +239,7 @@ export default function CheckoutPaymentScreen() {
   const handlePay = async (source: PaymentSource) => {
     sourceRef.current = source;
     if (!params.requestId && !job?.id) {
-      setPaymentError('Request reference is missing. Please go back and try again.');
+      setPaymentError(tx.missingReference);
       return;
     }
 
@@ -260,7 +263,7 @@ export default function CheckoutPaymentScreen() {
       }
       if (!phoneNumber.trim()) {
         setIsProcessing(false);
-        setPaymentError('Enter a phone number so we can verify it before your first booking.');
+        setPaymentError(tx.phoneNeededFirstBooking);
         return;
       }
 
@@ -271,7 +274,7 @@ export default function CheckoutPaymentScreen() {
       setShowOtpModal(true);
     } catch (err) {
       setIsProcessing(false);
-      setPaymentError(err instanceof Error ? err.message : 'Could not check phone verification.');
+      setPaymentError(err instanceof Error ? err.message : tx.phoneCheckFailed);
     }
   };
 
@@ -282,7 +285,7 @@ export default function CheckoutPaymentScreen() {
     try {
       const verifyRes = await verifyPhoneOtp(phoneVerificationId, otpCode.trim());
       if (!verifyRes.verified) {
-        throw new Error('Code verification failed. Check the code and try again.');
+        throw new Error(tx.codeFailed);
       }
       if (verifyRes.phoneNumber) {
         await adoptVerifiedPhone(verifyRes.phoneNumber);
@@ -291,7 +294,7 @@ export default function CheckoutPaymentScreen() {
       setShowOtpModal(false);
       await executeBookingAndCreateJob(phoneVerificationId);
     } catch (err) {
-      setOtpError(err instanceof Error ? err.message : 'Invalid verification code.');
+      setOtpError(err instanceof Error ? err.message : tx.invalidCode);
     } finally {
       setIsVerifyingOtp(false);
     }
@@ -311,7 +314,7 @@ export default function CheckoutPaymentScreen() {
     const description = (job?.problem || '').trim();
     if (description.length < 10) {
       setIsProcessing(false);
-      setPaymentError('Describe the problem in at least 10 characters. Go back and edit the request, then pay.');
+      setPaymentError(tx.problemTooShort);
       return;
     }
 
@@ -362,10 +365,10 @@ export default function CheckoutPaymentScreen() {
           await proposeTechnicianToJob(createdBackendJob.id, techId);
         } catch (propErr) {
           proposalError =
-            propErr instanceof Error ? propErr.message : 'The request could not be sent to this technician.';
+            propErr instanceof Error ? propErr.message : tx.proposalFailed;
         }
       } else if (job?.type !== 'SOS') {
-        proposalError = 'No technician was selected for this request.';
+        proposalError = tx.noTechnicianSelected;
       }
 
       // 4. Update local state and show payment success, then continue in the chat.
@@ -394,7 +397,7 @@ export default function CheckoutPaymentScreen() {
         openPaidChat(router, { id: existingJobId, requestId: existingJobId });
         return;
       }
-      setPaymentError(err instanceof Error ? err.message : 'Payment or job creation failed. Please retry.');
+      setPaymentError(err instanceof Error ? err.message : tx.paymentFailed);
     }
   };
 
@@ -426,10 +429,10 @@ export default function CheckoutPaymentScreen() {
         return;
       }
       if (existing.status !== 'OPEN') {
-        throw new Error('This paid request is no longer open for technician dispatch.');
+        throw new Error(tx.requestNotOpen);
       }
       if (!selectedTechnicianId) {
-        throw new Error('Your payment is approved, but no technician is selected for this request.');
+        throw new Error(tx.approvedNoTechnician);
       }
 
       await proposeTechnicianToJob(existing.id, selectedTechnicianId);
@@ -442,7 +445,7 @@ export default function CheckoutPaymentScreen() {
       });
     } catch (error) {
       setPaymentError(
-        error instanceof Error ? error.message : 'The approved request could not be sent. Please retry.',
+        error instanceof Error ? error.message : tx.approvedSendFailed,
       );
     } finally {
       setIsProcessing(false);
@@ -454,23 +457,23 @@ export default function CheckoutPaymentScreen() {
     setPaymentError(null);
     const payer = paymentReference.trim();
     if (!paymentMethods.methods.some((method) => method.method === payMethod)) {
-      setPaymentError('No enabled payment method is available. Refresh and try again later.');
+      setPaymentError(tx.noMethod);
       return;
     }
     if (payer.length < 2) {
       setPaymentError(
         isMobileMoneyMethod
-          ? 'Enter the phone number or transaction reference for your payment.'
-          : 'Enter the transaction reference for your payment.',
+          ? tx.enterPhoneOrReference
+          : tx.enterReference,
       );
       return;
     }
     if (!phoneNumber.trim()) {
-      setPaymentError('Enter a phone number so we can verify it before sending your request.');
+      setPaymentError(tx.phoneNeededSend);
       return;
     }
     if (!account?.phone?.trim()) {
-      setPaymentError('Add a phone number to your account before reporting a payment. Admin approval requires an account phone number.');
+      setPaymentError(tx.accountPhoneNeeded);
       return;
     }
     try {
@@ -486,7 +489,7 @@ export default function CheckoutPaymentScreen() {
         paymentNumber: payer,
       });
     } catch (err) {
-      setPaymentError(err instanceof Error ? err.message : 'Your payment could not be reported. Please try again.');
+      setPaymentError(err instanceof Error ? err.message : tx.reportFailed);
     }
   };
 
@@ -603,7 +606,7 @@ export default function CheckoutPaymentScreen() {
         ]}
       >
         <BackButton onPress={handleCancel} />
-        <Text style={[styles.titleTop, { color: colors.foreground }]}>Pay booking fee</Text>
+        <Text style={[styles.titleTop, { color: colors.foreground }]}>{tx.title}</Text>
         <View style={{ width: 34 }} />
       </View>
 
@@ -617,7 +620,7 @@ export default function CheckoutPaymentScreen() {
         {/* Who is being booked, so this one screen covers review and payment. */}
         {job?.technician ? (
           <View style={styles.bookingWith}>
-            <TechnicianCard requestId={job.id} technician={job.technician} compact caption={`Booking for ${targetService ?? 'your request'}`} />
+            <TechnicianCard requestId={job.id} technician={job.technician} compact caption={tx.bookingFor(targetService ?? tx.yourRequest)} />
             {paymentClaim.claim ? null : (
               <Pressable
                 accessibilityRole="button"
@@ -627,7 +630,7 @@ export default function CheckoutPaymentScreen() {
                 testID="payment-change-technician"
               >
                 <Ionicons name="swap-horizontal" size={14} color={colors.primary} />
-                <Text style={[styles.changeLinkText, { color: colors.primary }]}>Change technician</Text>
+                <Text style={[styles.changeLinkText, { color: colors.primary }]}>{tx.changeTechnician}</Text>
               </Pressable>
             )}
           </View>
@@ -636,13 +639,13 @@ export default function CheckoutPaymentScreen() {
         {/* Amount Summary Banner */}
         <SectionCard emphasis>
           <Text style={[styles.amountLabel, { color: colors.primaryForeground }]}>
-            BOOKING FEE
+            {tx.bookingFee}
           </Text>
           <Text style={[styles.amountValue, { color: colors.primaryForeground }]}>
             {formatBookingFee(bookingAmount, bookingCurrency)}
           </Text>
           <Text style={[styles.amountDesc, { color: colors.secondary }]}>
-            Opens technician chat · Not the repair price
+            {tx.feeNote}
           </Text>
           <PriceBreakdown quote={quote} onEmphasis testID="payment-breakdown" />
         </SectionCard>
@@ -654,15 +657,15 @@ export default function CheckoutPaymentScreen() {
           style={styles.termsToggle}
           testID="booking-fee-terms-toggle"
         >
-          <Text style={[styles.termsToggleText, { color: colors.primary }]}>How it works</Text>
+          <Text style={[styles.termsToggleText, { color: colors.primary }]}>{tx.howItWorks}</Text>
           <Ionicons name={showTerms ? 'chevron-up' : 'chevron-down'} size={15} color={colors.primary} />
         </Pressable>
         {showTerms ? (
         <View style={[styles.termsCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {[
-            { icon: 'time-outline' as const, text: 'Valid for 7 days from payment.' },
-            { icon: 'swap-horizontal-outline' as const, text: 'Reusable with another technician if declined.' },
-            { icon: 'chatbubbles-outline' as const, text: 'Agree on the final repair price directly in chat.' },
+            { icon: 'time-outline' as const, text: tx.termValid },
+            { icon: 'swap-horizontal-outline' as const, text: tx.termReusable },
+            { icon: 'chatbubbles-outline' as const, text: tx.termAgree },
           ].map((term) => (
             <View key={term.text} style={styles.termRow}>
               <Ionicons name={term.icon} size={16} color={colors.primary} />
@@ -681,7 +684,7 @@ export default function CheckoutPaymentScreen() {
             tone="success"
             icon="checkmark-circle-outline"
             testID="unused-payment-notice"
-            text={`Unused ${formatBookingFee(unusedPayment.amount, unusedPayment.currency)} payment found for ${unusedPayment.service}. Tap below to send without paying again.`}
+            text={tx.unusedFound(formatBookingFee(unusedPayment.amount, unusedPayment.currency), unusedPayment.service)}
           />
         ) : null}
 
@@ -701,7 +704,7 @@ export default function CheckoutPaymentScreen() {
 
         {/* Payment Methods */}
         <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Choose how to pay</Text>
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>{tx.chooseHowToPay}</Text>
         </View>
         <PayByCode
           method={payMethod}
@@ -737,7 +740,7 @@ export default function CheckoutPaymentScreen() {
         >
           {unusedPayment ? (
             <Button
-              label="Send request"
+              label={tx.sendRequest}
               icon="send"
               onPress={payWithUnused}
               loading={isProcessing}
@@ -746,7 +749,7 @@ export default function CheckoutPaymentScreen() {
             />
           ) : (
             <Button
-              label={`I have paid ${formatBookingFee(bookingAmount, bookingCurrency)}`}
+              label={tx.iHavePaid(formatBookingFee(bookingAmount, bookingCurrency))}
               icon="checkmark-done"
               onPress={() => void handleReportPaid()}
               loading={paymentClaim.submitting}
@@ -779,9 +782,9 @@ export default function CheckoutPaymentScreen() {
             <View style={[styles.successIconCircle, { backgroundColor: colors.primary + '18' }]}>
               <Ionicons name="shield-checkmark" size={32} color={colors.primary} />
             </View>
-            <Text style={[styles.modalTitle, { color: colors.foreground }]}>Verify Phone Number</Text>
+            <Text style={[styles.modalTitle, { color: colors.foreground }]}>{tx.verifyPhoneTitle}</Text>
             <Text style={[styles.modalDesc, { color: colors.mutedForeground }]}>
-              Enter the 6-digit code we sent to your phone to confirm this request.
+              {tx.verifyPhoneText}
             </Text>
             {developmentOtp ? (
               <View
@@ -839,7 +842,7 @@ export default function CheckoutPaymentScreen() {
                       setDevelopmentOtp(res.developmentOtp);
                       setOtpSentAt(new Date().toISOString());
                     } catch (e: any) {
-                      setOtpError(e?.message || 'Failed to resend verification code.');
+                      setOtpError(e?.message || tx.resendFailed);
                     } finally {
                       setIsResendingOtp(false);
                     }
@@ -847,19 +850,19 @@ export default function CheckoutPaymentScreen() {
                   disabled={isResendingOtp}
                 >
                   <Text style={{ color: colors.primary, fontWeight: '600', fontSize: 13 }}>
-                    {isResendingOtp ? 'Resending...' : 'Resend Code'}
+                    {isResendingOtp ? tx.resending : tx.resendCode}
                   </Text>
                 </Pressable>
               ) : (
                 <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
-                  Resend code in {resendSeconds}s
+                  {tx.resendIn(resendSeconds)}
                 </Text>
               )}
             </View>
 
             <View style={{ flexDirection: 'row', gap: 10, width: '100%', marginTop: 14 }}>
               <Button
-                label="Cancel"
+                label={t.booking.cancel}
                 variant="outline"
                 size="small"
                 style={{ flex: 1 }}
@@ -870,7 +873,7 @@ export default function CheckoutPaymentScreen() {
                 }}
               />
               <Button
-                label="Verify & send"
+                label={tx.verifyAndSend}
                 size="small"
                 loading={isVerifyingOtp}
                 disabled={otpCode.trim().length < 6}
@@ -887,9 +890,9 @@ export default function CheckoutPaymentScreen() {
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <ActivityIndicator size="large" color={colors.primary} />
-            <Text style={[styles.modalTitle, { color: colors.foreground }]}>Booking your request</Text>
+            <Text style={[styles.modalTitle, { color: colors.foreground }]}>{tx.bookingTitle}</Text>
             <Text style={[styles.modalDesc, { color: colors.mutedForeground }]}>
-              Sending your request to the technician…
+              {tx.bookingText}
             </Text>
           </View>
         </View>
@@ -902,14 +905,14 @@ export default function CheckoutPaymentScreen() {
             <View style={[styles.successIconCircle, { backgroundColor: colors.success + '20' }]}>
               <Ionicons name="checkmark-sharp" size={36} color={colors.success} />
             </View>
-            <Text style={[styles.modalTitle, { color: colors.foreground }]}>Payment Confirmed!</Text>
+            <Text style={[styles.modalTitle, { color: colors.foreground }]}>{tx.confirmedTitle}</Text>
             <Text style={[styles.modalDesc, { color: colors.mutedForeground }]}>
-              Booking Fee paid successfully. Ref: {transactionRef}
+              {tx.confirmedText(transactionRef)}
             </Text>
             <View style={[styles.redirectNotice, { backgroundColor: colors.primary + '14' }]}>
               <Ionicons name="chatbubbles" size={16} color={colors.primary} />
               <Text style={[styles.redirectText, { color: colors.primary }]}>
-                Opening technician chat session...
+                {tx.openingChat}
               </Text>
             </View>
           </View>

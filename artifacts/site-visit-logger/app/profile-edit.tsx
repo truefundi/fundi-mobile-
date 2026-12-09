@@ -20,6 +20,7 @@ import { LocationPicker } from '@/components/ui/LocationPicker';
 import type { MapCoordinates } from '@/components/ui/LocationPickerMap';
 import { nationalDigits, normaliseName, normalisePhone } from '@/constants/auth';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useWork } from '@/context/WorkContext';
 import { useColors } from '@/hooks/useColors';
 import {
@@ -32,6 +33,7 @@ type PaymentMethod = 'MOMO' | 'BANK_TRANSFER' | 'CASH' | 'OTHER';
 
 export default function ProfileEditScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { account, apiRequest, updateAccount, linkGoogleAccount } = useAuth();
@@ -94,7 +96,7 @@ export default function ProfileEditScreen() {
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        setError('Camera access is needed to take your profile selfie.');
+        setError(t.home.cameraForSelfie);
         return;
       }
       const result = await ImagePicker.launchCameraAsync({
@@ -109,7 +111,7 @@ export default function ProfileEditScreen() {
       if (!asset?.uri) return;
       setPictureFile(technicianUploadFile(asset, 'profile-selfie.jpg'));
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Could not capture your profile selfie.');
+      setError(problem instanceof Error ? problem.message : t.home.couldNotCaptureSelfie);
     }
   };
 
@@ -118,25 +120,23 @@ export default function ProfileEditScreen() {
     setGoogleLinkMessage('');
     const savedEmail = account?.email?.trim().toLowerCase();
     if (!savedEmail) {
-      setError('Save your Google email on the profile before linking it.');
+      setError(t.home.saveGoogleEmailFirst);
       return;
     }
     if (email.trim().toLowerCase() !== savedEmail) {
-      setError('Save your profile changes before linking the Google account.');
+      setError(t.home.saveChangesBeforeGoogle);
       return;
     }
 
     setIsLinkingGoogle(true);
     try {
       await linkGoogleAccount();
-      setGoogleLinkMessage(
-        'Google account linked. You can now sign in with Continue with Google.',
-      );
+      setGoogleLinkMessage(t.home.googleLinked);
     } catch (problem) {
       setError(
         problem instanceof Error
           ? problem.message
-          : 'Could not link the Google account.',
+          : t.home.couldNotLinkGoogle,
       );
     } finally {
       setIsLinkingGoogle(false);
@@ -148,12 +148,12 @@ export default function ProfileEditScreen() {
     setError('');
     const fullName = normaliseName(name);
     if (!fullName) {
-      setError('Enter your first and last name.');
+      setError(t.home.enterFirstLastName);
       return;
     }
     const phoneNumber = phone.trim() ? normalisePhone(phone) : undefined;
     if (phone.trim() && !phoneNumber) {
-      setError('Enter a valid Rwanda mobile number.');
+      setError(t.home.enterValidRwandaNumber);
       return;
     }
     setIsSaving(true);
@@ -185,9 +185,7 @@ export default function ProfileEditScreen() {
             setBaseLongitude(nextLongitude);
           } catch (failure) {
             throw new Error(
-              `Could not locate the entered base address. Choose a search result, use your current location, or select a map pin. ${
-                failure instanceof Error ? failure.message : ''
-              }`.trim(),
+              `${t.home.couldNotLocateBase} ${failure instanceof Error ? failure.message : ''}`.trim(),
             );
           }
         }
@@ -204,7 +202,7 @@ export default function ProfileEditScreen() {
       }
       router.back();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Your profile could not be updated.');
+      setError(failure instanceof Error ? failure.message : t.home.profileNotUpdated);
     } finally {
       setIsSaving(false);
     }
@@ -218,14 +216,14 @@ export default function ProfileEditScreen() {
       <View style={[styles.topBar, { paddingTop: Platform.OS === 'web' ? 67 : insets.top + 8 }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={t.home.goBack}
           testID="profile-edit-back"
           onPress={() => router.back()}
           style={styles.backButton}
         >
           <Feather name="arrow-left" size={21} color={colors.foreground} />
         </Pressable>
-        <Text style={[styles.topTitle, { color: colors.foreground }]}>Edit profile</Text>
+        <Text style={[styles.topTitle, { color: colors.foreground }]}>{t.editProfile}</Text>
         <View style={styles.backButton} />
       </View>
       <KeyboardAwareScrollViewCompat
@@ -235,26 +233,26 @@ export default function ProfileEditScreen() {
         }}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={[styles.title, { color: colors.foreground }]}>Your account details</Text>
+        <Text style={[styles.title, { color: colors.foreground }]}>{t.home.yourAccountDetails}</Text>
         <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-          Keep your contact information up to date so customers and Fundi can reach you.
+          {t.home.accountDetailsSubtitle}
         </Text>
 
-        <Text style={[styles.label, { color: colors.foreground }]}>Full name</Text>
+        <Text style={[styles.label, { color: colors.foreground }]}>{t.fullNamePlaceholder}</Text>
         <AppTextInput
-          accessibilityLabel="Full name"
+          accessibilityLabel={t.fullNamePlaceholder}
           testID="profile-edit-name"
           value={name}
           onChangeText={setName}
           autoCapitalize="words"
           autoComplete="name"
           textContentType="name"
-          placeholder="Your first and last name"
+          placeholder={t.home.firstLastPlaceholder}
           placeholderTextColor={colors.mutedForeground}
           style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
         />
 
-        <Text style={[styles.label, { color: colors.foreground }]}>Phone number (optional)</Text>
+        <Text style={[styles.label, { color: colors.foreground }]}>{t.home.phoneOptional}</Text>
         <PhoneField
           value={phone}
           onChange={setPhone}
@@ -262,12 +260,12 @@ export default function ProfileEditScreen() {
           testID="profile-edit-phone"
         />
         <Text style={[styles.helper, { color: colors.mutedForeground }]}>
-          You can add this later. It must be verified before booking a job or applying as a technician.
+          {t.home.phoneOptionalHelp}
         </Text>
 
-        <Text style={[styles.label, { color: colors.foreground }]}>Email address</Text>
+        <Text style={[styles.label, { color: colors.foreground }]}>{t.home.emailAddress}</Text>
         <AppTextInput
-          accessibilityLabel="Email address"
+          accessibilityLabel={t.home.emailAddress}
           testID="profile-edit-email"
           value={email}
           onChangeText={setEmail}
@@ -280,7 +278,7 @@ export default function ProfileEditScreen() {
           style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
         />
         <Text style={[styles.helper, { color: colors.mutedForeground }]}>
-          Email is optional. Leave it blank to remove the email currently on your account.
+          {t.home.emailHelp}
         </Text>
         <Pressable
           accessibilityRole="button"
@@ -301,7 +299,7 @@ export default function ProfileEditScreen() {
             <ActivityIndicator size="small" color={colors.primary} />
           ) : null}
           <Text style={[styles.googleLinkText, { color: colors.primary }]}>
-            {isLinkingGoogle ? 'Connecting Google…' : 'Connect Google sign-in'}
+            {isLinkingGoogle ? t.home.connectingGoogle : t.home.connectGoogle}
           </Text>
         </Pressable>
         {googleLinkMessage ? (
@@ -313,12 +311,12 @@ export default function ProfileEditScreen() {
         {technicianProfile ? (
           <>
             <Text style={[styles.sectionTitle, { color: colors.foreground }]}>
-              Technician profile
+              {t.home.technicianProfile}
             </Text>
-            <Text style={[styles.label, { color: colors.foreground }]}>Profile picture</Text>
+            <Text style={[styles.label, { color: colors.foreground }]}>{t.home.profilePicture}</Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Choose technician profile picture"
+              accessibilityLabel={t.home.chooseTechPictureA11y}
               testID="technician-profile-picture-picker"
               onPress={() => void choosePicture()}
               style={[styles.picturePicker, { backgroundColor: colors.card, borderColor: colors.border }]}
@@ -333,18 +331,18 @@ export default function ProfileEditScreen() {
                 <Feather name="user" size={22} color={colors.primary} />
               )}
               <Text style={[styles.pictureText, { color: colors.foreground }]}>
-                {pictureFile ? 'Selfie captured' : 'Take or update your selfie'}
+                {pictureFile ? t.home.selfieCaptured : t.home.takeSelfie}
               </Text>
               <Feather name="chevron-right" size={17} color={colors.mutedForeground} />
             </Pressable>
 
-            <Text style={[styles.label, { color: colors.foreground }]}>Gender</Text>
+            <Text style={[styles.label, { color: colors.foreground }]}>{t.home.gender}</Text>
             <View style={styles.choiceRow}>
               {([
-                ['FEMALE', 'Female'],
-                ['MALE', 'Male'],
-                ['NON_BINARY', 'Non-binary'],
-                ['PREFER_NOT_TO_SAY', 'Prefer not to say'],
+                ['FEMALE', t.home.female],
+                ['MALE', t.home.male],
+                ['NON_BINARY', t.home.nonBinary],
+                ['PREFER_NOT_TO_SAY', t.home.preferNotToSay],
               ] as const).map(([value, label]) => {
                 const selected = gender === value;
                 return (
@@ -383,24 +381,24 @@ export default function ProfileEditScreen() {
               }}
             />
 
-            <Text style={[styles.label, { color: colors.foreground }]}>Public location label</Text>
+            <Text style={[styles.label, { color: colors.foreground }]}>{t.home.publicLocationLabel}</Text>
             <AppTextInput
-              accessibilityLabel="Technician public location"
+              accessibilityLabel={t.home.publicLocationA11y}
               testID="technician-public-location"
               value={publicLocationLabel}
               onChangeText={setPublicLocationLabel}
-              placeholder="Area shown to customers"
+              placeholder={t.home.publicLocationPlaceholder}
               placeholderTextColor={colors.mutedForeground}
               style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
             />
 
-            <Text style={[styles.label, { color: colors.foreground }]}>Payout method</Text>
+            <Text style={[styles.label, { color: colors.foreground }]}>{t.home.payoutMethod}</Text>
             <View style={styles.choiceRow}>
               {([
-                ['MOMO', 'Mobile money'],
-                ['BANK_TRANSFER', 'Bank transfer'],
-                ['CASH', 'Cash'],
-                ['OTHER', 'Other'],
+                ['MOMO', t.home.mobileMoney],
+                ['BANK_TRANSFER', t.home.bankTransfer],
+                ['CASH', t.home.cash],
+                ['OTHER', t.home.other],
               ] as const).map(([value, label]) => {
                 const selected = paymentMethod === value;
                 return (
@@ -425,14 +423,14 @@ export default function ProfileEditScreen() {
               })}
             </View>
 
-            <Text style={[styles.label, { color: colors.foreground }]}>Payout phone or account number</Text>
+            <Text style={[styles.label, { color: colors.foreground }]}>{t.home.payoutNumber}</Text>
             <AppTextInput
-              accessibilityLabel="Payout phone or account number"
+              accessibilityLabel={t.home.payoutNumber}
               testID="technician-payout-number"
               value={paymentNumber}
               onChangeText={setPaymentNumber}
               keyboardType="phone-pad"
-              placeholder="Enter payout number"
+              placeholder={t.home.payoutNumberPlaceholder}
               placeholderTextColor={colors.mutedForeground}
               style={[styles.input, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
             />
@@ -455,7 +453,7 @@ export default function ProfileEditScreen() {
           {isSaving ? (
             <ActivityIndicator color={colors.primaryForeground} />
           ) : (
-            <Text style={[styles.saveText, { color: colors.primaryForeground }]}>Save changes</Text>
+            <Text style={[styles.saveText, { color: colors.primaryForeground }]}>{t.home.saveChanges}</Text>
           )}
         </Pressable>
       </KeyboardAwareScrollViewCompat>

@@ -3,6 +3,7 @@ import { ApiRequestError, apiRequest, apiUpload } from '@/lib/api';
 import { resolveRequestMediaUri } from '@/lib/requestMedia';
 import { cleanAndNormalizePhone } from '@/lib/auth-api';
 import type { RequestType } from '@/constants/jobs';
+import { tr } from '@/i18n';
 
 export interface BackendJobMedia {
   id: string;
@@ -293,7 +294,7 @@ async function appendUploadFile(
   }
   const resolved = await resolveRequestMediaUri(file.uri);
   const response = await fetch(resolved);
-  if (!response.ok) throw new Error('An attachment could not be read. Remove it and attach it again.');
+  if (!response.ok) throw new Error(tr().booking.media.attachmentUnreadable);
   const blob = await response.blob();
   formData.append(field, blob, file.name);
 }

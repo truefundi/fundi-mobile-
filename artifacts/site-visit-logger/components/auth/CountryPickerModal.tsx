@@ -3,6 +3,7 @@ import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View, Platform
 import { Feather } from '@expo/vector-icons';
 import { SUPPORTED_COUNTRIES, type Country } from '@/constants/countries';
 import { CountryFlag } from '@/components/ui/CountryFlag';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 type CountryPickerModalProps = {
@@ -14,6 +15,7 @@ type CountryPickerModalProps = {
 
 export function CountryPickerModal({ visible, onClose, onSelect, selectedCountry }: CountryPickerModalProps) {
   const colors = useColors();
+  const { t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
 
   const filteredCountries = SUPPORTED_COUNTRIES.filter(
@@ -27,14 +29,14 @@ export function CountryPickerModal({ visible, onClose, onSelect, selectedCountry
       <View style={styles.overlay}>
         <View style={[styles.container, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.header}>
-            <Text style={[styles.title, { color: colors.foreground }]}>Select Country</Text>
+            <Text style={[styles.title, { color: colors.foreground }]}>{t.common.selectCountry}</Text>
             <Pressable onPress={onClose} style={styles.closeBtn}>
               <Feather name="x" size={20} color={colors.foreground} />
             </Pressable>
           </View>
 
           <TextInput
-            placeholder="Search country or code (+250)"
+            placeholder={t.common.searchCountry}
             placeholderTextColor={colors.mutedForeground}
             value={searchQuery}
             onChangeText={setSearchQuery}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useChatSocketStatus } from '@/hooks/useChatSocketStatus';
+import { tr } from '@/i18n';
 import { ApiRequestError } from '@/lib/api';
 import {
   CHAT_TEXT_MAX_LENGTH,
@@ -181,7 +182,7 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
       } catch (error) {
         if (seq !== resolveSeq.current || !mounted.current) return;
         if (!resolvedOnce.current) {
-          setResolveError(errorMessage(error, 'Unable to open this chat.'));
+          setResolveError(errorMessage(error, tr().chat.unableToOpenChat));
           setResolution('error');
         }
       }
@@ -236,7 +237,7 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
       setMessages((current) => mergeMessages(current, page.items));
       setHistoryError(null);
     } catch (error) {
-      if (mounted.current) setHistoryError(errorMessage(error, 'Unable to refresh messages.'));
+      if (mounted.current) setHistoryError(errorMessage(error, tr().chat.unableToRefreshMessages));
     }
   }, [roomId]);
 
@@ -249,7 +250,7 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
       setMessages((current) => mergeMessages(current, page.items));
       setNextCursor(page.nextCursor);
     } catch (error) {
-      if (mounted.current) setHistoryError(errorMessage(error, 'Unable to load earlier messages.'));
+      if (mounted.current) setHistoryError(errorMessage(error, tr().chat.unableToLoadEarlier));
     } finally {
       if (mounted.current) setIsLoadingOlder(false);
     }
@@ -423,7 +424,7 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
         );
       } catch (error) {
         if (!mounted.current) return;
-        const message = errorMessage(error, 'Message not sent.');
+        const message = errorMessage(error, tr().chat.messageNotSentPeriod);
         setMessages((current) =>
           current.map((m) =>
             m.id === pending.id ? { ...m, delivery: 'failed', deliveryError: message } : m,
@@ -443,7 +444,7 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
       const body = text.trim();
       if (!roomId || !body) return;
       if (body.length > CHAT_TEXT_MAX_LENGTH) {
-        throw new Error(`Messages can be at most ${CHAT_TEXT_MAX_LENGTH} characters.`);
+        throw new Error(tr().chat.messageTooLong(CHAT_TEXT_MAX_LENGTH));
       }
       const pending = pendingMessage({ text: body });
       const request = () => sendChatRoomText(roomId, body);

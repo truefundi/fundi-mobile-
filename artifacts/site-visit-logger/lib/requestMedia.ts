@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { getAccessToken } from '@/lib/auth-session';
+import { tr } from '@/i18n';
 
 export type RequestMediaInput = {
   uri: string;
@@ -14,7 +15,7 @@ const WEB_STORE = 'attachments';
 
 function openWebMediaDatabase(): Promise<IDBDatabase> {
   if (typeof indexedDB === 'undefined') {
-    return Promise.reject(new Error('Persistent attachment storage is not available in this browser.'));
+    return Promise.reject(new Error(tr().booking.media.storageUnavailable));
   }
 
   return new Promise((resolve, reject) => {
@@ -25,8 +26,8 @@ function openWebMediaDatabase(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('Could not open attachment storage.'));
-    request.onblocked = () => reject(new Error('Attachment storage is blocked by another browser tab.'));
+    request.onerror = () => reject(request.error ?? new Error(tr().booking.media.storageOpenFailed));
+    request.onblocked = () => reject(new Error(tr().booking.media.storageBlocked));
   });
 }
 
@@ -42,11 +43,11 @@ function storeWebAttachment(id: string, blob: Blob): Promise<void> {
         };
         transaction.onerror = () => {
           database.close();
-          reject(transaction.error ?? new Error('Could not save the attachment.'));
+          reject(transaction.error ?? new Error(tr().booking.media.saveFailed));
         };
         transaction.onabort = () => {
           database.close();
-          reject(transaction.error ?? new Error('Attachment saving was interrupted.'));
+          reject(transaction.error ?? new Error(tr().booking.media.saveInterrupted));
         };
       }),
   );
@@ -60,9 +61,9 @@ export async function persistRequestMedia(media: RequestMediaInput[]): Promise<s
 
       if (Platform.OS === 'web') {
         const response = await fetch(item.uri);
-        if (!response.ok) throw new Error(`Could not read attachment (${response.status}).`);
+        if (!response.ok) throw new Error(tr().booking.media.readFailed(response.status));
         const blob = await response.blob();
-        if (blob.size === 0) throw new Error('The selected attachment is empty.');
+        if (blob.size === 0) throw new Error(tr().booking.media.empty);
         await storeWebAttachment(id, blob);
         return `${WEB_MEDIA_PREFIX}${id}`;
       }
@@ -114,7 +115,7 @@ async function loadProtectedMedia(uri: string, extension?: string): Promise<stri
   const headers: Record<string, string> = token ? { authorization: `Bearer ${token}` } : {};
   if (Platform.OS === 'web') {
     const response = await fetch(uri, { headers });
-    if (!response.ok) throw new Error(`Could not load the attachment (${response.status}).`);
+    if (!response.ok) throw new Error(tr().booking.media.loadFailed(response.status));
     return URL.createObjectURL(await response.blob());
   }
   const directory = new Directory(Paths.cache, 'fundi-job-media');
@@ -151,14 +152,14 @@ export async function resolveRequestMediaUri(uri: string, extension?: string): P
     request.onsuccess = () => {
       database.close();
       if (!(request.result instanceof Blob)) {
-        reject(new Error('This saved attachment is no longer available.'));
+        reject(new Error(tr().booking.media.gone));
         return;
       }
       resolve(URL.createObjectURL(request.result));
     };
     request.onerror = () => {
       database.close();
-      reject(request.error ?? new Error('Could not load the saved attachment.'));
+      reject(request.error ?? new Error(tr().booking.media.loadSavedFailed));
     };
   });
 }

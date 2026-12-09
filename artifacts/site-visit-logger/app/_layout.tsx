@@ -26,7 +26,7 @@ import { NotificationProvider } from '@/context/NotificationContext';
 import { AdsProvider } from '@/context/AdsContext';
 import { DisputeProvider } from '@/context/DisputeContext';
 import { ThemeProvider, useTheme } from '@/context/ThemeContext';
-import { LanguageProvider } from '@/context/LanguageContext';
+import { LanguageProvider, useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
@@ -36,6 +36,7 @@ const queryClient = new QueryClient();
 
 function StartupLoader() {
   const colors = useColors();
+  const { t } = useLanguage();
   const progress = React.useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -61,7 +62,7 @@ function StartupLoader() {
   }, [progress]);
 
   return (
-    <View style={[styles.startup, { backgroundColor: colors.background }]} accessibilityLabel="Loading TapFundi" accessibilityRole="progressbar">
+    <View style={[styles.startup, { backgroundColor: colors.background }]} accessibilityLabel={t.common.loadingApp} accessibilityRole="progressbar">
       <Image
         source={require('../assets/images/fundilogo-transparent.png')}
         style={styles.logo}
@@ -97,6 +98,7 @@ function RootLayoutNav() {
   const { account, isHydrated } = useAuth();
   const { isDark } = useTheme();
   const colors = useColors();
+  const { t } = useLanguage();
   usePushNotifications(isHydrated && !!account);
 
   useEffect(() => {
@@ -111,7 +113,7 @@ function RootLayoutNav() {
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
-          headerBackTitle: 'Back',
+          headerBackTitle: t.common.back,
           contentStyle: { backgroundColor: colors.background },
         }}
       >

@@ -7,6 +7,7 @@ import { Notice } from '@/components/ui/Notice';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 
 /** Spec 15 — extra work found mid-repair. Never charged without approval. */
 export function AdditionalWork({
@@ -21,6 +22,7 @@ export function AdditionalWork({
   onBack?: () => void;
 }) {
   const colors = useColors();
+  const { t } = useLanguage();
   if (!job.additionalWork || !job.quote) return null;
 
   const original = quoteSubtotal(job.quote);
@@ -29,20 +31,20 @@ export function AdditionalWork({
 
   return (
     <StageScreen
-      eyebrow="ACTION NEEDED"
-      title="Additional work requires approval"
-      subtitle="Your technician found something else. Nothing is charged unless you approve."
+      eyebrow={t.job.stages.actionNeededEyebrow}
+      title={t.job.stages.additionalTitle}
+      subtitle={t.job.stages.additionalSubtitle}
       onBack={onBack}
       footer={
         <>
-          <Button label={`Approve extra work · ${formatMoney(extra)}`} onPress={onApprove} testID="additional-approve-button" />
-          <Button label="Decline and finish original repair" variant="danger" onPress={onDecline} testID="additional-decline-button" />
+          <Button label={t.job.stages.approveExtra(formatMoney(extra))} onPress={onApprove} testID="additional-approve-button" />
+          <Button label={t.job.stages.declineAndFinish} variant="danger" onPress={onDecline} testID="additional-decline-button" />
         </>
       }
     >
       <Notice tone="warning" icon="alert-circle" text={job.additionalWork.reason} />
 
-      <SectionCard title="Additional parts">
+      <SectionCard title={t.job.stages.additionalParts}>
         {job.additionalWork.parts.map((line) => (
           <MoneyRow
             key={line.label}
@@ -52,20 +54,20 @@ export function AdditionalWork({
           />
         ))}
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
-        <MoneyRow label="Additional parts" value={formatMoney(extraParts)} />
-        <MoneyRow label="Additional labour" value={formatMoney(job.additionalWork.labour)} />
+        <MoneyRow label={t.job.stages.additionalParts} value={formatMoney(extraParts)} />
+        <MoneyRow label={t.job.stages.additionalLabour} value={formatMoney(job.additionalWork.labour)} />
       </SectionCard>
 
-      <SectionCard title="If you approve">
-        <MoneyRow label="Original repair (already approved)" value={formatMoney(original)} />
-        <MoneyRow label="Additional work" value={formatMoney(extra)} />
+      <SectionCard title={t.job.stages.ifYouApprove}>
+        <MoneyRow label={t.job.stages.originalRepair} value={formatMoney(original)} />
+        <MoneyRow label={t.job.stages.additionalWork} value={formatMoney(extra)} />
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
-        <MoneyRow label="New repair total" value={formatMoney(original + extra)} strong />
-        <MoneyRow label="Booking fee paid" value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} credit />
-        <MoneyRow label="Remaining balance" value={formatMoney(Math.max(original + extra - (job.bookingFee?.status === 'PAID' ? job.bookingFee.amount : 0), 0))} strong />
+        <MoneyRow label={t.job.stages.newRepairTotal} value={formatMoney(original + extra)} strong />
+        <MoneyRow label={t.job.bookingFeePaid} value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} credit />
+        <MoneyRow label={t.job.stages.remainingBalance} value={formatMoney(Math.max(original + extra - (job.bookingFee?.status === 'PAID' ? job.bookingFee.amount : 0), 0))} strong />
       </SectionCard>
 
-      <Notice tone="success" icon="shield-checkmark" text="Declining is fine — your technician will finish the repair you already approved." />
+      <Notice tone="success" icon="shield-checkmark" text={t.job.stages.decliningIsFine} />
     </StageScreen>
   );
 }

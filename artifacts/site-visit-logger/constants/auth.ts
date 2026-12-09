@@ -18,9 +18,6 @@ export const OTP_LENGTH = 6;
 /** How long the customer waits before a new code can be sent. */
 export const RESEND_AFTER_MS = 30 * 1000;
 
-/** What a phone number has to look like, in the words shown to customers. */
-export const PHONE_RULE = 'Enter a valid mobile phone number.';
-
 /**
  * Normalises phone number given a country dial code and typed national digits.
  */

@@ -21,7 +21,7 @@ export function EmergencyServiceCard({ onPress }: Props) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Request emergency service"
+      accessibilityLabel={t.home.requestEmergencyA11y}
       testID="emergency-service-button"
       onPress={handlePress}
       style={({ pressed }) => [styles.emergency, { backgroundColor: colors.primary, opacity: pressed ? 0.88 : 1 }]}

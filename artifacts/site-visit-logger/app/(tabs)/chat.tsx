@@ -12,6 +12,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/context/LanguageContext';
+import { localeTag } from '@/i18n';
 import { useTabScreenPadding } from '@/hooks/useTabScreenPadding';
 import { useChat } from '@/context/ChatContext';
 import { useFundi } from '@/context/FundiContext';
@@ -29,16 +30,16 @@ import { SkeletonRows } from '@/components/ui/Skeleton';
 export { computeParticipantInitials as getParticipantInitial };
 
 /** Smart relative timestamp for a conversation row. */
-function formatChatTime(isoString: string): string {
+function formatChatTime(isoString: string, yesterday: string, locale: string): string {
   const date = new Date(isoString);
   if (isNaN(date.getTime())) return '';
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const diffDays = Math.floor((startOfToday - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86_400_000);
-  if (diffDays <= 0) return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  if (diffDays === 1) return 'Yesterday';
-  if (diffDays < 7) return date.toLocaleDateString(undefined, { weekday: 'short' });
-  return date.toLocaleDateString(undefined, { day: '2-digit', month: '2-digit', year: '2-digit' });
+  if (diffDays <= 0) return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  if (diffDays === 1) return yesterday;
+  if (diffDays < 7) return date.toLocaleDateString(locale, { weekday: 'short' });
+  return date.toLocaleDateString(locale, { day: '2-digit', month: '2-digit', year: '2-digit' });
 }
 
 function truncate(text: string, max = 55) {
@@ -57,14 +58,10 @@ type RowModel = {
   onPress: () => void;
 };
 
-const ROOM_STATUS_TAG: Record<string, RowModel['statusTag']> = {
-  COMPLETED: { label: 'Completed', tone: 'muted' },
-  DISABLED: { label: 'Chat closed', tone: 'warning' },
-};
 
 export default function ChatTabScreen() {
   const colors = useColors();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const bottomPadding = useTabScreenPadding();
   const router = useRouter();
   const { threadId: requestedThreadId } = useLocalSearchParams<{ threadId?: string }>();
@@ -99,6 +96,13 @@ export default function ChatTabScreen() {
    * `/chat/<jobId>` and keeps its identity as the job moves through its stages.
    */
   const rows = useMemo<RowModel[]>(() => {
+    const text = t.chat;
+    const locale = localeTag(language);
+    const chatTime = (iso: string) => formatChatTime(iso, text.yesterday, locale);
+    const roomStatusTag: Record<string, RowModel['statusTag']> = {
+      COMPLETED: { label: t.completed, tone: 'muted' },
+      DISABLED: { label: text.chatClosed, tone: 'warning' },
+    };
     type Entry = RowModel & { at: number; pinned: boolean };
     const entries = new Map<string, Entry>();
     const time = (iso?: string | null) => {
@@ -139,37 +143,37 @@ export default function ChatTabScreen() {
         room.job.status === 'OPEN' &&
         (room.status === 'DISABLED' || Boolean(room.assignment.endedAt));
       const name = needsTechnician
-        ? 'Choose a technician'
-        : other?.fullName?.trim() || (roomAsTechnician ? 'Client' : 'Technician');
+        ? text.chooseATechnician
+        : other?.fullName?.trim() || (roomAsTechnician ? text.client : text.technician);
       const job = getJob(jobId);
       const avatarUri = !roomAsTechnician && !needsTechnician
         ? job?.technician?.avatarUrl || job?.technician?.photoUri || undefined
         : undefined;
       let snippet: string;
       if (needsTechnician) {
-        snippet = 'The technician left. Your booking fee still covers this job.';
+        snippet = text.technicianLeftSnippet;
       } else if (lastMessage) {
         const mine = lastMessage.senderId === account?.id;
-        snippet = `${mine ? 'You: ' : ''}${describeChatMessage(lastMessage)}`;
+        snippet = mine ? text.youPrefix(describeChatMessage(lastMessage)) : describeChatMessage(lastMessage);
       } else {
-        snippet = room.job.description ? `Job: ${room.job.description}` : 'Say hello to start coordinating';
+        snippet = room.job.description ? text.jobPrefix(room.job.description) : text.sayHello;
       }
       const negotiation = negotiationFor(jobId);
       const pendingOffer = negotiation?.messages.find((m) => m.priceOffer?.status === 'PENDING')?.priceOffer;
       const negotiationTag: RowModel['statusTag'] = negotiation?.agreedPrice
-        ? { label: `Agreed RWF ${negotiation.agreedPrice.toLocaleString()}`, tone: 'muted' }
+        ? { label: text.agreedTag(`RWF ${negotiation.agreedPrice.toLocaleString()}`), tone: 'muted' }
         : pendingOffer
-          ? { label: `Offer RWF ${pendingOffer.amount.toLocaleString()}`, tone: 'warning' }
+          ? { label: text.offerTag(`RWF ${pendingOffer.amount.toLocaleString()}`), tone: 'warning' }
           : negotiation && !negotiation.isAccepted && !negotiation.isEnded
-            ? { label: 'Awaiting acceptance', tone: 'warning' }
+            ? { label: text.awaitingAcceptance, tone: 'warning' }
             : undefined;
       const dispute = getDisputeForJob(jobId);
       const statusTag =
-        (dispute ? { label: `Dispute: ${dispute.status.replace('_', ' ')}`, tone: 'warning' as const } : undefined) ??
-        (needsTechnician ? { label: 'Needs technician', tone: 'warning' as const } : undefined) ??
-        ROOM_STATUS_TAG[room.status] ??
-        (room.assignment.endedAt ? { label: 'Reassigned', tone: 'warning' as const } : undefined) ??
-        (job?.type === 'SOS' ? { label: 'SOS Priority', tone: 'sos' as const } : undefined) ??
+        (dispute ? { label: text.disputeTag(dispute.status.replace('_', ' ')), tone: 'warning' as const } : undefined) ??
+        (needsTechnician ? { label: text.needsTechnician, tone: 'warning' as const } : undefined) ??
+        roomStatusTag[room.status] ??
+        (room.assignment.endedAt ? { label: text.reassigned, tone: 'warning' as const } : undefined) ??
+        (job?.type === 'SOS' ? { label: text.sosPriority, tone: 'sos' as const } : undefined) ??
         negotiationTag;
       const unread = summaries.reduce((sum, x) => sum + x.unreadCount, 0);
       const capped = summaries.some((x) => x.unreadCapped);
@@ -179,7 +183,7 @@ export default function ChatTabScreen() {
         avatarUri,
         serviceName: room.job.service ?? undefined,
         snippet: truncate(snippet),
-        timeLabel: formatChatTime(new Date(at).toISOString()),
+        timeLabel: chatTime(new Date(at).toISOString()),
         unreadLabel: unread > 0 ? (capped || unread > 99 ? '99+' : String(unread)) : null,
         statusTag,
         at,
@@ -196,14 +200,14 @@ export default function ChatTabScreen() {
         const minutesLeft = msLeft !== null ? Math.max(1, Math.ceil(msLeft / 60_000)) : null;
         const at = time(offer.offeredAt ?? offer.job.createdAt);
         add(offer.job.id, {
-          name: offer.customer?.fullName?.trim() || 'New client',
+          name: offer.customer?.fullName?.trim() || text.newClient,
           avatarUri: offer.customer?.profilePictureUrl ?? undefined,
           serviceName: offer.job.service,
-          snippet: truncate(`Request: ${offer.job.description}`),
-          timeLabel: formatChatTime(new Date(at).toISOString()),
-          unreadLabel: 'New',
+          snippet: truncate(text.requestPrefix(offer.job.description)),
+          timeLabel: chatTime(new Date(at).toISOString()),
+          unreadLabel: text.newBadge,
           statusTag: {
-            label: minutesLeft ? `Respond within ${minutesLeft} min` : 'Awaiting your reply',
+            label: minutesLeft ? text.respondWithinMinutes(minutesLeft) : text.awaitingYourReply,
             tone: 'warning',
           },
           at,
@@ -219,18 +223,18 @@ export default function ChatTabScreen() {
       const request = negotiation.messages.find((m) => m.serviceRequest)?.serviceRequest;
       const lastOffer = [...negotiation.messages].reverse().find((m) => m.priceOffer)?.priceOffer;
       let snippet = negotiation.lastMessage;
-      if (negotiation.isEnded) snippet = 'Request closed';
-      else if (negotiation.agreedPrice) snippet = `Agreed price: RWF ${negotiation.agreedPrice.toLocaleString()}`;
-      else if (lastOffer?.status === 'PENDING') snippet = `Offer pending: ${lastOffer.currency} ${lastOffer.amount.toLocaleString()}`;
+      if (negotiation.isEnded) snippet = text.requestClosed;
+      else if (negotiation.agreedPrice) snippet = text.agreedPriceSnippet(`RWF ${negotiation.agreedPrice.toLocaleString()}`);
+      else if (lastOffer?.status === 'PENDING') snippet = text.offerPendingSnippet(`${lastOffer.currency} ${lastOffer.amount.toLocaleString()}`);
       const at = time(negotiation.lastMessageTime);
       add(thread.jobId, {
-        name: negotiation.otherParticipantName || 'Specialist',
+        name: negotiation.otherParticipantName || text.specialist,
         avatarUri: negotiation.otherParticipantAvatarUrl,
         serviceName: request?.serviceName,
-        snippet: truncate(snippet || 'Negotiation started'),
-        timeLabel: formatChatTime(new Date(at).toISOString()),
+        snippet: truncate(snippet || text.negotiationStarted),
+        timeLabel: chatTime(new Date(at).toISOString()),
         unreadLabel: null,
-        statusTag: negotiation.isEnded ? { label: 'Closed', tone: 'muted' } : { label: 'Pricing', tone: 'warning' },
+        statusTag: negotiation.isEnded ? { label: text.closed, tone: 'muted' } : { label: text.pricing, tone: 'warning' },
         at,
         pinned: false,
       });
@@ -245,17 +249,17 @@ export default function ChatTabScreen() {
         const delivered = job.status === 'OFFERED';
         const at = time(job.statusSince || job.createdAt);
         add(job.id, {
-          name: job.routedTechnician?.name || job.technician?.name || `${job.service} request`,
+          name: job.routedTechnician?.name || job.technician?.name || text.serviceRequestNamed(job.service),
           avatarUri: job.routedTechnician?.avatarUrl ?? job.technician?.avatarUrl,
           serviceName: job.service,
           snippet: delivered
-            ? 'Request delivered · waiting for them to accept'
+            ? text.requestDeliveredSnippet
             : job.routedTechnician
-              ? 'Declined or timed out · choose a technician'
-              : 'Not sent yet · choose a technician',
-          timeLabel: formatChatTime(new Date(at).toISOString()),
+              ? text.declinedOrTimedOutSnippet
+              : text.notSentYetSnippet,
+          timeLabel: chatTime(new Date(at).toISOString()),
           unreadLabel: null,
-          statusTag: delivered ? { label: 'Awaiting reply', tone: 'warning' } : { label: 'Action needed', tone: 'sos' },
+          statusTag: delivered ? { label: text.awaitingReply, tone: 'warning' } : { label: text.actionNeeded, tone: 'sos' },
           at,
           pinned: false,
         });
@@ -265,7 +269,7 @@ export default function ChatTabScreen() {
     return [...entries.values()]
       .sort((x, y) => Number(y.pinned) - Number(x.pinned) || y.at - x.at || x.key.localeCompare(y.key))
       .map(({ at: _at, pinned: _pinned, ...row }) => row);
-  }, [rooms.summaries, threads, technicianOffers, jobs, isTechnician, now, getJob, account?.id, router]);
+  }, [rooms.summaries, threads, technicianOffers, jobs, isTechnician, now, getJob, account?.id, router, t, language]);
 
   const onRefresh = () => {
     void rooms.refresh();
@@ -386,13 +390,13 @@ export default function ChatTabScreen() {
         ) : null}
 
         {rooms.isLoading ? (
-          <SkeletonRows count={5} label="Loading your chats" testID="chats-loading" />
+          <SkeletonRows count={5} label={t.chat.loadingYourChats} testID="chats-loading" />
         ) : null}
 
         {rows.length > 0 ? <View style={styles.listWrap}>{rows.map(renderRow)}</View> : null}
         {negotiationError && !threads.length ? (
           <Text style={[styles.sectionError, { color: colors.mutedForeground }]}>
-            Negotiations unavailable: {negotiationError}
+            {t.chat.negotiationsUnavailable(negotiationError)}
           </Text>
         ) : null}
 

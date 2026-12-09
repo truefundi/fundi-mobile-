@@ -1,13 +1,14 @@
 /**
  * Dynamic, role-aware cancellation messaging and helpers.
  */
+import { tr } from '@/i18n';
 
 /**
  * Extracts the first name from a full name string, accounting for
  * common compound first names (e.g. "Jean Paul", "Marie Claire", etc.).
  */
 export function extractFirstName(fullName?: string): string {
-  if (!fullName || !fullName.trim()) return 'Technician';
+  if (!fullName || !fullName.trim()) return tr().job.technician;
   const clean = fullName.trim();
   const parts = clean.split(/\s+/);
   if (parts.length === 1) return parts[0];
@@ -52,12 +53,12 @@ export function formatCancellationNotice({
       cancelledByName!.trim().toLowerCase() === currentUserName!.trim().toLowerCase());
 
   if (isMe) {
-    return 'Job cancelled by you.';
+    return tr().job.cancelledByYou;
   }
 
   const nameToUse = cancelledByName || otherParticipantName;
   const firstName = extractFirstName(nameToUse);
-  return `Job cancelled by ${firstName}.`;
+  return tr().job.cancelledBy(firstName);
 }
 
 /**

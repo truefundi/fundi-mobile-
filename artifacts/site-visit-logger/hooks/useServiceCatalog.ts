@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fundiApi } from '@/services/fundi-api';
+import { tr } from '@/i18n';
 
 export type CatalogService = {
   id: string;
@@ -29,7 +30,7 @@ export function useServiceCatalog(enabled = true) {
       setServices(result);
     } catch (failure) {
       setError(
-        failure instanceof Error ? failure.message : 'Could not load available services.',
+        failure instanceof Error ? failure.message : tr().booking.hooks.servicesFailed,
       );
     } finally {
       setIsLoading(false);

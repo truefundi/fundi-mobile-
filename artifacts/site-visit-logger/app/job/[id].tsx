@@ -24,35 +24,45 @@ import { LoadingState } from '@/components/ui/LoadingState';
 import { Notice } from '@/components/ui/Notice';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 
 /** The irreversible choices on this screen, each confirmed before it happens. */
 type Pending = 'cancel' | 'declineQuote' | 'declineExtra';
 
-const CONFIRM: Record<Pending, { title: string; message: string; confirmLabel: string; cancelLabel: string }> = {
-  cancel: {
-    title: 'Cancel this request?',
-    message: 'We will stop looking for a technician. You can send a new request at any time.',
-    confirmLabel: 'Cancel request',
-    cancelLabel: 'Keep request',
-  },
-  declineQuote: {
-    title: 'Decline the repair quote?',
-    message: 'No repair will be carried out. The Service Booking Fee you already paid covers request confirmation and technician dispatch.',
-    confirmLabel: 'Decline quote',
-    cancelLabel: 'Go back',
-  },
-  declineExtra: {
-    title: 'Decline the extra work?',
-    message: 'Your technician will finish only the repair you already approved.',
-    confirmLabel: 'Decline extra work',
-    cancelLabel: 'Go back',
-  },
-};
+type DialogText = { title: string; message: string; confirmLabel: string; cancelLabel: string };
+
+/** Wording for each confirmation, in the current language. */
+function confirmText(pending: Pending, t: ReturnType<typeof useLanguage>['t']): DialogText {
+  switch (pending) {
+    case 'cancel':
+      return {
+        title: t.job.screen.cancelTitle,
+        message: t.job.screen.cancelMessage,
+        confirmLabel: t.job.cancelRequest,
+        cancelLabel: t.job.screen.keepRequest,
+      };
+    case 'declineQuote':
+      return {
+        title: t.job.screen.declineQuoteTitle,
+        message: t.job.screen.declineQuoteMessage,
+        confirmLabel: t.job.stages.declineQuote,
+        cancelLabel: t.job.goBack,
+      };
+    case 'declineExtra':
+      return {
+        title: t.job.screen.declineExtraTitle,
+        message: t.job.screen.declineExtraMessage,
+        confirmLabel: t.job.screen.declineExtra,
+        cancelLabel: t.job.goBack,
+      };
+  }
+}
 
 export default function JobScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const colors = useColors();
+  const { t } = useLanguage();
   const { id } = useLocalSearchParams<{ id: string }>();
   const {
     getJob,
@@ -110,16 +120,16 @@ export default function JobScreen() {
     return () => sub.remove();
   }, [router]);
 
-  if (!isHydrated || tracksInChat || resumes) return <LoadingState label="Loading your job…" fullScreen />;
+  if (!isHydrated || tracksInChat || resumes) return <LoadingState label={t.job.screen.loadingJob} fullScreen />;
 
   if (!job) {
     return (
       <StageScreen
-        title="Job not found"
+        title={t.job.screen.jobNotFound}
         onBack={handleBack}
-        footer={<Button label="Back to my services" onPress={handleBack} testID="job-missing-back" />}
+        footer={<Button label={t.job.backToMyServices} onPress={handleBack} testID="job-missing-back" />}
       >
-        <EmptyState icon="alert-circle" title="This request is no longer available" text="It may have been cleared from this device." />
+        <EmptyState icon="alert-circle" title={t.job.screen.noLongerAvailable} text={t.job.screen.clearedFromDevice} />
       </StageScreen>
     );
   }
@@ -170,14 +180,14 @@ export default function JobScreen() {
       if (job.bookingFee?.status !== 'PAID') {
         stage = (
           <StageScreen
-            eyebrow="SERVICE BOOKING FEE"
-            title="Confirm your technician booking"
-            subtitle="Pay the flat Service Booking Fee to unlock direct real-time chat with your technician."
+            eyebrow={t.job.serviceBookingFeeEyebrow}
+            title={t.job.screen.confirmBookingTitle}
+            subtitle={t.job.screen.confirmBookingSubtitle}
             onBack={handleBack}
             footer={
               <>
                 <Button
-                  label="Review & Pay Booking Fee"
+                  label={t.job.screen.reviewAndPay}
                   icon="arrow-forward"
                   onPress={() => {
                     if (job.bookingFee?.status === 'PAID') {
@@ -192,15 +202,15 @@ export default function JobScreen() {
                   }}
                   testID="review-booking-fee-button"
                 />
-                <Button label="Cancel request" variant="outline" onPress={() => setPending('cancel')} testID="booking-fee-cancel-button" />
+                <Button label={t.job.cancelRequest} variant="outline" onPress={() => setPending('cancel')} testID="booking-fee-cancel-button" />
               </>
             }
           >
-            {job.technician ? <TechnicianCard requestId={job.id} technician={job.technician} compact caption="Selected specialist" /> : null}
+            {job.technician ? <TechnicianCard requestId={job.id} technician={job.technician} compact caption={t.job.selectedSpecialist} /> : null}
             <Notice
               tone="info"
               icon="information-circle-outline"
-              text="This booking fee secures your request and unlocks direct chat with your technician. The final cost of the repair/service will be agreed upon and settled directly between you and the technician."
+              text={t.job.screen.feeNotice}
             />
           </StageScreen>
         );
@@ -217,20 +227,20 @@ export default function JobScreen() {
     case 'EN_ROUTE':
       stage = (
         <StageScreen
-          eyebrow={job.status === 'IN_PROGRESS' ? 'SERVICE IN PROGRESS' : 'JOB ACTIVE'}
-          title={job.status === 'IN_PROGRESS' ? 'Technician is working on your service' : 'Technician accepted your request'}
-          subtitle={job.status === 'IN_PROGRESS' ? 'The technician has started work. Coordinate details directly in chat.' : 'Your booking is active. Coordinate the visit and agree on the repair price in chat.'}
+          eyebrow={job.status === 'IN_PROGRESS' ? t.job.screen.inProgressEyebrow : t.job.screen.activeEyebrow}
+          title={job.status === 'IN_PROGRESS' ? t.job.screen.workingTitle : t.job.screen.acceptedTitle}
+          subtitle={job.status === 'IN_PROGRESS' ? t.job.screen.workingSubtitle : t.job.screen.acceptedSubtitle}
           onBack={handleBack}
           footer={
             <>
               <Button
-                label="Open technician chat"
+                label={t.job.screen.openChat}
                 icon="chatbubble-ellipses-outline"
                 onPress={openPaidJobChat}
                 testID="open-paid-job-chat-button"
               />
               <Button
-                label="Cancel request"
+                label={t.job.cancelRequest}
                 variant="outline"
                 onPress={() => setPending('cancel')}
                 testID="active-job-cancel-button"
@@ -238,11 +248,11 @@ export default function JobScreen() {
             </>
           }
         >
-          {job.technician ? <TechnicianCard requestId={job.id} technician={job.technician} caption={job.status === 'IN_PROGRESS' ? 'Working technician' : 'Selected specialist'} /> : null}
+          {job.technician ? <TechnicianCard requestId={job.id} technician={job.technician} caption={job.status === 'IN_PROGRESS' ? t.job.screen.workingTechnician : t.job.selectedSpecialist} /> : null}
           <Notice
             tone="info"
             icon="chatbubbles-outline"
-            text={job.status === 'IN_PROGRESS' ? 'The technician has marked the job in progress. You can chat normally throughout the service.' : 'Technician accepted your service request. You can now chat to negotiate and settle the job price.'}
+            text={job.status === 'IN_PROGRESS' ? t.job.screen.workingNotice : t.job.screen.acceptedNotice}
           />
         </StageScreen>
       );
@@ -307,14 +317,14 @@ export default function JobScreen() {
       if (!job.quote && job.bookingFee?.status !== 'PAID') {
         stage = (
           <StageScreen
-            eyebrow="SERVICE BOOKING FEE"
-            title="Service Booking Fee Required"
-            subtitle="Pay the flat Service Booking Fee to confirm your technician and unlock direct chat."
+            eyebrow={t.job.serviceBookingFeeEyebrow}
+            title={t.job.screen.feeRequiredTitle}
+            subtitle={t.job.screen.feeRequiredSubtitle}
             onBack={handleBack}
             footer={
               <>
                 <Button
-                  label="Pay Booking Fee"
+                  label={t.job.screen.payBookingFee}
                   icon="arrow-forward"
                   onPress={() => {
                     if (job.bookingFee?.status === 'PAID') {
@@ -329,15 +339,15 @@ export default function JobScreen() {
                   }}
                   testID="pay-booking-fee-pending-button"
                 />
-                <Button label="Cancel request" variant="outline" onPress={() => setPending('cancel')} />
+                <Button label={t.job.cancelRequest} variant="outline" onPress={() => setPending('cancel')} />
               </>
             }
           >
-            {job.technician ? <TechnicianCard requestId={job.id} technician={job.technician} compact caption="Selected specialist" /> : null}
+            {job.technician ? <TechnicianCard requestId={job.id} technician={job.technician} compact caption={t.job.selectedSpecialist} /> : null}
             <Notice
               tone="info"
               icon="information-circle-outline"
-              text="This booking fee secures your request and unlocks direct chat with your technician. The final cost of the repair/service will be agreed upon and settled directly between you and the technician."
+              text={t.job.screen.feeNotice}
             />
           </StageScreen>
         );
@@ -357,8 +367,8 @@ export default function JobScreen() {
 
     case 'PAYMENT_REPORTED':
       stage = (
-        <StageScreen title="Invoice processing" onBack={handleBack}>
-          <LoadingState label="Preparing your invoice…" />
+        <StageScreen title={t.job.screen.invoiceProcessing} onBack={handleBack}>
+          <LoadingState label={t.job.screen.preparingInvoice} />
         </StageScreen>
       );
       break;
@@ -387,7 +397,7 @@ export default function JobScreen() {
       );
   }
 
-  const dialog = pending ? CONFIRM[pending] : null;
+  const dialog = pending ? confirmText(pending, t) : null;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>

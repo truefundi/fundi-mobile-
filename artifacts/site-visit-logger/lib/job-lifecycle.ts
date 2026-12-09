@@ -7,6 +7,7 @@ import {
   type PriceOfferItem,
 } from '@/lib/conversations-api';
 import type { BackendJob, WorkStatus } from '@/lib/jobs-api';
+import { tr } from '@/i18n';
 
 /**
  * Derives the job's lifecycle as seen from the chat screen:
@@ -78,30 +79,47 @@ export type Lifecycle = {
   completionDueAt: string | null;
 };
 
-const STEP_LABELS: Record<ViewerRole, Record<StepKey, string>> = {
-  client: { found: 'Technician Found', agreed: 'Price Agreed', started: 'Job Start', ended: 'Job End' },
-  technician: { found: 'Request Accepted', agreed: 'Price Agreed', started: 'Start Job', ended: 'Finish Job' },
-};
+/** Step names for each side, in the current language. */
+function stepLabels(role: ViewerRole): Record<StepKey, string> {
+  const t = tr().job.lifecycle;
+  return role === 'client'
+    ? { found: t.stepTechnicianFound, agreed: t.stepPriceAgreed, started: t.stepJobStart, ended: t.stepJobEnd }
+    : { found: t.stepRequestAccepted, agreed: t.stepPriceAgreed, started: t.stepStartJob, ended: t.stepFinishJob };
+}
 
 // The "Job Start" step is done once the technician is working (or on hold, or done).
 const WORK_STARTED = new Set<WorkStatus>(['IN_PROGRESS', 'ON_HOLD', 'COMPLETED']);
 
 /** The technician's next step and its wording, from where the work stands. */
-const NEXT_WORK_STEP: Partial<Record<WorkStatus, { next: 'HEADING_TO_LOCATION' | 'ARRIVED' | 'IN_PROGRESS'; headline: string }>> = {
-  PENDING: { next: 'HEADING_TO_LOCATION', headline: 'Price agreed and job confirmed. Let the client know when you set off.' },
-  HEADING_TO_LOCATION: { next: 'ARRIVED', headline: 'On your way. Tap when you arrive.' },
-  ARRIVED: { next: 'IN_PROGRESS', headline: 'You have arrived. Start the work when you are ready.' },
-};
+function nextWorkStep(
+  workStatus: WorkStatus,
+): { next: 'HEADING_TO_LOCATION' | 'ARRIVED' | 'IN_PROGRESS'; headline: string } | undefined {
+  const t = tr().job.lifecycle;
+  switch (workStatus) {
+    case 'PENDING':
+      return { next: 'HEADING_TO_LOCATION', headline: t.techPending };
+    case 'HEADING_TO_LOCATION':
+      return { next: 'ARRIVED', headline: t.techHeading };
+    case 'ARRIVED':
+      return { next: 'IN_PROGRESS', headline: t.techArrived };
+    default:
+      return undefined;
+  }
+}
 
 /** What the client reads while the technician moves the work along. */
-const CLIENT_WORK_HEADLINE: Record<WorkStatus, string> = {
-  PENDING: 'Price agreed and job confirmed. Waiting for the technician to set off.',
-  HEADING_TO_LOCATION: 'The technician is on the way.',
-  ARRIVED: 'The technician has arrived.',
-  IN_PROGRESS: 'The technician is working on it.',
-  ON_HOLD: 'The work is on hold.',
-  COMPLETED: 'The technician marked the job finished.',
-};
+function clientWorkHeadline(workStatus: WorkStatus): string {
+  const t = tr().job.lifecycle;
+  const headlines: Record<WorkStatus, string> = {
+    PENDING: t.clientPending,
+    HEADING_TO_LOCATION: t.clientHeading,
+    ARRIVED: t.clientArrived,
+    IN_PROGRESS: t.clientInProgress,
+    ON_HOLD: t.workOnHold,
+    COMPLETED: t.clientCompleted,
+  };
+  return headlines[workStatus];
+}
 
 function pendingOffer(conversation: BackendConversation | null): PriceOfferItem | null {
   if (!conversation) return null;
@@ -120,7 +138,8 @@ export function deriveLifecycle(input: {
   conversation: BackendConversation | null;
 }): Lifecycle {
   const { role, job, room, conversation } = input;
-  const labels = STEP_LABELS[role];
+  const labels = stepLabels(role);
+  const t = tr().job.lifecycle;
   const viewerSide = role === 'client' ? 'CUSTOMER' : 'TECHNICIAN';
 
   const jobStatus = job?.status ?? room?.job.status ?? 'OPEN';
@@ -179,79 +198,70 @@ export function deriveLifecycle(input: {
     role === 'client' ? job?.cooperationConfirmations?.customerConfirmedAt : job?.cooperationConfirmations?.technicianConfirmedAt;
 
   if (completed) {
-    headline = 'Job completed.';
+    headline = t.jobCompleted;
   } else if (jobClosed) {
-    headline = jobStatus === 'FAILED' ? 'This job ended without completion.' : 'This job was cancelled.';
+    headline = jobStatus === 'FAILED' ? t.jobFailed : t.jobCancelled;
   } else if (viewerReleased) {
-    headline = 'You are no longer assigned to this job.';
+    headline = t.noLongerAssigned;
   } else if (requestDeclined) {
-    headline = role === 'client'
-      ? 'The technician declined this request.'
-      : 'You declined this request.';
+    headline = role === 'client' ? t.technicianDeclined : t.youDeclined;
   } else if (!hasAssignment) {
     headline =
-      job?.dispatchStatus === 'OFFERED'
-        ? 'Request delivered. Waiting for the technician to accept.'
-        : 'Not accepted yet. Let Fundi find someone, send it again, or choose a technician yourself.';
+      job?.dispatchStatus === 'OFFERED' ? t.requestDelivered : t.notAcceptedYet;
   } else if (!isPriceAgreed && negotiationEnded) {
     headline =
-      (convStatus === 'EXPIRED' ? 'The negotiation expired.' : 'The price negotiation ended without agreement.') +
-      (role === 'client' ? ' Cancel the request to find another technician.' : ' Pull out to release the job.');
+      convStatus === 'EXPIRED'
+        ? role === 'client' ? t.negotiationExpiredClient : t.negotiationExpiredTech
+        : role === 'client' ? t.negotiationEndedClient : t.negotiationEndedTech;
   } else if (convStatus === 'PENDING' || (!conversation && role === 'technician')) {
     if (role === 'technician' && convStatus === 'PENDING') {
       action = { kind: 'accept-request' };
-      headline = 'Review the request and accept it to start agreeing on a price.';
+      headline = t.reviewRequest;
     } else {
-      headline = role === 'client'
-        ? 'Waiting for the technician to accept your request.'
-        : 'Opening the price negotiation…';
+      headline = role === 'client' ? t.waitingTechnicianAccept : t.openingNegotiation;
     }
   } else if (!isPriceAgreed) {
     if (offer && offer.senderRole !== viewerSide) {
       action = { kind: 'respond-offer', offer };
-      headline = 'You have a price offer to review.';
+      headline = t.offerToReview;
     } else if (offer) {
-      headline = 'Your offer is waiting for a response.';
+      headline = t.offerWaiting;
     } else if (conversation && offersRemaining(conversation, viewerSide) === 0) {
-      headline = role === 'client'
-        ? 'You have no offers left. Wait for the technician, or pull out to choose someone else.'
-        : 'You have no offers left. Wait for the client, or pull out to release the job.';
+      headline = role === 'client' ? t.noOffersClient : t.noOffersTech;
     } else {
       action = { kind: 'make-offer' };
-      headline = 'Propose a price. Once the other side accepts, the job is confirmed.';
+      headline = t.proposePrice;
     }
   } else if (!cooperationConfirmed) {
     // Agreements now confirm the job on the backend; this covers older jobs
     // agreed before that change.
     if (!myConfirmation) {
       action = { kind: 'confirm-cooperation' };
-      headline = 'Price agreed. Confirm to lock in the job.';
+      headline = t.confirmToLock;
     } else {
-      headline = role === 'client'
-        ? 'Waiting for the technician to confirm.'
-        : 'Waiting for the client to confirm.';
+      headline = role === 'client' ? t.waitingTechnicianConfirm : t.waitingClientConfirm;
     }
   } else if (role === 'technician') {
-    const step = NEXT_WORK_STEP[workStatus];
+    const step = nextWorkStep(workStatus);
     if (step) {
       action = { kind: 'work-step', next: step.next };
       headline = step.headline;
     } else if (workStatus === 'ON_HOLD') {
       action = { kind: 'work-step', next: 'IN_PROGRESS' };
-      headline = holdReason ? `On hold: ${holdReason}` : 'The work is on hold.';
+      headline = holdReason ? t.onHoldReason(holdReason) : t.workOnHold;
     } else if (workStatus === 'IN_PROGRESS') {
       action = { kind: 'finish-job' };
-      headline = 'Mark the job finished when the work is done.';
+      headline = t.markFinished;
     } else {
       // The progress bar adds the live countdown ("It completes on its own in 9:57.").
-      headline = 'Waiting for the client to confirm.';
+      headline = t.waitingClientConfirm;
     }
   } else if (workStatus === 'COMPLETED') {
     action = { kind: 'confirm-completion' };
-    headline = 'The technician finished. Confirm the job is done.';
+    headline = t.confirmDone;
   } else {
     headline =
-      workStatus === 'ON_HOLD' && holdReason ? `The work is on hold: ${holdReason}` : CLIENT_WORK_HEADLINE[workStatus];
+      workStatus === 'ON_HOLD' && holdReason ? t.workOnHoldReason(holdReason) : clientWorkHeadline(workStatus);
   }
 
   // ── Request card badge ────────────────────────────────────────────────

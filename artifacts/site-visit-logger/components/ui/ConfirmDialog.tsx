@@ -1,6 +1,7 @@
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 type Props = {
@@ -27,13 +28,14 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel,
-  cancelLabel = 'Cancel',
+  cancelLabel,
   destructive,
   busy,
   onConfirm,
   onCancel,
 }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
@@ -41,7 +43,7 @@ export function ConfirmDialog({
         {/* Behind the card rather than around it, so no button sits inside another. */}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Dismiss"
+          accessibilityLabel={t.common.dismiss}
           testID="confirm-backdrop"
           onPress={busy ? undefined : onCancel}
           style={StyleSheet.absoluteFill}
@@ -62,7 +64,7 @@ export function ConfirmDialog({
               // Dark mode draws button labels orange; on red that is unreadable, so destructive is always white.
               textColor={destructive && !busy ? '#ffffff' : undefined}
             />
-            <Button label={cancelLabel} variant="outline" onPress={onCancel} disabled={busy} size="small" testID="confirm-cancel-button" />
+            <Button label={cancelLabel ?? t.common.cancel} variant="outline" onPress={onCancel} disabled={busy} size="small" testID="confirm-cancel-button" />
           </View>
         </View>
       </View>

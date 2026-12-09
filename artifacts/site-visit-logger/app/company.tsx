@@ -7,6 +7,8 @@ import { Notice } from '@/components/ui/Notice';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { COMPANY_STATUS, CompanyFields } from '@/components/work/CompanyFields';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
+import { tr } from '@/i18n';
 import {
   companyIssues,
   draftFromCompany,
@@ -21,6 +23,7 @@ import { SkeletonCards } from '@/components/ui/Skeleton';
 /** The technician's registered company: review status and details, editable until approved. */
 export default function CompanyScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const router = useRouter();
   const [company, setCompany] = useState<MyCompany | null>(null);
   const [draft, setDraft] = useState<CompanyDraft | null>(null);
@@ -43,7 +46,7 @@ export default function CompanyScreen() {
           setLoadError(null);
         })
         .catch((err: unknown) => {
-          if (!cancelled) setLoadError(err instanceof Error ? err.message : 'Could not load your company.');
+          if (!cancelled) setLoadError(err instanceof Error ? err.message : tr().work.loadCompanyFailed);
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -70,7 +73,7 @@ export default function CompanyScreen() {
       setDraft(draftFromCompany(updated));
       setSaved(true);
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Your changes could not be saved.');
+      setSaveError(err instanceof Error ? err.message : t.work.saveChangesFailed);
     } finally {
       setSaving(false);
     }
@@ -82,14 +85,14 @@ export default function CompanyScreen() {
 
   return (
     <StageScreen
-      eyebrow="BUSINESS"
-      title={company?.name ?? 'Your company'}
-      subtitle="The company you registered when you applied to work on Fundi."
+      eyebrow={t.work.businessEyebrow}
+      title={company?.name ?? t.work.yourCompany}
+      subtitle={t.work.companySubtitle}
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/profile'))}
       footer={
         editable && draft ? (
           <Button
-            label={saving ? 'Saving…' : 'Save and send for review'}
+            label={saving ? t.work.saving : t.work.saveAndSendForReview}
             icon="checkmark"
             onPress={() => void save()}
             loading={saving}
@@ -99,10 +102,10 @@ export default function CompanyScreen() {
         ) : undefined
       }
     >
-      {loading && !company ? <SkeletonCards count={2} label="Loading your company" testID="company-loading" /> : null}
+      {loading && !company ? <SkeletonCards count={2} label={t.work.loadingCompany} testID="company-loading" /> : null}
       {loadError ? <Notice tone="warning" icon="alert-circle-outline" text={loadError} /> : null}
       {!loading && !company && !loadError ? (
-        <Notice tone="info" icon="information-circle-outline" text="You applied as an individual, so there is no company on file." />
+        <Notice tone="info" icon="information-circle-outline" text={t.work.noCompanyOnFile} />
       ) : null}
 
       {status ? (
@@ -113,7 +116,7 @@ export default function CompanyScreen() {
             <Text style={[styles.statusHint, { color: colors.mutedForeground }]}>{status.hint}</Text>
             {company?.verificationStatus === 'REJECTED' && company.rejectionReason ? (
               <View style={[styles.reasonBox, { backgroundColor: colors.card, borderColor: colors.destructive }]}>
-                <Text style={[styles.reasonTitle, { color: colors.destructive }]}>Reason from TapFundi</Text>
+                <Text style={[styles.reasonTitle, { color: colors.destructive }]}>{t.work.reasonFromTapFundi}</Text>
                 <Text style={[styles.reasonText, { color: colors.foreground }]} testID="company-rejection-reason">
                   {company.rejectionReason}
                 </Text>
@@ -124,7 +127,7 @@ export default function CompanyScreen() {
       ) : null}
 
       {saved && !changed ? (
-        <Notice tone="success" icon="checkmark-circle-outline" text="Saved. Your company is back in review." />
+        <Notice tone="success" icon="checkmark-circle-outline" text={t.work.companySavedNotice} />
       ) : null}
       {saveError ? <Notice tone="warning" icon="alert-circle-outline" text={saveError} /> : null}
 

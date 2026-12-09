@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { unregisterPushNotifications } from '@/lib/push-notifications';
 import React, { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { formatPhone, normaliseName, normalisePhone, PHONE_RULE } from '@/constants/auth';
+import { formatPhone, normaliseName, normalisePhone } from '@/constants/auth';
+import { tr } from '@/i18n';
 import { DEFAULT_LOCATION } from '@/constants/profile';
 import { jobsKey, PENDING_KEY, phoneScopedKeys, workKey } from '@/constants/storage';
 import { ApiRequestError } from '@/lib/api';
@@ -183,14 +184,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const authenticatedRequest = useCallback(
     async <T,>(path: string, options: AuthRequestOptions = {}): Promise<T> => {
       const requestTokens = tokensRef.current;
-      if (!requestTokens) throw new Error('Sign in to continue.');
+      if (!requestTokens) throw new Error(tr().common.signInToContinue);
       try {
         return await fundiApi<T>(path, { ...options, accessToken: requestTokens.accessToken });
       } catch (error) {
         if (!(error instanceof FundiApiError) || error.status !== 401) throw error;
 
         let currentTokens = tokensRef.current;
-        if (!currentTokens) throw new Error('Your session has ended. Please sign in again.');
+        if (!currentTokens) throw new Error(tr().common.sessionEnded);
         if (currentTokens.accessToken === requestTokens.accessToken) {
           if (!refreshPromiseRef.current) {
             const refreshRequest = (async () => {
@@ -205,7 +206,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               } catch (refreshError) {
                 if (refreshError instanceof ApiRequestError && refreshError.status === 401) {
                   await clearLocalSession();
-                  throw new Error('Your session has ended. Please sign in again.');
+                  throw new Error(tr().common.sessionEnded);
                 }
                 throw refreshError;
               } finally {
@@ -270,9 +271,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: 'CUSTOMER' | 'TECHNICIAN' = 'CUSTOMER',
     ) => {
       const name = normaliseName(nameInput);
-      if (!name) throw new Error('Enter your full name (first and last name).');
+      if (!name) throw new Error(tr().common.enterFullName);
       const cleanPhone = phoneInput.trim();
-      if (!cleanPhone || cleanPhone.length < 7) throw new Error(PHONE_RULE);
+      if (!cleanPhone || cleanPhone.length < 7) throw new Error(tr().common.phoneRule);
 
       const isPin = emailOrPin && /^\d{4,6}$/.test(emailOrPin.trim());
       if (isPin && role === 'CUSTOMER') {
@@ -298,7 +299,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (phoneInput: string, optionalPin?: string) => {
     const cleanPhone = phoneInput.trim();
-    if (!cleanPhone || cleanPhone.length < 7) throw new Error(PHONE_RULE);
+    if (!cleanPhone || cleanPhone.length < 7) throw new Error(tr().common.phoneRule);
 
     if (optionalPin && /^\d{4,6}$/.test(optionalPin.trim())) {
       const session = await loginWithPin(cleanPhone, optionalPin.trim());
@@ -320,7 +321,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginWithOtp = useCallback(async (phoneInput: string) => {
     const cleanPhone = phoneInput.trim();
-    if (!cleanPhone || cleanPhone.length < 7) throw new Error(PHONE_RULE);
+    if (!cleanPhone || cleanPhone.length < 7) throw new Error(tr().common.phoneRule);
 
     const response = await requestLoginOtp(cleanPhone);
     const normalized = cleanAndNormalizePhone(cleanPhone);
@@ -376,10 +377,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       phoneInput?: string,
     ) => {
       const name = normaliseName(nameInput);
-      if (!name) throw new Error("Enter your first and last name.");
+      if (!name) throw new Error(tr().common.enterFirstAndLastName);
       const trimmedPhone = phoneInput?.trim();
       const phone = trimmedPhone ? normalisePhone(trimmedPhone) : undefined;
-      if (trimmedPhone && !phone) throw new Error(PHONE_RULE);
+      if (trimmedPhone && !phone) throw new Error(tr().common.phoneRule);
 
       try {
         const result = await fundiApi<TokenPair>(
@@ -438,7 +439,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const linkGoogleAccount = useCallback(async () => {
-    if (!account) throw new Error("Sign in before linking a Google account.");
+    if (!account) throw new Error(tr().common.signInBeforeLinkingGoogle);
     const { idToken } = await signInWithGoogle();
     try {
       await authenticatedRequest("/api/v1/users/me/google-account", {
@@ -460,7 +461,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateAccount = useCallback(
     async (input: { fullName: string; phoneNumber?: string; email: string | null }) => {
-      if (!account) throw new Error('Sign in before updating your profile.');
+      if (!account) throw new Error(tr().common.signInBeforeUpdatingProfile);
       const updated = await authenticatedRequest<ApiUser>('/api/v1/users/me', {
         method: 'PATCH',
         body: input,
@@ -488,7 +489,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const resendCode = useCallback(async () => {
-    if (!verification) throw new Error('No pending verification found.');
+    if (!verification) throw new Error(tr().common.noPendingVerification);
     const response = await resendOtp(verification.phone);
     const updated: Verification = {
       ...verification,
@@ -502,11 +503,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const verifyCode = useCallback(
     async (entered: string) => {
       if (!verification) {
-        throw new Error('No verification is pending. Please request a new code.');
+        throw new Error(tr().common.noVerificationPending);
       }
       const cleanCode = entered.trim();
       if (cleanCode.length !== 6) {
-        throw new Error('Please enter the full 6-digit verification code.');
+        throw new Error(tr().common.enterFullVerificationCode(6));
       }
 
       const session = await verifyOtp(verification.phone, cleanCode);
