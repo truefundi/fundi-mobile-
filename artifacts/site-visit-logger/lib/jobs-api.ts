@@ -3,6 +3,7 @@ import { ApiRequestError, apiRequest, apiUpload } from '@/lib/api';
 import { resolveRequestMediaUri } from '@/lib/requestMedia';
 import { cleanAndNormalizePhone } from '@/lib/auth-api';
 import type { RequestType } from '@/constants/jobs';
+import { tr } from '@/i18n';
 
 export interface BackendJobMedia {
   id: string;
@@ -87,6 +88,8 @@ export interface BackendJob {
     longitude: number | null;
   };
   offeredAmount: number;
+  /** Final price agreed between the customer and technician in the conversation. */
+  agreedAmount?: number | null;
   currency: string;
   priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
   requestType: 'NORMAL' | 'SOS';
@@ -229,7 +232,7 @@ export interface CreateJobInput {
 
 // ─── Customer Phone Verification ──────────────────────────────────────────
 
-export type JobPhoneStatus = { phoneNumber: string; verified: boolean; verifiedAt: string | null };
+export type JobPhoneStatus = { phoneNumber: string | null; verified: boolean; verifiedAt: string | null };
 
 /** Whether the account phone is verified, in which case a job needs no per-job code. */
 export async function fetchJobPhoneStatus(): Promise<JobPhoneStatus> {
@@ -291,7 +294,7 @@ async function appendUploadFile(
   }
   const resolved = await resolveRequestMediaUri(file.uri);
   const response = await fetch(resolved);
-  if (!response.ok) throw new Error('An attachment could not be read. Remove it and attach it again.');
+  if (!response.ok) throw new Error(tr().booking.media.attachmentUnreadable);
   const blob = await response.blob();
   formData.append(field, blob, file.name);
 }
@@ -346,6 +349,13 @@ export async function createCustomerJob(input: CreateJobInput): Promise<BackendJ
 
 export async function fetchCustomerJobs(): Promise<BackendJob[]> {
   return apiRequest<BackendJob[]>('/api/v1/jobs/mine', {
+    authenticated: true,
+  });
+}
+
+export async function deleteUnacceptedCustomerJob(jobId: string): Promise<void> {
+  await apiRequest<{ message: string }>(`/api/v1/jobs/mine/${jobId}/request`, {
+    method: 'DELETE',
     authenticated: true,
   });
 }

@@ -1,6 +1,7 @@
 import React from 'react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useWork } from '@/context/WorkContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { isWorkPending, isWorkRejected } from '@/constants/work';
 
 /**
@@ -12,6 +13,7 @@ import { isWorkPending, isWorkRejected } from '@/constants/work';
  */
 export function WorkLocked() {
   const { status } = useWork();
+  const { t } = useLanguage();
   const pending = isWorkPending(status);
   const rejected = isWorkRejected(status);
 
@@ -19,13 +21,13 @@ export function WorkLocked() {
     <EmptyState
       icon={pending ? 'clock' : rejected ? 'alert-circle' : 'file-text'}
       tone="waiting"
-      title={pending ? 'Documents under review' : rejected ? 'Application needs changes' : 'Finish your application'}
+      title={pending ? t.work.lockedPendingTitle : rejected ? t.work.lockedRejectedTitle : t.work.lockedStartTitle}
       text={
         pending
-          ? 'This opens up as soon as your certificate and ID clear.'
+          ? t.work.lockedPendingText
           : rejected
-            ? 'Review the feedback and update your documents on Home.'
-            : 'Add your trade, ID and a certificate on Home to start taking jobs.'
+            ? t.work.lockedRejectedText
+            : t.work.lockedStartText
       }
     />
   );

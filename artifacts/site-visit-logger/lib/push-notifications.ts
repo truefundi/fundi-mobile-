@@ -5,6 +5,7 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { apiRequest } from '@/lib/api';
+import { tr } from '@/i18n';
 
 /**
  * Phone push notifications. The backend mirrors every in-app notification
@@ -35,7 +36,7 @@ export async function registerForPushNotifications(): Promise<string | null> {
   try {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('default', {
-        name: 'Job requests and messages',
+        name: tr().common.notificationChannelName,
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
       });

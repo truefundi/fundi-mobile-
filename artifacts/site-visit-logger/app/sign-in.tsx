@@ -11,6 +11,7 @@ import { PinResetFlow } from '@/components/auth/PinResetFlow';
 import { BackButton } from '@/components/ui/BackButton';
 import { PageHeading } from '@/components/ui/PageHeading';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 type Step = "welcome" | "register" | "login" | "reset";
@@ -21,6 +22,7 @@ type Step = "welcome" | "register" | "login" | "reset";
  */
 export default function SignInScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const { verification } = useAuth();
   const [step, setStep] = useState<Step>('welcome');
@@ -69,9 +71,9 @@ export default function SignInScreen() {
               <View style={styles.step}>
                 <BackButton onPress={() => navigateStep('login', 'back')} testID="reset-back-button" />
                 <PageHeading
-                  eyebrow="Forgot your PIN?"
-                  title="Reset your PIN"
-                  subtitle="We'll text a code to your phone. Enter it with a new PIN and you're signed in."
+                  eyebrow={t.forgotPin}
+                  title={t.common.resetYourPin}
+                  subtitle={t.common.resetPinSubtitle}
                   style={styles.heading}
                 />
                 <PinResetFlow onDone={() => undefined} />

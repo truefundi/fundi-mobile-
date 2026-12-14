@@ -14,6 +14,7 @@ import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BackButton } from '@/components/ui/BackButton';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { vibrate } from '@/lib/haptics';
 
 interface Message {
@@ -23,32 +24,40 @@ interface Message {
   timestamp: string;
 }
 
-const INITIAL_MESSAGES: Message[] = [
-  {
-    id: '1',
-    sender: 'ai',
-    text: 'Hello! I am your TapFundi AI Assistant. How can I help you today? You can ask about service estimates, finding emergency technicians, or tracking active repairs.',
-    timestamp: 'Just now',
-  },
-];
+/** Which canned reply a message gets. */
+type Topic = 'general' | 'emergency' | 'fee' | 'track';
 
-const SUGGESTIONS = [
-  'How much is the Service Booking Fee?',
-  'I need an emergency electrician',
-  'How do I track my repair?',
-  'What services do you offer?',
-];
+/** Suggested topics; a tapped chip gets its topic's reply in any language. */
+const SUGGESTION_TOPICS: Topic[] = ['fee', 'emergency', 'track', 'general'];
+
+/** Typed messages are matched on these English keywords. */
+function topicFor(text: string): Topic {
+  const lower = text.toLowerCase();
+  if (lower.includes('emergency') || lower.includes('sos')) return 'emergency';
+  if (lower.includes('fee') || lower.includes('cost') || lower.includes('price')) return 'fee';
+  if (lower.includes('track') || lower.includes('where')) return 'track';
+  return 'general';
+}
 
 export default function ChatbotScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const suggestions: Record<Topic, string> = {
+    fee: t.chat.botSuggestFee,
+    emergency: t.chat.botSuggestEmergency,
+    track: t.chat.botSuggestTrack,
+    general: t.chat.botSuggestServices,
+  };
 
-  const [messages, setMessages] = useState<Message[]>(INITIAL_MESSAGES);
+  const [messages, setMessages] = useState<Message[]>(() => [
+    { id: '1', sender: 'ai', text: t.chat.botGreeting, timestamp: 'Just now' },
+  ]);
   const [inputText, setInputText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
 
-  const sendMessage = (textToSend?: string) => {
+  const sendMessage = (textToSend?: string, topic?: Topic) => {
     const text = (textToSend || inputText).trim();
     if (!text) return;
 
@@ -66,15 +75,13 @@ export default function ChatbotScreen() {
 
     // Simulated AI response
     setTimeout(() => {
-      let reply = "I'm here to help! Our verified technicians are available across electrical, plumbing, HVAC, and handyman repairs.";
-      const lower = text.toLowerCase();
-      if (lower.includes('emergency') || lower.includes('sos')) {
-        reply = 'For emergencies, tap the red SOS button on your home screen or select Emergency Service for priority technician dispatch!';
-      } else if (lower.includes('fee') || lower.includes('cost') || lower.includes('price')) {
-        reply = 'Standard callout fees cover inspection and diagnosis upfront. You will receive an itemized quote before any repair work starts.';
-      } else if (lower.includes('track') || lower.includes('where')) {
-        reply = 'You can check real-time technician status directly in your Activity tab or the active job banner on Home.';
-      }
+      const replies: Record<Topic, string> = {
+        general: t.chat.botReplyGeneral,
+        emergency: t.chat.botReplyEmergency,
+        fee: t.chat.botReplyFee,
+        track: t.chat.botReplyTrack,
+      };
+      const reply = replies[topic ?? topicFor(text)];
 
       setMessages((prev) => [
         ...prev,
@@ -112,12 +119,12 @@ export default function ChatbotScreen() {
           </View>
           <View>
             <Text style={[styles.headerTitle, { color: colors.foreground }]}>
-              TapFundi AI Assistant
+              {t.chat.botName}
             </Text>
             <View style={styles.statusRow}>
               <View style={[styles.statusDot, { backgroundColor: colors.success || '#16a34a' }]} />
               <Text style={[styles.headerSubtitle, { color: colors.mutedForeground }]}>
-                Online
+                {t.chat.online}
               </Text>
             </View>
           </View>
@@ -184,7 +191,7 @@ export default function ChatbotScreen() {
                   ]}
                 >
                   <Text style={[styles.typingText, { color: colors.mutedForeground }]}>
-                    AI is thinking…
+                    {t.chat.botThinking}
                   </Text>
                 </View>
               </View>
@@ -193,13 +200,13 @@ export default function ChatbotScreen() {
             {/* Quick Suggestions */}
             <View style={styles.suggestionContainer}>
               <Text style={[styles.suggestionTitle, { color: colors.mutedForeground }]}>
-                Suggested topics:
+                {t.chat.botSuggestedTopics}
               </Text>
               <View style={styles.chipRow}>
-                {SUGGESTIONS.map((suggestion) => (
+                {SUGGESTION_TOPICS.map((topic) => suggestions[topic]).map((suggestion, index) => (
                   <Pressable
-                    key={suggestion}
-                    onPress={() => sendMessage(suggestion)}
+                    key={SUGGESTION_TOPICS[index]}
+                    onPress={() => sendMessage(suggestion, SUGGESTION_TOPICS[index])}
                     style={({ pressed }) => [
                       styles.chip,
                       {
@@ -237,7 +244,7 @@ export default function ChatbotScreen() {
         >
           <TextInput
             style={[styles.input, { color: colors.foreground, backgroundColor: colors.muted }]}
-            placeholder="Ask anything or describe your issue…"
+            placeholder={t.chat.botPlaceholder}
             placeholderTextColor={colors.mutedForeground}
             value={inputText}
             onChangeText={setInputText}
@@ -246,7 +253,7 @@ export default function ChatbotScreen() {
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Send message"
+            accessibilityLabel={t.chat.sendMessage}
             onPress={() => sendMessage()}
             disabled={!inputText.trim()}
             style={({ pressed }) => [

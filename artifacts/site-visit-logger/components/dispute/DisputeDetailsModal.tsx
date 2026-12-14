@@ -13,6 +13,9 @@ import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { type DisputeRecord, type DisputePartyRole } from '@/context/DisputeContext';
 import { Button } from '@/components/ui/Button';
+import { useLanguage } from '@/context/LanguageContext';
+import { localeTag } from '@/i18n';
+import { disputeOutcomeLabel, disputeReasonLabel } from '@/components/dispute/ReportDisputeModal';
 
 interface DisputeDetailsModalProps {
   visible: boolean;
@@ -31,6 +34,8 @@ export function DisputeDetailsModal({
 }: DisputeDetailsModalProps) {
   const colors = useColors();
   const { isDark } = useTheme();
+  const { t, language } = useLanguage();
+  const d = t.job.dispute;
 
   const clientStmt = dispute.statements.find((s) => s.submittedBy === 'client');
   const techStmt = dispute.statements.find((s) => s.submittedBy === 'technician');
@@ -39,7 +44,7 @@ export function DisputeDetailsModal({
 
   const formatDate = (iso: string) => {
     try {
-      return new Date(iso).toLocaleDateString(undefined, {
+      return new Date(iso).toLocaleDateString(localeTag(language), {
         day: 'numeric',
         month: 'short',
         hour: '2-digit',
@@ -58,15 +63,15 @@ export function DisputeDetailsModal({
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.title, { color: colors.foreground }]}>
-                Disagreement &amp; Dispute
+                {d.detailsTitle}
               </Text>
               <Text style={[styles.subTitle, { color: colors.mutedForeground }]}>
-                {dispute.service} • Ref: {dispute.jobReference || dispute.jobId}
+                {d.reference(dispute.service, dispute.jobReference || dispute.jobId)}
               </Text>
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Close"
+              accessibilityLabel={t.job.close}
               onPress={onClose}
               style={[styles.closeBtn, { backgroundColor: isDark ? '#000000' : colors.muted, borderWidth: isDark ? 1 : 0, borderColor: colors.border }]}
             >
@@ -89,11 +94,11 @@ export function DisputeDetailsModal({
               <View style={styles.noticeHeader}>
                 <Ionicons name="information-circle-outline" size={18} color={colors.primary} />
                 <Text style={[styles.noticeBadge, { color: colors.primary }]}>
-                  {dispute.status === 'UNDER_REVIEW' ? 'UNDER ADMIN REVIEW' : 'SUBMITTED TO WEB ADMIN'}
+                  {dispute.status === 'UNDER_REVIEW' ? d.underReview : d.submittedToAdmin}
                 </Text>
               </View>
               <Text style={[styles.noticeBody, { color: colors.foreground }]}>
-                This issue has been submitted to the TapFundi Admin Portal. A customer support administrator on the web dashboard reviews both client and technician submissions to mediate and resolve disagreements.
+                {d.detailsNotice}
               </Text>
             </View>
 
@@ -110,7 +115,7 @@ export function DisputeDetailsModal({
               <View style={styles.statementHeader}>
                 <View style={styles.badgeRow}>
                   <View style={[styles.roleBadge, { backgroundColor: colors.primary + '20' }]}>
-                    <Text style={[styles.roleBadgeText, { color: colors.primary }]}>CLIENT STATEMENT</Text>
+                    <Text style={[styles.roleBadgeText, { color: colors.primary }]}>{d.clientStatement}</Text>
                   </View>
                   {clientStmt && (
                     <Text style={[styles.dateText, { color: colors.mutedForeground }]}>
@@ -119,39 +124,39 @@ export function DisputeDetailsModal({
                   )}
                 </View>
                 <Text style={[styles.partyName, { color: colors.foreground }]}>
-                  {dispute.clientName} ({dispute.clientPhone || 'Client'})
+                  {dispute.clientName} ({dispute.clientPhone || t.job.client})
                 </Text>
               </View>
 
               {clientStmt ? (
                 <View style={styles.statementContent}>
                   <View style={styles.fieldBlock}>
-                    <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>Reported Issue</Text>
-                    <Text style={[styles.reasonValue, { color: colors.primary }]}>{clientStmt.reason}</Text>
+                    <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>{d.reportedIssue}</Text>
+                    <Text style={[styles.reasonValue, { color: colors.primary }]}>{disputeReasonLabel(clientStmt.reason)}</Text>
                   </View>
 
                   <View style={styles.fieldBlock}>
-                    <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>Details &amp; Explanation</Text>
+                    <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>{d.detailsExplanation}</Text>
                     <Text style={[styles.fieldValue, { color: colors.foreground }]}>{clientStmt.description}</Text>
                   </View>
 
                   {clientStmt.desiredOutcome ? (
                     <View style={styles.fieldBlock}>
-                      <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>Desired Outcome</Text>
-                      <Text style={[styles.fieldValue, { color: colors.foreground }]}>{clientStmt.desiredOutcome}</Text>
+                      <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>{d.desiredOutcome}</Text>
+                      <Text style={[styles.fieldValue, { color: colors.foreground }]}>{disputeOutcomeLabel(clientStmt.desiredOutcome)}</Text>
                     </View>
                   ) : null}
 
                   {clientStmt.evidencePhotoUri ? (
                     <View style={styles.fieldBlock}>
-                      <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>Submitted Evidence</Text>
+                      <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>{d.submittedEvidence}</Text>
                       <Image source={{ uri: clientStmt.evidencePhotoUri }} style={styles.evidenceImage} />
                     </View>
                   ) : null}
                 </View>
               ) : (
                 <Text style={[styles.emptyStatementText, { color: colors.mutedForeground }]}>
-                  No statement submitted by the client yet.
+                  {d.noClientStatement}
                 </Text>
               )}
             </View>
@@ -169,7 +174,7 @@ export function DisputeDetailsModal({
               <View style={styles.statementHeader}>
                 <View style={styles.badgeRow}>
                   <View style={[styles.roleBadge, { backgroundColor: colors.tint + '20' }]}>
-                    <Text style={[styles.roleBadgeText, { color: colors.tint }]}>TECHNICIAN STATEMENT</Text>
+                    <Text style={[styles.roleBadgeText, { color: colors.tint }]}>{d.technicianStatement}</Text>
                   </View>
                   {techStmt && (
                     <Text style={[styles.dateText, { color: colors.mutedForeground }]}>
@@ -178,39 +183,39 @@ export function DisputeDetailsModal({
                   )}
                 </View>
                 <Text style={[styles.partyName, { color: colors.foreground }]}>
-                  {dispute.technicianName} ({dispute.technicianPhone || 'Technician'})
+                  {dispute.technicianName} ({dispute.technicianPhone || t.job.technician})
                 </Text>
               </View>
 
               {techStmt ? (
                 <View style={styles.statementContent}>
                   <View style={styles.fieldBlock}>
-                    <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>Reported Issue</Text>
-                    <Text style={[styles.reasonValue, { color: colors.tint }]}>{techStmt.reason}</Text>
+                    <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>{d.reportedIssue}</Text>
+                    <Text style={[styles.reasonValue, { color: colors.tint }]}>{disputeReasonLabel(techStmt.reason)}</Text>
                   </View>
 
                   <View style={styles.fieldBlock}>
-                    <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>Details &amp; Explanation</Text>
+                    <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>{d.detailsExplanation}</Text>
                     <Text style={[styles.fieldValue, { color: colors.foreground }]}>{techStmt.description}</Text>
                   </View>
 
                   {techStmt.desiredOutcome ? (
                     <View style={styles.fieldBlock}>
-                      <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>Desired Outcome</Text>
-                      <Text style={[styles.fieldValue, { color: colors.foreground }]}>{techStmt.desiredOutcome}</Text>
+                      <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>{d.desiredOutcome}</Text>
+                      <Text style={[styles.fieldValue, { color: colors.foreground }]}>{disputeOutcomeLabel(techStmt.desiredOutcome)}</Text>
                     </View>
                   ) : null}
 
                   {techStmt.evidencePhotoUri ? (
                     <View style={styles.fieldBlock}>
-                      <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>Submitted Evidence</Text>
+                      <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>{d.submittedEvidence}</Text>
                       <Image source={{ uri: techStmt.evidencePhotoUri }} style={styles.evidenceImage} />
                     </View>
                   ) : null}
                 </View>
               ) : (
                 <Text style={[styles.emptyStatementText, { color: colors.mutedForeground }]}>
-                  No statement submitted by technician yet.
+                  {d.noTechnicianStatement}
                 </Text>
               )}
             </View>
@@ -228,13 +233,13 @@ export function DisputeDetailsModal({
                 ]}
               >
                 <Text style={[styles.ctaHeading, { color: colors.foreground }]}>
-                  You haven&apos;t submitted your statement
+                  {d.notSubmittedYours}
                 </Text>
                 <Text style={[styles.ctaSub, { color: colors.mutedForeground }]}>
-                  Explain your side of the disagreement so the web administrator can review both sides fairly.
+                  {d.explainYourSide}
                 </Text>
                 <Button
-                  label="Submit Your Side"
+                  label={d.submitYourSide}
                   icon="create-outline"
                   onPress={() => {
                     onClose();
@@ -247,7 +252,7 @@ export function DisputeDetailsModal({
 
             {/* Dismiss button */}
             <Button
-              label="Close"
+              label={t.job.close}
               variant="outline"
               onPress={onClose}
               style={{ marginTop: 10 }}

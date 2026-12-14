@@ -1,20 +1,23 @@
-import { Feather } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import { Feather, Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ReasonSheet } from '@/components/chat/ChatSheets';
 import { JobListItem } from '@/components/jobs/JobListItem';
 import { SectionNote, Segments } from '@/components/jobs/ListControls';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
-import type { Job } from '@/constants/jobs';
+import { formatCompactAmount, type Job } from '@/constants/jobs';
 import { useWork } from '@/context/WorkContext';
 import { useProfile } from '@/context/ProfileContext';
 import { useDisputes, type DisputeRecord } from '@/context/DisputeContext';
 import { ReportDisputeModal } from '@/components/dispute/ReportDisputeModal';
 import { DisputeDetailsModal } from '@/components/dispute/DisputeDetailsModal';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
+import { localeTag } from '@/i18n';
 import { summarizeTechnicianJob } from '@/lib/job-summary';
+import { fetchMyTechnicianRatingSummary, type TechnicianRatingSummary } from '@/lib/ratings-api';
 
 type Tab = 'Ongoing' | 'History';
 
@@ -29,6 +32,7 @@ const newestFirst = (a: Job, b: Job) => new Date(lastActive(b)).getTime() - new 
  */
 export function WorkJobs() {
   const colors = useColors();
+  const { t, language } = useLanguage();
   const router = useRouter();
   const { profile: account } = useProfile();
   const { getDisputeForJob } = useDisputes();
@@ -39,6 +43,30 @@ export function WorkJobs() {
   const [declining, setDeclining] = useState<Job | null>(null);
   const [disputeReportJob, setDisputeReportJob] = useState<Job | null>(null);
   const [selectedDispute, setSelectedDispute] = useState<DisputeRecord | null>(null);
+  const [ratingSummary, setRatingSummary] = useState<TechnicianRatingSummary | null>(null);
+  const [ratingSummaryLoading, setRatingSummaryLoading] = useState(true);
+  const [ratingSummaryError, setRatingSummaryError] = useState(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      setRatingSummaryLoading(true);
+      setRatingSummaryError(false);
+      fetchMyTechnicianRatingSummary()
+        .then((summary) => {
+          if (active) setRatingSummary(summary);
+        })
+        .catch(() => {
+          if (active) setRatingSummaryError(true);
+        })
+        .finally(() => {
+          if (active) setRatingSummaryLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
 
   const { ongoing, history } = useMemo(() => {
     const requests = offers.map((job) => ({ job, isRequest: true, summary: summarizeTechnicianJob(job, true) }));
@@ -62,7 +90,7 @@ export function WorkJobs() {
       const accepted = await acceptOffer(job.offerId || job.id);
       openChat(accepted.id);
     } catch (e) {
-      setErrors((current) => ({ ...current, [job.id]: e instanceof Error ? e.message : 'Could not accept this request.' }));
+      setErrors((current) => ({ ...current, [job.id]: e instanceof Error ? e.message : t.work.acceptRequestFailed }));
     } finally {
       setBusyId(null);
     }
@@ -75,20 +103,42 @@ export function WorkJobs() {
     <View>
       <View style={[styles.earnings, { backgroundColor: colors.secondary }]}>
         <View>
-          <Text style={[styles.earningsLabel, { color: colors.secondaryForeground }]}>Total earnings</Text>
-          <Text style={[styles.earningsValue, { color: colors.primary }]}>RWF {earnings.toLocaleString()}</Text>
+          <Text style={[styles.earningsLabel, { color: colors.secondaryForeground }]}>{t.work.totalEarnings}</Text>
+          <Text style={[styles.earningsValue, { color: colors.primary }]}>RWF {formatCompactAmount(earnings)}</Text>
         </View>
-        <Text style={[styles.earningsStats, { color: colors.secondaryForeground }]}>
-          {mine.length} active · {done.length} completed
-        </Text>
+        <View style={styles.earningsAside}>
+          {ratingSummaryLoading ? (
+            <Text style={[styles.earningsStats, { color: colors.secondaryForeground }]}>{t.work.loadingRating}</Text>
+          ) : ratingSummaryError ? (
+            <Text style={[styles.earningsStats, { color: colors.destructive }]}>{t.work.ratingUnavailable}</Text>
+          ) : ratingSummary?.ratingCount ? (
+            <>
+              <Text style={[styles.earningsStats, { color: colors.secondaryForeground }]}>{t.work.performance}</Text>
+              <View style={styles.ratingSummaryRow}>
+                <Ionicons name="star" size={14} color={colors.warning} />
+                <Text style={[styles.earningsRating, { color: colors.foreground }]}>
+                  {ratingSummary.averageScore === null ? '—' : Math.round(ratingSummary.averageScore * 20)}/100
+                </Text>
+              </View>
+              <Text style={[styles.earningsStats, { color: colors.secondaryForeground }]}>
+                {t.work.ratingsCount(ratingSummary.ratingCount)}
+              </Text>
+            </>
+          ) : (
+            <Text style={[styles.earningsStats, { color: colors.secondaryForeground }]}>{t.work.noRatingsYet}</Text>
+          )}
+          <Text style={[styles.earningsStats, { color: colors.secondaryForeground }]}>
+            {t.work.activeCompletedStats(mine.length, done.length)}
+          </Text>
+        </View>
       </View>
 
       <Segments
         value={tab}
         onChange={setTab}
         options={[
-          { value: 'Ongoing', count: ongoing.length },
-          { value: 'History', count: history.length },
+          { value: 'Ongoing', count: ongoing.length, label: t.ongoingTab },
+          { value: 'History', count: history.length, label: t.historyTab },
         ]}
       />
 
@@ -96,16 +146,16 @@ export function WorkJobs() {
         tab === 'Ongoing' ? (
           <EmptyState
             icon="inbox"
-            title="No jobs right now"
-            text="Requests sent to you appear here. Stay available to receive them."
+            title={t.work.noJobsTitle}
+            text={t.work.noJobsText}
           />
         ) : (
-          <EmptyState icon="clock" title="No history yet" text="Completed and cancelled jobs are kept here." />
+          <EmptyState icon="clock" title={t.noHistoryYet} text={t.work.noJobHistoryText} />
         )
       ) : (
         <View style={styles.list}>
           {tab === 'Ongoing' && waitingOnYou > 0 ? (
-            <SectionNote text={waitingOnYou === 1 ? '1 job needs you' : `${waitingOnYou} jobs need you`} />
+            <SectionNote text={t.work.jobsNeedYou(waitingOnYou)} />
           ) : null}
           {rows.map(({ job, isRequest, summary }) => {
             const busy = busyId === job.id;
@@ -141,7 +191,7 @@ export function WorkJobs() {
                       >
                         <Feather name="shield" size={9} color={colors.primary} />
                         <Text style={{ fontFamily: 'Inter_700Bold', fontSize: 10, color: colors.primary }}>
-                          Dispute: {dispute.status.replace('_', ' ')}
+                          {t.work.disputeBadge(dispute.status.replace('_', ' '))}
                         </Text>
                       </Pressable>
                     ) : null
@@ -150,7 +200,7 @@ export function WorkJobs() {
                     isRequest ? (
                       <>
                         <Button
-                          label="Decline"
+                          label={t.work.decline}
                           variant="outline"
                           size="small"
                           onPress={() => setDeclining(job)}
@@ -158,7 +208,7 @@ export function WorkJobs() {
                           style={styles.flex}
                         />
                         <Button
-                          label="Accept request"
+                          label={t.work.acceptRequest}
                           size="small"
                           onPress={() => void accept(job)}
                           loading={busy}
@@ -168,28 +218,30 @@ export function WorkJobs() {
                         />
                       </>
                     ) : (
-                      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', width: '100%', paddingTop: 2 }}>
-                        <Pressable
-                          onPress={(e) => {
-                            e.stopPropagation();
-                            if (dispute) setSelectedDispute(dispute);
-                            else setDisputeReportJob(job);
-                          }}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 4,
-                            paddingVertical: 4,
-                            paddingHorizontal: 8,
-                            borderRadius: 6,
-                          }}
-                        >
-                          <Feather name="shield" size={11} color={colors.primary} />
-                          <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.primary }}>
-                            {dispute ? 'View Dispute' : 'Report Disagreement'}
-                          </Text>
-                        </Pressable>
-                      </View>
+                      dispute || job.status === 'CANCELLED' ? (
+                        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', width: '100%', paddingTop: 2 }}>
+                          <Pressable
+                            onPress={(e) => {
+                              e.stopPropagation();
+                              if (dispute) setSelectedDispute(dispute);
+                              else setDisputeReportJob(job);
+                            }}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              paddingVertical: 4,
+                              paddingHorizontal: 8,
+                              borderRadius: 6,
+                            }}
+                          >
+                            <Feather name="shield" size={11} color={colors.primary} />
+                            <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.primary }}>
+                              {dispute ? t.work.viewDispute : t.work.reportDisagreement}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : null
                     )
                   }
                 />
@@ -202,9 +254,9 @@ export function WorkJobs() {
 
       <ReasonSheet
         visible={Boolean(declining)}
-        title="Decline this request"
-        description="The client will be able to choose another technician. A short reason helps them."
-        confirmLabel="Decline request"
+        title={t.work.declineTitle}
+        description={t.work.declineDescription}
+        confirmLabel={t.work.declineRequest}
         required={false}
         busy={false}
         onClose={() => setDeclining(null)}
@@ -262,6 +314,9 @@ const styles = StyleSheet.create({
   earningsLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
   earningsValue: { fontFamily: 'Inter_700Bold', fontSize: 22, letterSpacing: -0.5, marginTop: 2 },
   earningsStats: { fontFamily: 'Inter_500Medium', fontSize: 12 },
+  earningsAside: { alignItems: 'flex-end', gap: 2 },
+  ratingSummaryRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  earningsRating: { fontFamily: 'Inter_700Bold', fontSize: 15 },
   list: { gap: 10 },
   item: { gap: 4 },
   flex: { flex: 1 },

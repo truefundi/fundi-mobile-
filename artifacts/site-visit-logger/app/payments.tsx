@@ -11,6 +11,7 @@ import { StageScreen } from '@/components/ui/StageScreen';
 import { useFundi } from '@/context/FundiContext';
 import { useColors } from '@/hooks/useColors';
 import { fetchMyPayments, type MyBookingPayment, type PaymentQuote } from '@/lib/payments-api';
+import { useLanguage } from '@/context/LanguageContext';
 
 type Entry = {
   key: string;
@@ -29,14 +30,17 @@ type Entry = {
   note?: string;
 };
 
-const PAYMENT_NOTES: Partial<Record<MyBookingPayment['status'], string>> = {
-  EXPIRED: 'Expired',
-  PAUSED: 'Paused',
+/** Statuses that get a short note under the amount; the text comes from t.booking.payments. */
+const PAYMENT_NOTES: Partial<Record<MyBookingPayment['status'], 'noteExpired' | 'notePaused'>> = {
+  EXPIRED: 'noteExpired',
+  PAUSED: 'notePaused',
 };
 
 /** Payment history reached from Profile — every amount the customer committed to. */
 export default function PaymentsScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
+  const tx = t.booking.payments;
   const router = useRouter();
   const { jobs } = useFundi();
   // Booking fees come from the API, which keeps every payment and how it was priced.
@@ -54,7 +58,7 @@ export default function PaymentsScreen() {
           setLoadError(null);
         })
         .catch((error: unknown) => {
-          if (!cancelled) setLoadError(error instanceof Error ? error.message : 'Could not load your payments.');
+          if (!cancelled) setLoadError(error instanceof Error ? error.message : tx.loadFailed);
         });
       return () => {
         cancelled = true;
@@ -69,17 +73,18 @@ export default function PaymentsScreen() {
     if (payments) {
       for (const payment of payments) {
         const job = payment.jobId ? jobsById.get(payment.jobId) : undefined;
+        const noteKey = PAYMENT_NOTES[payment.status];
         rows.push({
           key: `payment-${payment.id}`,
           job,
-          label: payment.requestType === 'SOS' ? 'Emergency booking fee' : 'Service Booking Fee',
-          detail: `${payment.service} · Paid via TapFundi`,
+          label: payment.requestType === 'SOS' ? t.booking.payByCode.emergencyBookingFee : tx.serviceBookingFee,
+          detail: tx.paidVia(payment.service),
           reference: job?.reference ?? payment.externalPaymentId,
           amount: payment.amount,
           viaFundi: true,
           at: payment.paidAt,
           pricing: payment.pricingDetails,
-          note: payment.jobId ? undefined : PAYMENT_NOTES[payment.status],
+          note: payment.jobId || !noteKey ? undefined : tx[noteKey],
         });
       }
     }
@@ -89,8 +94,8 @@ export default function PaymentsScreen() {
         rows.push({
           key: `${job.id}-booking`,
           job,
-          label: 'Service Booking Fee',
-          detail: `${job.service} · Paid via TapFundi`,
+          label: tx.serviceBookingFee,
+          detail: tx.paidVia(job.service),
           reference: job.reference,
           amount: job.bookingFee.amount,
           viaFundi: true,
@@ -101,7 +106,7 @@ export default function PaymentsScreen() {
         rows.push({
           key: `${job.id}-repair`,
           job,
-          label: 'Repair balance',
+          label: tx.repairBalance,
           detail: `${job.service} · ${job.settlementMethod}`,
           reference: job.reference,
           amount: balanceDue(job),
@@ -111,37 +116,37 @@ export default function PaymentsScreen() {
       }
     }
     return rows.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-  }, [jobs, payments]);
+  }, [jobs, payments, tx, t.booking.payByCode]);
 
   const throughFundi = entries.filter((entry) => entry.viaFundi).reduce((sum, entry) => sum + entry.amount, 0);
   const outside = entries.filter((entry) => !entry.viaFundi).reduce((sum, entry) => sum + entry.amount, 0);
 
   return (
     <StageScreen
-      eyebrow="PAYMENTS"
-      title="Payment history"
-      subtitle="Service Booking Fees are handled by Fundi. Service and repair balances may be settled directly with your technician."
+      eyebrow={tx.eyebrow}
+      title={tx.title}
+      subtitle={tx.subtitle}
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/profile'))}
     >
       {loadError && !payments ? (
         <Text style={[styles.loadError, { color: colors.mutedForeground }]} testID="payments-load-error">
-          Showing the payments saved on this phone. {loadError}
+          {tx.showingLocal} {loadError}
         </Text>
       ) : null}
       {entries.length === 0 ? (
         <EmptyState
           icon="credit-card"
-          title="No payments yet"
-          text="Service Booking Fees and service settlements will be listed here once you complete a job."
-          action={{ label: 'Browse services', onPress: () => router.navigate('/services'), testID: 'payments-browse-button' }}
+          title={tx.emptyTitle}
+          text={tx.emptyText}
+          action={{ label: t.browseServices, onPress: () => router.navigate('/services'), testID: 'payments-browse-button' }}
         />
       ) : (
         <>
-        <SectionCard title="Totals">
-          <MoneyRow label="Paid through TapFundi" value={formatBookingFee(throughFundi)} />
-          <MoneyRow label="Settled outside TapFundi" value={formatBookingFee(outside)} />
+        <SectionCard title={tx.totals}>
+          <MoneyRow label={tx.paidThrough} value={formatBookingFee(throughFundi)} />
+          <MoneyRow label={tx.settledOutside} value={formatBookingFee(outside)} />
           <View style={[styles.divider, { backgroundColor: colors.border }]} />
-          <MoneyRow label="Total spent" value={formatBookingFee(throughFundi + outside)} strong />
+          <MoneyRow label={tx.totalSpent} value={formatBookingFee(throughFundi + outside)} strong />
         </SectionCard>
         {entries.map((entry) => {
           const job = entry.job;

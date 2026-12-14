@@ -38,10 +38,10 @@ export function workKey(accountKey: string): string {
 /**
  * What the customer changed about themselves on this device — picture, name,
  * area, saved places and preferences — until the backend's `PATCH /me` and
- * upload endpoints exist. Kept apart from the session, which the server owns.
+ * upload endpoints exist. Keyed by phone or, for phone-less accounts, account ID.
  */
-export function profileKey(phone: string): string {
-  return `@fundi/profile/${phone}`;
+export function profileKey(accountKey: string): string {
+  return `@fundi/profile/${accountKey}`;
 }
 
 /** A technician's own job list on this device. */
@@ -49,7 +49,7 @@ export function techJobsKey(phone: string): string {
   return `@fundi/technician-jobs/${phone}`;
 }
 
-/** Every per-number key; moved together when an account switches to a newly verified number. */
-export function phoneScopedKeys(phone: string): string[] {
-  return [jobsKey(phone), workKey(phone), profileKey(phone), techJobsKey(phone)];
+/** Every account-scoped key; moved together when an account adopts a phone number. */
+export function phoneScopedKeys(accountKey: string): string[] {
+  return [jobsKey(accountKey), workKey(accountKey), profileKey(accountKey), techJobsKey(accountKey)];
 }

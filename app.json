@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "extra": {
+      "eas": {
+        "projectId": "3f82d234-8125-4af5-a2a8-1d93696606ce"
+      }
+    },
+    "android": {
+      "package": "com.muben.workspace"
+    }
+  }
+}

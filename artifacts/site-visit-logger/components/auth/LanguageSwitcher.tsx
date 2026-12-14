@@ -77,7 +77,7 @@ export function LanguageSwitcher({ darkSurface = false }: Props) {
               </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Close"
+                accessibilityLabel={t.common.close}
                 onPress={() => setOpen(false)}
                 hitSlop={10}
                 style={({ pressed }) => [

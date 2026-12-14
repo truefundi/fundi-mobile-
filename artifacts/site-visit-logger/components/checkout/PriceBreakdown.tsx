@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { formatBookingFee } from '@/constants/jobs';
 import { useColors } from '@/hooks/useColors';
 import { customerCharges, type PaymentQuote } from '@/lib/payments-api';
+import { useLanguage } from '@/context/LanguageContext';
 
 type Props = {
   quote: PaymentQuote | null;
@@ -17,13 +18,14 @@ type Props = {
  */
 export function PriceBreakdown({ quote, onEmphasis, testID = 'price-breakdown' }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const charges = customerCharges(quote);
   if (!quote || charges.length === 0) return null;
 
   const strong = onEmphasis ? colors.primaryForeground : colors.foreground;
   const muted = onEmphasis ? colors.secondary : colors.mutedForeground;
   const rule = onEmphasis ? 'rgba(255,255,255,0.2)' : colors.border;
-  const baseLabel = quote.requestType === 'SOS' ? 'Emergency booking fee' : 'Booking fee';
+  const baseLabel = quote.requestType === 'SOS' ? t.booking.payByCode.emergencyBookingFee : t.booking.payByCode.bookingFee;
 
   return (
     <View testID={testID} style={[styles.box, { borderTopColor: rule }]}>
@@ -37,7 +39,7 @@ export function PriceBreakdown({ quote, onEmphasis, testID = 'price-breakdown' }
         />
       ))}
       <View style={[styles.rule, { backgroundColor: rule }]} />
-      <Row label="Total" value={formatBookingFee(quote.customerTotal, quote.currency)} color={strong} bold />
+      <Row label={t.booking.payByCode.total} value={formatBookingFee(quote.customerTotal, quote.currency)} color={strong} bold />
     </View>
   );
 }

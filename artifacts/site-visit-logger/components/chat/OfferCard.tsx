@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { Button } from '@/components/ui/Button';
+import { useLanguage } from '@/context/LanguageContext';
 import type { PriceOfferItem, PriceOfferStatus } from '@/lib/conversations-api';
 
 type Props = {
@@ -26,21 +27,26 @@ type Props = {
   time: string;
 };
 
-const STATUS_COPY: Record<PriceOfferStatus, string> = {
-  PENDING: 'Pending',
-  ACCEPTED: 'Agreed',
-  DECLINED: 'Denied',
-  SUPERSEDED: 'Countered',
-  EXPIRED: 'Expired',
-};
+type ChatTexts = ReturnType<typeof useLanguage>['t']['chat'];
 
-function expiresIn(expiresAt: string | null): string | null {
+function statusCopy(status: PriceOfferStatus, text: ChatTexts): string {
+  const copy: Record<PriceOfferStatus, string> = {
+    PENDING: text.offerPending,
+    ACCEPTED: text.offerAgreed,
+    DECLINED: text.offerDenied,
+    SUPERSEDED: text.offerCountered,
+    EXPIRED: text.offerExpired,
+  };
+  return copy[status];
+}
+
+function expiresIn(expiresAt: string | null, text: ChatTexts): string | null {
   if (!expiresAt) return null;
   const ms = new Date(expiresAt).getTime() - Date.now();
   if (ms <= 0) return null;
   const hours = Math.floor(ms / 3_600_000);
-  if (hours >= 1) return `Expires in ${hours}h`;
-  return `Expires in ${Math.max(1, Math.round(ms / 60_000))}m`;
+  if (hours >= 1) return text.expiresInHours(hours);
+  return text.expiresInMinutes(Math.max(1, Math.round(ms / 60_000)));
 }
 
 /** A structured price offer rendered inline in the chat stream. */
@@ -58,6 +64,7 @@ export function OfferCard({
   time,
 }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const tone =
     offer.status === 'ACCEPTED'
       ? colors.success
@@ -67,7 +74,7 @@ export function OfferCard({
           ? colors.primary
           : colors.mutedForeground;
   const inactive = offer.status === 'SUPERSEDED' || offer.status === 'EXPIRED';
-  const expiry = offer.status === 'PENDING' ? expiresIn(offer.expiresAt) : null;
+  const expiry = offer.status === 'PENDING' ? expiresIn(offer.expiresAt, t.chat) : null;
 
   return (
     <View
@@ -85,10 +92,10 @@ export function OfferCard({
       <View style={styles.header}>
         <Ionicons name="pricetag-outline" size={15} color={colors.primary} />
         <Text style={[styles.kicker, { color: colors.mutedForeground }]} numberOfLines={1}>
-          {isMine ? 'Your price offer' : `Price offer from ${senderName}`}
+          {isMine ? t.chat.yourPriceOffer : t.chat.priceOfferFrom(senderName)}
         </Text>
         <View style={[styles.statusChip, { backgroundColor: tone + '1A' }]}>
-          <Text style={[styles.statusText, { color: tone }]}>{offer.status === 'SUPERSEDED' && !countered ? 'Withdrawn' : STATUS_COPY[offer.status]}</Text>
+          <Text style={[styles.statusText, { color: tone }]}>{offer.status === 'SUPERSEDED' && !countered ? t.chat.offerWithdrawn : statusCopy(offer.status, t.chat)}</Text>
         </View>
       </View>
 
@@ -101,7 +108,7 @@ export function OfferCard({
         {offer.currency} {offer.amount.toLocaleString()}
       </Text>
       <Text style={[styles.caption, { color: colors.mutedForeground }]}>
-        Repair & labour price · paid separately from the booking fee
+        {t.chat.offerCaption}
       </Text>
       {offer.notes ? <Text style={[styles.notes, { color: colors.foreground }]}>{offer.notes}</Text> : null}
 
@@ -109,14 +116,14 @@ export function OfferCard({
         <Text style={[styles.meta, { color: colors.mutedForeground }]}>{time}</Text>
         {expiry ? <Text style={[styles.meta, { color: colors.mutedForeground }]}>· {expiry}</Text> : null}
         {offer.status === 'PENDING' && isMine ? (
-          <Text style={[styles.meta, { color: colors.mutedForeground }]}>· Waiting for a response</Text>
+          <Text style={[styles.meta, { color: colors.mutedForeground }]}>· {t.chat.waitingForResponse}</Text>
         ) : null}
       </View>
 
       {canRespond ? (
         <View style={styles.actions}>
           <Button
-            label="Accept"
+            label={t.chat.accept}
             size="small"
             onPress={onAccept}
             loading={busy === 'accept-offer'}
@@ -127,7 +134,7 @@ export function OfferCard({
           {/* Accept gets its own row: three buttons side by side cut their labels on a phone. */}
           {canCounter ? (
             <Button
-              label="Counter"
+              label={t.chat.counter}
               size="small"
               variant="outline"
               onPress={onCounter}
@@ -137,7 +144,7 @@ export function OfferCard({
             />
           ) : null}
           <Button
-            label="Deny"
+            label={t.chat.deny}
             size="small"
             variant="danger"
             onPress={onDecline}

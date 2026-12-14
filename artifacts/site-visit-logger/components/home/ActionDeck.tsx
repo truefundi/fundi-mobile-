@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, UIManager, View } from 'react-native';
 import type { Job } from '@/constants/jobs';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import type { JobSummary } from '@/lib/job-summary';
 
@@ -29,6 +30,7 @@ type Props = {
  */
 export function ActionDeck({ items, onOpen }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   if (!items.length) return null;
 
@@ -43,7 +45,7 @@ export function ActionDeck({ items, onOpen }: Props) {
     <Pressable
       key={item.job.id}
       accessibilityRole="button"
-      accessibilityLabel={`${index + 1} of ${total}: ${item.job.service}. ${item.summary.label}. ${item.summary.hint}`}
+      accessibilityLabel={t.home.deckCardA11y(index + 1, total, item.job.service, item.summary.label, item.summary.hint)}
       testID={`home-deck-card-${index}`}
       onPress={() => onOpen(item.job)}
       style={({ pressed }) => [
@@ -70,7 +72,7 @@ export function ActionDeck({ items, onOpen }: Props) {
         </Text>
       </View>
       <View style={[styles.openPill, { backgroundColor: colors.secondary }]}>
-        <Text style={[styles.openText, { color: colors.primary }]}>Open</Text>
+        <Text style={[styles.openText, { color: colors.primary }]}>{t.home.open}</Text>
         <Ionicons name="chevron-forward" size={16} color={colors.primary} />
       </View>
     </Pressable>
@@ -81,7 +83,7 @@ export function ActionDeck({ items, onOpen }: Props) {
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${total} ${total === 1 ? 'request needs' : 'requests need'} you. ${open ? 'Stack them' : 'Show all'}`}
+        accessibilityLabel={`${t.home.requestsNeedYou(total)}. ${open ? t.home.stackThem : t.home.showAll}`}
         disabled={total === 1}
         onPress={toggle}
         hitSlop={6}
@@ -92,11 +94,11 @@ export function ActionDeck({ items, onOpen }: Props) {
           <Text style={[styles.countText, { color: colors.primaryForeground }]}>{total}</Text>
         </View>
         <Text style={[styles.headerText, { color: colors.foreground }]}>
-          {total === 1 ? 'Needs you' : 'Need you'}
+          {t.home.needsYou(total)}
         </Text>
         {total > 1 ? (
           <View style={styles.headerAction}>
-            <Text style={[styles.headerActionText, { color: colors.primary }]}>{open ? 'Stack' : 'Show all'}</Text>
+            <Text style={[styles.headerActionText, { color: colors.primary }]}>{open ? t.home.stack : t.home.showAll}</Text>
             <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={15} color={colors.primary} />
           </View>
         ) : null}
@@ -113,7 +115,7 @@ export function ActionDeck({ items, onOpen }: Props) {
               key={`peek-${depth}`}
               onPress={toggle}
               accessibilityRole="button"
-              accessibilityLabel={`Show all ${total} requests`}
+              accessibilityLabel={t.home.showAllRequests(total)}
               testID={`home-deck-peek-${depth}`}
               style={[
                 styles.peek,

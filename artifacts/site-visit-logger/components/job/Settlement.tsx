@@ -8,13 +8,21 @@ import { Notice } from '@/components/ui/Notice';
 import { SectionCard } from '@/components/ui/SectionCard';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 
-const OPTIONS: { id: SettlementMethod; label: string; detail: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { id: 'Fundi', label: 'Paid through TapFundi', detail: 'Card, mobile money or wallet, handled in the app', icon: 'shield-checkmark-outline' },
-  { id: 'Cash', label: 'Cash', detail: 'Paid the technician directly', icon: 'cash-outline' },
-  { id: 'Mobile Money', label: 'Mobile money / e-transfer', detail: 'Sent straight to the technician', icon: 'phone-portrait-outline' },
-  { id: 'Other', label: 'Other', detail: 'Bank transfer, cheque or account', icon: 'ellipsis-horizontal-circle-outline' },
-];
+type Stages = ReturnType<typeof useLanguage>['t']['job']['stages'];
+
+/** The settlement choices, worded in the current language. */
+function settlementOptions(
+  texts: Stages,
+): { id: SettlementMethod; label: string; detail: string; record: string; icon: keyof typeof Ionicons.glyphMap }[] {
+  return [
+    { id: 'Fundi', label: texts.optionFundi, detail: texts.optionFundiDetail, record: '', icon: 'shield-checkmark-outline' },
+    { id: 'Cash', label: texts.optionCash, detail: texts.optionCashDetail, record: texts.recordCash, icon: 'cash-outline' },
+    { id: 'Mobile Money', label: texts.optionMobileMoney, detail: texts.optionMobileMoneyDetail, record: texts.recordMobileMoney, icon: 'phone-portrait-outline' },
+    { id: 'Other', label: texts.optionOther, detail: texts.optionOtherDetail, record: texts.recordOther, icon: 'ellipsis-horizontal-circle-outline' },
+  ];
+}
 
 /**
  * Spec 17 — how the repair balance was settled.
@@ -24,19 +32,21 @@ const OPTIONS: { id: SettlementMethod; label: string; detail: string; icon: keyo
  */
 export function Settlement({ job, onRecord, onBack }: { job: Job; onRecord: (method: SettlementMethod) => void; onBack?: () => void }) {
   const colors = useColors();
+  const { t } = useLanguage();
+  const OPTIONS = settlementOptions(t.job.stages);
   const [method, setMethod] = useState<SettlementMethod>('Fundi');
   const [submitting, setSubmitting] = useState(false);
   const due = balanceDue(job);
 
   return (
     <StageScreen
-      eyebrow="PAYMENT"
-      title="How was the repair paid?"
-      subtitle="Recording this keeps your service history and invoice accurate."
+      eyebrow={t.job.stages.paymentEyebrow}
+      title={t.job.stages.settlementTitle}
+      subtitle={t.job.stages.settlementSubtitle}
       onBack={onBack}
       footer={
         <Button
-          label={method === 'Fundi' ? `Pay ${formatMoney(due)} with TapFundi` : `Record as paid by ${OPTIONS.find((o) => o.id === method)!.label.toLowerCase()}`}
+          label={method === 'Fundi' ? t.job.stages.payWithFundi(formatMoney(due)) : OPTIONS.find((o) => o.id === method)!.record}
           loading={submitting}
           onPress={() => {
             setSubmitting(true);
@@ -47,11 +57,11 @@ export function Settlement({ job, onRecord, onBack }: { job: Job; onRecord: (met
       }
     >
       <SectionCard emphasis>
-        <Text style={[styles.dueLabel, { color: colors.primaryForeground }]}>REPAIR BALANCE</Text>
+        <Text style={[styles.dueLabel, { color: colors.primaryForeground }]}>{t.job.stages.repairBalance}</Text>
         <Text style={[styles.due, { color: colors.primaryForeground }]}>{formatMoney(due)}</Text>
       </SectionCard>
 
-      <SectionCard title="Settlement method">
+      <SectionCard title={t.job.stages.settlementMethod}>
         {OPTIONS.map((option, index) => {
           const selected = option.id === method;
           return (
@@ -82,16 +92,16 @@ export function Settlement({ job, onRecord, onBack }: { job: Job; onRecord: (met
         })}
       </SectionCard>
 
-      <SectionCard title="How the balance is worked out">
-        <MoneyRow label="Repair total" value={formatMoney(repairTotal(job))} />
-        <MoneyRow label="Booking fee paid" value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} credit />
+      <SectionCard title={t.job.stages.howBalanceWorked}>
+        <MoneyRow label={t.job.repairTotal} value={formatMoney(repairTotal(job))} />
+        <MoneyRow label={t.job.bookingFeePaid} value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} credit />
       </SectionCard>
 
       {method !== 'Fundi' ? (
         <Notice
           tone="info"
           icon="information-circle-outline"
-          text="TapFundi records this settlement. The Service Booking Fee was handled through the platform to unlock coordination."
+          text={t.job.stages.settlementNotice}
         />
       ) : null}
     </StageScreen>

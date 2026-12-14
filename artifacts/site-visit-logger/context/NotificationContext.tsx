@@ -3,6 +3,7 @@ import * as ExpoNotifications from 'expo-notifications';
 import React, { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { useAuth } from '@/context/AuthContext';
+import { tr } from '@/i18n';
 import {
   fetchNotifications,
   markAllNotificationsRead,
@@ -81,7 +82,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       setLoadError(null);
     } catch (error) {
       if (currentAccount.current === forAccount) {
-        setLoadError(error instanceof Error ? error.message : 'Could not load notifications.');
+        setLoadError(error instanceof Error ? error.message : tr().home.couldNotLoadNotifications);
       }
     } finally {
       if (currentAccount.current === forAccount) setLoadedFor(forAccount);

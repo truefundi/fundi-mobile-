@@ -1,4 +1,5 @@
 import type { Service } from '@/constants/services';
+import { tr } from '@/i18n';
 
 export type ServiceSort = 'relevance' | 'name' | 'fee-low' | 'fee-high';
 
@@ -13,19 +14,25 @@ export type ServiceFilters = {
 
 export const DEFAULT_FILTERS: ServiceFilters = { groupIds: [], maxFee: null, sort: 'relevance' };
 
-export const FEE_OPTIONS: { label: string; value: number | null }[] = [
-  { label: 'Any fee', value: null },
-  { label: 'Up to RWF 2,500', value: 2500 },
-  { label: 'Up to RWF 3,500', value: 3500 },
-  { label: 'Up to RWF 5,000', value: 5000 },
+export const FEE_OPTIONS: { value: number | null }[] = [{ value: null }, { value: 2500 }, { value: 3500 }, { value: 5000 }];
+
+export const SORT_OPTIONS: { value: ServiceSort }[] = [
+  { value: 'relevance' },
+  { value: 'name' },
+  { value: 'fee-low' },
+  { value: 'fee-high' },
 ];
 
-export const SORT_OPTIONS: { label: string; value: ServiceSort }[] = [
-  { label: 'Best match', value: 'relevance' },
-  { label: 'Name A–Z', value: 'name' },
-  { label: 'Lowest fee', value: 'fee-low' },
-  { label: 'Highest fee', value: 'fee-high' },
-];
+/** "Any fee" or "Up to RWF 2,500", in the current language. */
+export function feeOptionLabel(value: number | null): string {
+  const texts = tr().booking.search;
+  return value === null ? texts.anyFee : texts.upToFee(`RWF ${value.toLocaleString('en-US')}`);
+}
+
+/** The name of a sort order, in the current language. */
+export function sortOptionLabel(value: ServiceSort): string {
+  return tr().booking.search.sorts[value];
+}
 
 /** How many filters differ from the defaults, for the badge on the filter button. */
 export function activeFilterCount(filters: ServiceFilters): number {
@@ -37,9 +44,9 @@ export function groupOf(service: Service): { id?: string; name: string } {
   const raw = service.category as unknown;
   if (raw && typeof raw === 'object') {
     const group = raw as { id?: string; name?: string };
-    return { id: service.groupId ?? group.id, name: group.name ?? 'Other services' };
+    return { id: service.groupId ?? group.id, name: group.name ?? tr().booking.search.otherServices };
   }
-  return { id: service.groupId, name: (raw as string | undefined) || 'Other services' };
+  return { id: service.groupId, name: (raw as string | undefined) || tr().booking.search.otherServices };
 }
 
 function terms(query: string) {

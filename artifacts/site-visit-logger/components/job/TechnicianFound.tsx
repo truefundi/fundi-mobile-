@@ -8,6 +8,7 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { TechnicianCard } from '@/components/ui/TechnicianCard';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 
 /** Shows the technician the customer selected from the local marketplace. */
 export function TechnicianFound({
@@ -21,34 +22,35 @@ export function TechnicianFound({
   onCancel: () => void;
   onBack?: () => void;
 }) {
+  const { t } = useLanguage();
   if (!job.technician) return null;
   const bookingAmount = job.bookingFee?.amount ?? getServiceBookingFee(job.service);
 
   return (
     <StageScreen
-      eyebrow="TECHNICIAN FOUND"
-      title="Your technician is ready"
-      subtitle="Review who is coming before you confirm the callout."
+      eyebrow={t.job.stages.technicianFoundEyebrow}
+      title={t.job.stages.technicianReady}
+      subtitle={t.job.stages.technicianReadySubtitle}
       onBack={onBack}
       footer={
         <>
-          <Button label="Continue to booking fee" onPress={onContinue} testID="offer-continue-button" />
-          <Button label="Cancel request" variant="outline" onPress={onCancel} testID="offer-cancel-button" />
+          <Button label={t.job.stages.continueToBookingFee} onPress={onContinue} testID="offer-continue-button" />
+          <Button label={t.job.cancelRequest} variant="outline" onPress={onCancel} testID="offer-cancel-button" />
         </>
       }
     >
-      <TechnicianCard requestId={job.id} technician={job.technician} caption="Selected for this request" />
+      <TechnicianCard requestId={job.id} technician={job.technician} caption={t.job.stages.selectedForRequest} />
 
-      <SectionCard title="What happens next">
+      <SectionCard title={t.job.stages.whatHappensNext}>
         <Step
           icon="card-outline"
-          title="Pay Service Booking Fee"
-          text={`${formatBookingFee(bookingAmount)} confirms your booking and unlocks direct technician chat.`}
+          title={t.job.payServiceBookingFee}
+          text={t.job.stages.feeConfirmsBooking(formatBookingFee(bookingAmount))}
         />
-        <Step icon="chatbubble-ellipses-outline" title="Continue in chat" text="After payment, your request opens in chat so you can coordinate with this technician and negotiate service pricing." last />
+        <Step icon="chatbubble-ellipses-outline" title={t.job.stages.continueInChat} text={t.job.stages.continueInChatText} last />
       </SectionCard>
 
-      <Notice tone="info" icon="information-circle-outline" text="Nothing is charged until you confirm on the next screen." />
+      <Notice tone="info" icon="information-circle-outline" text={t.job.stages.nothingCharged} />
     </StageScreen>
   );
 }

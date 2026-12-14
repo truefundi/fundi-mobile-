@@ -20,6 +20,7 @@ import {
   type BackendConversation,
 } from '@/lib/conversations-api';
 import { cancelCustomerJob, fetchCustomerJob, fetchTechnicianJob, type BackendJob } from '@/lib/jobs-api';
+import { tr } from '@/i18n';
 
 /** How often the job and negotiation are refreshed while the screen is open. */
 const POLL_MS = 8_000;
@@ -114,7 +115,7 @@ export function useJobWorkspace(params: {
       await loadConversation(Boolean(fresh?.currentTechnician || roomId));
       if (mounted.current) setLoadError(null);
     } catch (error) {
-      if (mounted.current) setLoadError(error instanceof Error ? error.message : 'Unable to load this job.');
+      if (mounted.current) setLoadError(error instanceof Error ? error.message : tr().job.loadFailed);
     } finally {
       if (mounted.current) setLoadedKey(key);
     }
@@ -153,11 +154,11 @@ export function useJobWorkspace(params: {
   );
 
   const requireConversation = () => {
-    if (!conversation) throw new Error('The price negotiation is not open yet.');
+    if (!conversation) throw new Error(tr().job.negotiationNotOpen);
     return conversation;
   };
   const requireRoom = () => {
-    if (!roomId) throw new Error('This action is available once a technician is assigned.');
+    if (!roomId) throw new Error(tr().job.availableOnceAssigned);
     return roomId;
   };
 
@@ -193,7 +194,7 @@ export function useJobWorkspace(params: {
       run('cancel', () => cancelJobFromRoom<{ message?: string }>(requireRoom(), reason)),
     cancelOpenJob: (reason: string) =>
       run('cancel-open', () => {
-        if (!jobId) throw new Error('This request is no longer available.');
+        if (!jobId) throw new Error(tr().job.requestNoLongerAvailable);
         return cancelCustomerJob(jobId, reason);
       }),
   };

@@ -8,15 +8,26 @@ import { inferUploadMimeType, MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_LABEL } fro
 import type { WorkProfile } from '@/constants/work';
 import { useWork, type DocumentFile } from '@/context/WorkContext';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
+import { tr } from '@/i18n';
 
 type ReviewDocument = NonNullable<WorkProfile['documents']>[number];
 
-const STATUS_LABEL: Record<string, string> = {
-  SUBMITTED: 'Waiting for review',
-  REVIEWING: 'Under review',
-  ACCEPTED: 'Accepted',
-  DENIED: 'Needs a new file',
-};
+function statusLabel(status: string): string {
+  const t = tr().work;
+  switch (status) {
+    case 'SUBMITTED':
+      return t.docStatusSubmitted;
+    case 'REVIEWING':
+      return t.docStatusReviewing;
+    case 'ACCEPTED':
+      return t.docStatusAccepted;
+    case 'DENIED':
+      return t.docStatusDenied;
+    default:
+      return status;
+  }
+}
 
 async function withWebSize(file: DocumentFile): Promise<DocumentFile> {
   if (Platform.OS !== 'web' || file.size !== undefined) return file;
@@ -35,7 +46,7 @@ async function withWebSize(file: DocumentFile): Promise<DocumentFile> {
 async function pickFile(source: 'camera' | 'files'): Promise<DocumentFile | null> {
   if (source === 'camera') {
     const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) throw new Error('Allow camera access to take a photo.');
+    if (!permission.granted) throw new Error(tr().work.allowCameraForPhoto);
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ['images'],
       quality: 0.78,
@@ -67,16 +78,17 @@ async function pickFile(source: 'camera' | 'files'): Promise<DocumentFile | null
 function fileProblem(file: DocumentFile): string | null {
   const mimeType = inferUploadMimeType(file.name ?? file.uri, file.mimeType);
   if (!mimeType || (!mimeType.startsWith('image/') && mimeType !== 'application/pdf')) {
-    return 'Choose a photo or a PDF.';
+    return tr().work.choosePhotoOrPdf;
   }
   if (file.size !== undefined && file.size > MAX_UPLOAD_SIZE_BYTES) {
-    return `The file must be no larger than ${MAX_UPLOAD_SIZE_LABEL}.`;
+    return tr().work.fileTooLarge(MAX_UPLOAD_SIZE_LABEL);
   }
   return null;
 }
 
 function DocumentRow({ document }: { document: ReviewDocument }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const { resubmitDocument } = useWork();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +112,7 @@ function DocumentRow({ document }: { document: ReviewDocument }) {
       await resubmitDocument(document.id, file);
       setJustSent(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The document could not be sent. Try again.');
+      setError(err instanceof Error ? err.message : t.work.documentSendFailed);
     } finally {
       setBusy(false);
     }
@@ -112,10 +124,10 @@ function DocumentRow({ document }: { document: ReviewDocument }) {
       void send('files');
       return;
     }
-    Alert.alert(`Replace ${document.title}`, 'Send a clear photo or PDF.', [
-      { text: 'Take photo', onPress: () => void send('camera') },
-      { text: 'Choose file', onPress: () => void send('files') },
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(t.work.replaceDocument(document.title), t.work.sendClearPhotoOrPdf, [
+      { text: t.work.takePhoto, onPress: () => void send('camera') },
+      { text: t.work.chooseFile, onPress: () => void send('files') },
+      { text: t.work.cancel, style: 'cancel' },
     ]);
   };
 
@@ -136,25 +148,25 @@ function DocumentRow({ document }: { document: ReviewDocument }) {
           <Text style={[styles.title, { color: colors.foreground }]} numberOfLines={1}>
             {document.title}
           </Text>
-          <Text style={[styles.status, { color: tone }]}>{STATUS_LABEL[document.status] ?? document.status}</Text>
+          <Text style={[styles.status, { color: tone }]}>{statusLabel(document.status)}</Text>
         </View>
       </View>
 
       {denied && document.reviewNote ? (
         <View style={[styles.note, { backgroundColor: colors.destructive + '12' }]}>
-          <Text style={[styles.noteLabel, { color: colors.destructive }]}>Reviewer note</Text>
+          <Text style={[styles.noteLabel, { color: colors.destructive }]}>{t.work.reviewerNote}</Text>
           <Text style={[styles.noteText, { color: colors.foreground }]}>{document.reviewNote}</Text>
         </View>
       ) : null}
 
       {!denied && justSent ? (
-        <Text style={[styles.hint, { color: colors.success }]}>New file sent. It is back in the review queue.</Text>
+        <Text style={[styles.hint, { color: colors.success }]}>{t.work.newFileSent}</Text>
       ) : null}
 
       {denied ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Replace ${document.title}`}
+          accessibilityLabel={t.work.replaceDocument(document.title)}
           accessibilityState={{ busy, disabled: busy }}
           testID={`replace-document-${document.id}`}
           disabled={busy}
@@ -173,7 +185,7 @@ function DocumentRow({ document }: { document: ReviewDocument }) {
             <Feather name="upload" size={15} color={colors.primaryForeground} />
           )}
           <Text style={[styles.buttonText, { color: colors.primaryForeground }]}>
-            {busy ? 'Sending…' : 'Replace and resubmit'}
+            {busy ? t.work.sending : t.work.replaceAndResubmit}
           </Text>
         </Pressable>
       ) : null}
@@ -185,6 +197,7 @@ function DocumentRow({ document }: { document: ReviewDocument }) {
 
 function MissingNationalIdRow() {
   const colors = useColors();
+  const { t } = useLanguage();
   const { uploadVerificationDocument } = useWork();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -202,7 +215,7 @@ function MissingNationalIdRow() {
       setBusy(true);
       await uploadVerificationDocument(file);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The document could not be sent. Try again.');
+      setError(err instanceof Error ? err.message : t.work.documentSendFailed);
     } finally {
       setBusy(false);
     }
@@ -214,10 +227,10 @@ function MissingNationalIdRow() {
       void send('files');
       return;
     }
-    Alert.alert('Upload National ID', 'Send a clear photo or PDF.', [
-      { text: 'Take photo', onPress: () => void send('camera') },
-      { text: 'Choose file', onPress: () => void send('files') },
-      { text: 'Cancel', style: 'cancel' },
+    Alert.alert(t.work.uploadNationalId, t.work.sendClearPhotoOrPdf, [
+      { text: t.work.takePhoto, onPress: () => void send('camera') },
+      { text: t.work.chooseFile, onPress: () => void send('files') },
+      { text: t.work.cancel, style: 'cancel' },
     ]);
   };
 
@@ -226,8 +239,8 @@ function MissingNationalIdRow() {
       <View style={styles.rowHeader}>
         <Feather name="alert-circle" size={18} color={colors.warning} />
         <View style={styles.rowText}>
-          <Text style={[styles.title, { color: colors.foreground }]}>National ID</Text>
-          <Text style={[styles.status, { color: colors.warning }]}>Required for approval</Text>
+          <Text style={[styles.title, { color: colors.foreground }]}>{t.work.nationalId}</Text>
+          <Text style={[styles.status, { color: colors.warning }]}>{t.work.requiredForApproval}</Text>
         </View>
       </View>
       <Pressable
@@ -240,7 +253,7 @@ function MissingNationalIdRow() {
       >
         {busy ? <ActivityIndicator size="small" color={colors.primaryForeground} /> : <Feather name="upload" size={15} color={colors.primaryForeground} />}
         <Text style={[styles.buttonText, { color: colors.primaryForeground }]}>
-          {busy ? 'Sending…' : 'Upload National ID'}
+          {busy ? t.work.sending : t.work.uploadNationalId}
         </Text>
       </Pressable>
       {error ? <Text style={[styles.hint, { color: colors.destructive }]}>{error}</Text> : null}
@@ -255,6 +268,7 @@ function MissingNationalIdRow() {
  */
 export function DocumentReviewList({ documents }: { documents: ReviewDocument[] }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const { verificationChecklist } = useWork();
   const needsNationalId = verificationChecklist?.items.some(
     (item) => item.key === 'NATIONAL_ID' && !item.satisfied,
@@ -263,7 +277,7 @@ export function DocumentReviewList({ documents }: { documents: ReviewDocument[] 
   if (!documents.length && !needsNationalId) return null;
   return (
     <View style={styles.list}>
-      <Text style={[styles.heading, { color: colors.foreground }]}>Documents</Text>
+      <Text style={[styles.heading, { color: colors.foreground }]}>{t.work.documents}</Text>
       {documents.map((document) => (
         <DocumentRow key={document.id} document={document} />
       ))}

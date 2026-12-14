@@ -1,3 +1,4 @@
+import { tr } from '@/i18n';
 import { apiRequest, apiUpload } from '@/lib/api';
 
 /**
@@ -29,6 +30,7 @@ export interface ChatParticipant {
 }
 
 import type { WorkStatus } from '@/lib/jobs-api';
+import { Platform } from 'react-native';
 
 export interface ChatRoomJobSummary {
   id: string;
@@ -134,7 +136,7 @@ export function sendChatRoomText(roomId: string, text: string): Promise<BackendC
   });
 }
 
-export function sendChatRoomMedia(
+export async function sendChatRoomMedia(
   roomId: string,
   type: ChatMediaType,
   file: { uri: string; name?: string; mimeType?: string },
@@ -143,13 +145,19 @@ export function sendChatRoomMedia(
   const formData = new FormData();
   formData.append('type', type);
   if (durationSeconds) formData.append('durationSeconds', String(durationSeconds));
-  formData.append('file', {
-    uri: file.uri,
-    name: file.name || `upload_${Date.now()}`,
-    type:
-      file.mimeType ||
-      (type === 'IMAGE' ? 'image/jpeg' : type === 'VIDEO' ? 'video/mp4' : 'application/octet-stream'),
-  } as unknown as Blob);
+  const name = file.name || `upload_${Date.now()}`;
+  const mimeType =
+    file.mimeType ||
+    (type === 'IMAGE' ? 'image/jpeg' : type === 'VIDEO' ? 'video/mp4' : 'application/octet-stream');
+  if (Platform.OS === 'web') {
+    // A browser form needs the file's bytes; the { uri } shorthand only works on a phone.
+    const response = await fetch(file.uri);
+    if (!response.ok) throw new Error(tr().chat.attachmentUnreadable);
+    const blob = await response.blob();
+    formData.append('file', new Blob([blob], { type: file.mimeType || blob.type || mimeType }), name);
+  } else {
+    formData.append('file', { uri: file.uri, name, type: mimeType } as unknown as Blob);
+  }
   return apiUpload<BackendChatMessage>(`${ROOMS}/${roomId}/messages/media`, formData);
 }
 
@@ -225,18 +233,19 @@ export function pickRoomForJob(rooms: BackendChatRoom[], jobId: string): Backend
 
 /** Short human-readable preview for a message, used in lists and notifications. */
 export function describeChatMessage(message: BackendChatMessage): string {
-  if (message.isTombstone) return 'Message deleted';
-  if (message.isBlocked) return 'Message removed by a moderator';
+  const text = tr().chat;
+  if (message.isTombstone) return text.previewDeleted;
+  if (message.isBlocked) return text.previewRemoved;
   switch (message.type) {
     case 'IMAGE':
-      return 'Photo';
+      return text.photo;
     case 'VIDEO':
-      return 'Video';
+      return text.video;
     case 'VOICE_NOTE':
-      return 'Voice note';
+      return text.voiceNote;
     case 'FILE':
-      return message.fileName ? `Document · ${message.fileName}` : 'Document';
+      return message.fileName ? `${text.document} · ${message.fileName}` : text.document;
     default:
-      return message.text?.trim() || 'Message';
+      return message.text?.trim() || text.message;
   }
 }

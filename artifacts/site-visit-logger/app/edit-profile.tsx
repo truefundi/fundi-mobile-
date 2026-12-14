@@ -9,6 +9,7 @@ import { FieldLabel } from '@/components/ui/FieldLabel';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 import { formatPhone, initialsOf } from '@/constants/auth';
+import { useLanguage } from '@/context/LanguageContext';
 import { useProfile } from '@/context/ProfileContext';
 import { useColors } from '@/hooks/useColors';
 import { pickProfilePhoto } from '@/lib/profilePhoto';
@@ -19,6 +20,7 @@ type ErrorAt = 'photo' | 'name' | 'location' | 'save';
 /** Reached from the Profile card: change your picture, name and usual area. */
 export default function EditProfileScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const router = useRouter();
   const { profile: account, updateProfile } = useProfile();
   const [name, setName] = useState(account?.name ?? '');
@@ -39,10 +41,10 @@ export default function EditProfileScreen() {
       const result = await pickProfilePhoto(source);
       if ('uri' in result) setPhotoUri(result.uri);
       else if ('denied' in result) {
-        setError({ at: 'photo', text: source === 'camera' ? 'Allow camera access to take a photo.' : 'Allow access to your photos to choose one.' });
+        setError({ at: 'photo', text: source === 'camera' ? t.home.allowCameraForPhoto : t.home.allowPhotosForPhoto });
       }
     } catch {
-      setError({ at: 'photo', text: 'That picture could not be opened. Try another one.' });
+      setError({ at: 'photo', text: t.home.pictureNotOpened });
     }
   };
 
@@ -54,8 +56,15 @@ export default function EditProfileScreen() {
       await updateProfile({ name, location, photoUri });
       leave();
     } catch (cause) {
-      const text = cause instanceof Error ? cause.message : 'Your changes could not be saved. Try again.';
-      setError({ at: text.includes('name') ? 'name' : text.includes('area') ? 'location' : 'save', text });
+      const text = cause instanceof Error ? cause.message : t.home.changesNotSaved;
+      // The two checks ProfileContext makes are matched exactly, since their wording depends on the language.
+      const at: ErrorAt =
+        text === t.home.profileNameRequired || text.includes('name')
+          ? 'name'
+          : text === t.home.profileAreaRequired || text.includes('area')
+            ? 'location'
+            : 'save';
+      setError({ at, text });
     } finally {
       setIsSaving(false);
     }
@@ -71,11 +80,11 @@ export default function EditProfileScreen() {
 
   return (
     <StageScreen
-      eyebrow="Your TapFundi account"
-      title="Edit profile"
-      subtitle="Change your picture, name and the area you usually need help in."
+      eyebrow={t.yourTapFundiAccount}
+      title={t.editProfile}
+      subtitle={t.home.editProfileSubtitle}
       onBack={() => (changed ? setConfirmDiscard(true) : leave())}
-      footer={<Button label="Save changes" onPress={save} loading={isSaving} disabled={!changed} testID="edit-profile-save" />}
+      footer={<Button label={t.home.saveChanges} onPress={save} loading={isSaving} disabled={!changed} testID="edit-profile-save" />}
     >
       <View style={styles.photoBlock}>
         <ProfileAvatar
@@ -86,7 +95,7 @@ export default function EditProfileScreen() {
         />
         <View style={styles.photoActions}>
           <Button
-            label={photoUri ? 'Change photo' : 'Choose photo'}
+            label={photoUri ? t.home.changePhoto : t.home.choosePhoto}
             icon="image-outline"
             variant="outline"
             size="small"
@@ -95,18 +104,18 @@ export default function EditProfileScreen() {
           />
           {/* Browsers open the same file picker for both, so web gets one button. */}
           {Platform.OS !== 'web' ? (
-            <Button label="Take photo" icon="camera-outline" variant="outline" size="small" onPress={() => choosePhoto('camera')} testID="edit-profile-take-photo" />
+            <Button label={t.home.takePhoto} icon="camera-outline" variant="outline" size="small" onPress={() => choosePhoto('camera')} testID="edit-profile-take-photo" />
           ) : null}
           {photoUri ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Remove photo"
+              accessibilityLabel={t.home.removePhoto}
               testID="edit-profile-remove-photo"
               onPress={() => setPhotoUri(undefined)}
               hitSlop={6}
               style={({ pressed }) => [styles.removeLink, { opacity: pressed ? 0.6 : 1 }]}
             >
-              <Text style={[styles.removeText, { color: colors.destructive }]}>Remove photo</Text>
+              <Text style={[styles.removeText, { color: colors.destructive }]}>{t.home.removePhoto}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -114,16 +123,16 @@ export default function EditProfileScreen() {
       {errorFor('photo')}
 
       <View>
-        <FieldLabel label="Full name" required style={styles.fieldLabel} />
+        <FieldLabel label={t.fullNamePlaceholder} required style={styles.fieldLabel} />
         <TextInput
-          accessibilityLabel="Full name"
+          accessibilityLabel={t.fullNamePlaceholder}
           testID="edit-profile-name"
           value={name}
           onChangeText={(value) => {
             setName(value);
             if (error?.at === 'name') setError(null);
           }}
-          placeholder="First and last name"
+          placeholder={t.home.firstAndLastName}
           placeholderTextColor={colors.mutedForeground}
           autoCapitalize="words"
           autoComplete="name"
@@ -136,33 +145,33 @@ export default function EditProfileScreen() {
       </View>
 
       <View>
-        <FieldLabel label="Your area" required style={styles.fieldLabel} />
+        <FieldLabel label={t.home.yourArea} required style={styles.fieldLabel} />
         <TextInput
-          accessibilityLabel="Your area"
+          accessibilityLabel={t.home.yourArea}
           testID="edit-profile-location"
           value={location}
           onChangeText={(value) => {
             setLocation(value);
             if (error?.at === 'location') setError(null);
           }}
-          placeholder="e.g. Kimihurura, Kigali"
+          placeholder={t.home.areaPlaceholder}
           placeholderTextColor={colors.mutedForeground}
           style={[
             styles.input,
             { backgroundColor: colors.card, borderColor: error?.at === 'location' ? colors.destructive : colors.border, color: colors.foreground },
           ]}
         />
-        <Text style={[styles.hint, { color: colors.mutedForeground }]}>Shown at the top of Home. Each request still asks for the exact address.</Text>
+        <Text style={[styles.hint, { color: colors.mutedForeground }]}>{t.home.areaHint}</Text>
         {errorFor('location')}
       </View>
 
       <View>
-        <Text style={[styles.fieldLabel, { color: colors.foreground }]}>Phone number</Text>
+        <Text style={[styles.fieldLabel, { color: colors.foreground }]}>{t.phoneNumber}</Text>
         <View style={[styles.input, styles.readOnly, { backgroundColor: colors.muted, borderColor: colors.border }]}>
           <Text testID="edit-profile-phone" style={[styles.readOnlyText, { color: colors.mutedForeground }]}>{formatPhone(account.phone)}</Text>
           <Ionicons name="lock-closed-outline" size={16} color={colors.mutedForeground} />
         </View>
-        <Text style={[styles.hint, { color: colors.mutedForeground }]}>You sign in with this number. To change it, verify the new one.</Text>
+        <Text style={[styles.hint, { color: colors.mutedForeground }]}>{t.home.phoneSignInHint}</Text>
         <Pressable
           accessibilityRole="button"
           testID="edit-profile-verify-phone"
@@ -170,7 +179,7 @@ export default function EditProfileScreen() {
           hitSlop={6}
           style={({ pressed }) => [styles.removeLink, { opacity: pressed ? 0.6 : 1 }]}
         >
-          <Text style={[styles.removeText, { color: colors.primary }]}>Verify or change number</Text>
+          <Text style={[styles.removeText, { color: colors.primary }]}>{t.home.verifyOrChangeNumber}</Text>
         </Pressable>
       </View>
 
@@ -178,10 +187,10 @@ export default function EditProfileScreen() {
 
       <ConfirmDialog
         visible={confirmDiscard}
-        title="Discard your changes?"
-        message="Your profile stays as it was."
-        confirmLabel="Discard"
-        cancelLabel="Keep editing"
+        title={t.home.discardTitle}
+        message={t.home.discardMessage}
+        confirmLabel={t.home.discard}
+        cancelLabel={t.home.keepEditing}
         destructive
         onConfirm={() => {
           setConfirmDiscard(false);

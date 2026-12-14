@@ -3,6 +3,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import type { CatalogService } from '@/hooks/useServiceCatalog';
+import { useLanguage } from '@/context/LanguageContext';
 
 type Props = {
   service: CatalogService;
@@ -34,13 +35,14 @@ function serviceIcon(service: CatalogService): keyof typeof MaterialCommunityIco
 
 export function ServiceCard({ service, onPress, variant = 'list', testID }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const grid = variant === 'grid';
-  const description = service.description.trim() || `Book a trusted ${service.name.toLowerCase()} professional.`;
+  const description = service.description.trim() || t.booking.catalog.defaultDescription(service.name);
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Request ${service.name}`}
+      accessibilityLabel={t.booking.catalog.requestService(service.name)}
       testID={testID}
       onPress={onPress}
       style={({ pressed }) => [
@@ -71,7 +73,7 @@ export function ServiceCard({ service, onPress, variant = 'list', testID }: Prop
       </View>
       {grid ? (
         <View style={styles.gridAction}>
-          <Text style={[styles.actionText, { color: colors.primary }]}>Request</Text>
+          <Text style={[styles.actionText, { color: colors.primary }]}>{t.booking.catalog.request}</Text>
           <Feather name="arrow-up-right" size={15} color={colors.primary} />
         </View>
       ) : (

@@ -89,14 +89,14 @@ export function ModeSlider({ variant = 'full', onPressAvatar, testID = 'mode-sli
           // the knob goes back to the left and the reason is shown as the API gives it.
           Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE, speed: 14, bounciness: 5 }).start();
           setDialog({
-            title: working ? 'Can’t switch to hiring yet' : 'Can’t switch to working yet',
-            message: error instanceof Error ? error.message : 'Please try again.',
-            actions: [{ label: 'OK', style: 'cancel' }],
+            title: working ? t.common.cantSwitchToHiring : t.common.cantSwitchToWorking,
+            message: error instanceof Error ? error.message : t.common.pleaseTryAgain,
+            actions: [{ label: t.common.ok, style: 'cancel' }],
           });
         })
         .finally(() => setBusy(false));
     },
-    [busy, working, travel, x, router, setMode],
+    [busy, working, travel, x, router, setMode, t],
   );
 
   const pan = useMemo(() => {
@@ -136,7 +136,6 @@ export function ModeSlider({ variant = 'full', onPressAvatar, testID = 'mode-sli
     travel > 0 ? x.interpolate({ inputRange: [0, travel], outputRange: [1, 0.35] }) : 1;
   const promptSide = { left: size.padding + knob, right: size.padding };
   // Plain verbs: what sliding does, not the name of a mode.
-  const target = working ? 'hire' : 'work';
   const slideLabel = working ? t.slideToHire : t.slideToWork;
   const arrowShift = nudge.interpolate({ inputRange: [0, 1], outputRange: [0, 4] });
 
@@ -171,12 +170,12 @@ export function ModeSlider({ variant = 'full', onPressAvatar, testID = 'mode-sli
         accessibilityRole="adjustable"
         accessibilityLabel={
           working
-            ? 'Working mode'
+            ? t.common.workingModeLabel
             : openWork > 0
-              ? `Hiring mode, ${openWork} technician job${openWork === 1 ? '' : 's'} still open`
-              : 'Hiring mode'
+              ? t.common.hiringModeOpenJobs(openWork)
+              : t.common.hiringModeLabel
         }
-        accessibilityHint={`Slide to ${target}`}
+        accessibilityHint={slideLabel}
         testID={`${testID}-knob`}
         hitSlop={8}
         style={[

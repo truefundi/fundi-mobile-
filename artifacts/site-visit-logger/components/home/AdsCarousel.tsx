@@ -15,6 +15,7 @@ import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
 import { Feather } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 import { AdItem, useAds } from '@/context/AdsContext';
 
 const AUTO_ADVANCE_DELAY_MS = 5000;
@@ -27,6 +28,7 @@ interface AdsCarouselProps {
 
 export function AdsCarousel({ ads }: AdsCarouselProps) {
   const colors = useColors();
+  const { t } = useLanguage();
   const { recordAdClick } = useAds();
   const { width: windowWidth } = useWindowDimensions();
 
@@ -290,7 +292,7 @@ export function AdsCarousel({ ads }: AdsCarouselProps) {
                 onPress={() => handleDotPress(index)}
                 hitSlop={6}
                 accessibilityRole="button"
-                accessibilityLabel={`Go to slide ${index + 1}`}
+                accessibilityLabel={t.home.goToSlide(index + 1)}
                 style={styles.dotTouch}
               >
                 <View

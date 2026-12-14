@@ -2,7 +2,6 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -32,6 +31,7 @@ import { useResponsive } from '@/hooks/useResponsive';
 import { useTheme } from '@/context/ThemeContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useTabScreenPadding } from '@/hooks/useTabScreenPadding';
+import { SkeletonTiles } from '@/components/ui/Skeleton';
 
 const SCREEN_GUTTER = 20;
 const GRID_GAP = 11;
@@ -122,26 +122,22 @@ export default function ServicesScreen() {
 
             {search.isFiltering && displayedServices.length > 0 ? (
               <Text testID="services-result-count" style={[styles.resultCount, { color: colors.mutedForeground }]}>
-                {displayedServices.length} of {search.services.length} services
-                {hasQuery ? ` for "${search.query.trim()}"` : ''}
+                {hasQuery
+                  ? t.home.servicesResultCountFor(displayedServices.length, search.services.length, search.query.trim())
+                  : t.home.servicesResultCount(displayedServices.length, search.services.length)}
               </Text>
             ) : null}
 
             {isLoading && search.services.length === 0 ? (
-              <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color={colors.primary} />
-                <Text style={[styles.loadingText, { color: colors.mutedForeground }]}>
-                  {t.loadingServices}
-                </Text>
-              </View>
+              <SkeletonTiles count={6} label={t.loadingServices} testID="services-loading" style={styles.grid} />
             ) : displayedServices.length === 0 ? (
               <View style={styles.empty}>
                 <EmptyState
                   icon="search"
-                  title={search.filterCount ? 'No service matches these filters' : 'No service matches that'}
-                  text="Try other words or loosen a filter. You can also describe the problem in a general request."
+                  title={search.filterCount ? t.noServiceMatchesFilters : t.noServiceMatchesThat}
+                  text={t.home.servicesEmptyText}
                   action={{
-                    label: search.filterCount ? 'Clear filters' : 'Clear search',
+                    label: search.filterCount ? t.home.clearFilters : t.home.clearSearch,
                     onPress: () => (search.filterCount ? search.resetFilters() : search.setQuery('')),
                     testID: 'services-empty-reset',
                   }}
@@ -174,7 +170,7 @@ export default function ServicesScreen() {
                         <Pressable
                           key={service.id || service.slug || service.label}
                           accessibilityRole="button"
-                          accessibilityLabel={`Request ${service.label}`}
+                          accessibilityLabel={t.home.requestServiceA11y(service.label)}
                           testID={`services-${service.label}`}
                           onPress={() => requestService(service)}
                           style={({ pressed }) => [

@@ -5,6 +5,7 @@ import { groupDigits, nationalDigits, SAMPLE_NUMBER } from '@/constants/auth';
 import { DEFAULT_COUNTRY, SUPPORTED_COUNTRIES, type Country } from '@/constants/countries';
 import { CountryPickerModal } from '@/components/auth/CountryPickerModal';
 import { CountryFlag } from '@/components/ui/CountryFlag';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 type Props = {
@@ -39,6 +40,7 @@ export function PhoneField({
   selectedCountry: controlledCountry,
 }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   const [internalCountry, setInternalCountry] = useState<Country>(DEFAULT_COUNTRY);
   const [isPickerVisible, setIsPickerVisible] = useState(false);
 
@@ -58,7 +60,7 @@ export function PhoneField({
           onPress={() => setIsPickerVisible(true)}
           style={[styles.dialCode, { borderRightColor: colors.border }]}
           accessibilityRole="button"
-          accessibilityLabel="Select country calling code"
+          accessibilityLabel={t.common.selectCallingCode}
         >
           <CountryFlag code={activeCountry.code} fallbackEmoji={activeCountry.flag} size={16} />
           <Text style={[styles.dialText, { color: colors.foreground }]}>{activeCountry.dialCode}</Text>
@@ -66,7 +68,7 @@ export function PhoneField({
         </Pressable>
 
         <TextInput
-          accessibilityLabel="Phone number"
+          accessibilityLabel={t.phoneNumber}
           testID={testID ?? 'phone-input'}
           value={groupDigits(value)}
           onChangeText={(entered) => onChange(nationalDigits(entered, activeCountry.nationalDigits))}

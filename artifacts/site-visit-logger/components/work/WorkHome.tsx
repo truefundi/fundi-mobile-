@@ -9,14 +9,17 @@ import { restoreSession } from '@/lib/auth-api';
 import { useAuth } from '@/context/AuthContext';
 import { useWork } from '@/context/WorkContext';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
+import { localeTag } from '@/i18n';
 import { isServiceRejected, isWorkPending, isWorkRejected, isWorkVerified } from '@/constants/work';
 import { fetchMyCompany, type MyCompany } from '@/lib/companies-api';
 
-/** The line shown when a rejection was recorded without a reason. */
+/** The line the API records when a rejection has no reason (compared with server text, so not translated). */
 const GENERIC_REJECTION = 'Application was not approved.';
 
 function WorkPending() {
   const colors = useColors();
+  const { t, language } = useLanguage();
   const { signOut } = useAuth();
   const { profile, applicationError, refreshApplication } = useWork();
   const [retrying, setRetrying] = useState(false);
@@ -34,7 +37,7 @@ function WorkPending() {
       }
       await refreshApplication();
     } catch (error) {
-      setRetryError(error instanceof Error ? error.message : 'Could not retry loading your application.');
+      setRetryError(error instanceof Error ? error.message : t.work.retryApplicationFailed);
     } finally {
       setRetrying(false);
     }
@@ -48,19 +51,15 @@ function WorkPending() {
       <View style={[styles.statusCard, { backgroundColor: deniedCount ? colors.destructiveMuted : colors.warningMuted }]}>
         <Feather name={deniedCount ? 'alert-circle' : 'clock'} size={26} color={deniedCount ? colors.destructive : colors.warning} />
         <Text style={[styles.title, { color: colors.foreground }]}>
-          {deniedCount
-            ? `${deniedCount === 1 ? 'One document needs' : `${deniedCount} documents need`} a new file`
-            : 'Application & Trades under review'}
+          {deniedCount ? t.work.documentsNeedNewFile(deniedCount) : t.work.applicationUnderReview}
         </Text>
         <Text style={[styles.body, { color: colors.mutedForeground }]}>
-          {deniedCount
-            ? 'Read the reviewer note and replace just that document. Everything else stays as you submitted it.'
-            : 'Your application is waiting for an administrator to review your details and trades.'}
+          {deniedCount ? t.work.replaceDeniedHelp : t.work.applicationWaitingHelp}
         </Text>
       
         {profile?.submittedAt ? (
           <Text style={[styles.body, { color: colors.mutedForeground }]}>
-            Submitted {new Date(profile.submittedAt).toLocaleString()}
+            {t.work.submittedAt(new Date(profile.submittedAt).toLocaleString(localeTag(language)))}
           </Text>
         ) : null}
         {profile?.fullName ? (
@@ -73,7 +72,7 @@ function WorkPending() {
         ) : null}
 
         <Text style={[styles.body, styles.documentTitle, { color: colors.foreground, marginTop: 12 }]}>
-          Submitted Trades:
+          {t.work.submittedTrades}
         </Text>
         {profile?.serviceExperiences?.map((experience, index) => {
           const statusColor = 
@@ -84,10 +83,10 @@ function WorkPending() {
           return (
             <View key={`${experience.trade}-${index}`} style={styles.documentLine}>
               <Text style={[styles.body, { color: colors.foreground }]}>
-                • {experience.trade || experience.customName} ({experience.yearsOfExperience} yrs)
+                • {experience.trade || experience.customName} ({t.work.yearsShort(experience.yearsOfExperience)})
               </Text>
               <Text style={[styles.body, { color: statusColor, fontFamily: 'Inter_600SemiBold' }]}>
-                Status: {experience.status ?? 'PENDING'}
+                {t.work.tradeStatus(experience.status ?? 'PENDING')}
                 {experience.reviewNote ? ` — ${experience.reviewNote}` : ''}
               </Text>
             </View>
@@ -99,12 +98,12 @@ function WorkPending() {
             <Text style={[styles.body, { color: colors.destructive }]}>{retryError ?? applicationError}</Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Retry loading application"
+              accessibilityLabel={t.work.retryLoadingApplication}
               accessibilityState={{ disabled: retrying, busy: retrying }}
               disabled={retrying}
               onPress={() => void retry()}
             >
-              <Text style={[styles.body, styles.retry, { color: colors.primary }]}>{retrying ? 'Retrying…' : 'Retry'}</Text>
+              <Text style={[styles.body, styles.retry, { color: colors.primary }]}>{retrying ? t.work.retrying : t.work.retry}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -116,6 +115,7 @@ function WorkPending() {
 
 function WorkRejected({ onlyDocuments, company }: { onlyDocuments: boolean; company: MyCompany | null }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const { profile } = useWork();
   // The admin's own reason is shown whatever else was marked; the generic
   // fallback adds nothing next to the documents that need replacing.
@@ -126,32 +126,30 @@ function WorkRejected({ onlyDocuments, company }: { onlyDocuments: boolean; comp
     <View style={[styles.statusCard, { backgroundColor: colors.destructiveMuted }]}>
       <Feather name="alert-circle" size={26} color={colors.destructive} />
       <Text style={[styles.title, { color: colors.foreground }]}>
-        {onlyDocuments ? 'Application needs changes' : 'Application not approved'}
+        {onlyDocuments ? t.work.lockedRejectedTitle : t.work.applicationNotApproved}
       </Text>
       <Text style={[styles.body, { color: colors.mutedForeground }]}>
-        {onlyDocuments
-          ? 'Replace the documents marked below. Each one goes back to review as soon as you send it.'
-          : 'Read the feedback, update your details below and submit a new application. It goes back to review as a fresh application.'}
+        {onlyDocuments ? t.work.replaceMarkedDocuments : t.work.reapplyHelp}
       </Text>
 
       {showFeedback ? (
         <View style={[styles.feedbackBox, { backgroundColor: colors.card, borderColor: colors.destructive }]}>
-          <Text style={[styles.feedbackTitle, { color: colors.destructive }]}>Admin Review Feedback:</Text>
+          <Text style={[styles.feedbackTitle, { color: colors.destructive }]}>{t.work.adminFeedback}</Text>
           <Text style={[styles.body, { color: colors.foreground, textAlign: 'left', marginTop: 4 }]}>
-            {feedback}
+            {feedback === GENERIC_REJECTION ? t.work.genericRejection : feedback}
           </Text>
         </View>
       ) : null}
       
       {company?.verificationStatus === 'REJECTED' ? (
         <Text style={[styles.body, { color: colors.destructive, marginTop: 4 }]} testID="rejected-company-note">
-          Company ({company.name}): {company.rejectionReason?.trim() || 'not approved.'} Check its details in the form below.
+          {t.work.companyRejectedNote(company.name, company.rejectionReason?.trim() || '')}
         </Text>
       ) : null}
 
       {profile?.serviceExperiences?.filter((exp) => isServiceRejected(exp.status)).map((exp, idx) => (
         <Text key={`exp-err-${idx}`} style={[styles.body, { color: colors.destructive, marginTop: 4 }]}>
-          Trade ({exp.trade || exp.customName}): {exp.reviewNote ?? 'Needs revision'}
+          {t.work.tradeRejectedNote(exp.trade || exp.customName || '', exp.reviewNote ?? '')}
         </Text>
       ))}
 
@@ -161,6 +159,7 @@ function WorkRejected({ onlyDocuments, company }: { onlyDocuments: boolean; comp
 
 function WorkApproved() {
   const colors = useColors();
+  const { t } = useLanguage();
   const { isAvailable, capacityOffline, setAvailable, applicationError, profile } = useWork();
   const individual = profile?.businessType !== 'COMPANY';
 
@@ -168,26 +167,26 @@ function WorkApproved() {
     <View style={styles.screen}>
       {applicationError ? <Text style={[styles.error, { color: colors.destructive }]}>{applicationError}</Text> : null}
       <SwitchRow
-        title={isAvailable ? 'Available for work' : 'Not accepting jobs'}
+        title={isAvailable ? t.work.availableForWork : t.work.notAcceptingJobs}
         hint={
           capacityOffline
-            ? "You have 3 active jobs, so you're offline automatically. You'll be back online when one ends."
+            ? t.work.capacityOfflineHint
             : individual
-              ? 'You can have up to 3 active jobs. At 3 you go offline automatically.'
-              : 'Availability is saved to your technician profile.'
+              ? t.work.individualLimitHint
+              : t.work.availabilitySavedHint
         }
         value={isAvailable}
         onValueChange={(available) => {
           void setAvailable(available).catch(() => undefined);
         }}
-        accessibilityLabel="Available for work"
+        accessibilityLabel={t.work.availableForWork}
         testID="availability-switch"
       />
       <View style={[styles.statusCard, { backgroundColor: colors.secondary }]}>
         <Feather name="check-circle" size={24} color={colors.primary} />
-        <Text style={[styles.title, { color: colors.foreground }]}>Technician verified</Text>
+        <Text style={[styles.title, { color: colors.foreground }]}>{t.work.technicianVerified}</Text>
         <Text style={[styles.body, { color: colors.mutedForeground }]}>
-          Your approved trades are live. Working mode is unlocked and incoming job requests can now be accepted.
+          {t.work.technicianVerifiedText}
         </Text>
       </View>
     </View>
@@ -196,6 +195,7 @@ function WorkApproved() {
 
 function WorkRejectedHome() {
   const colors = useColors();
+  const { t } = useLanguage();
   const { profile } = useWork();
   const [editAll, setEditAll] = useState(false);
   const documents = profile?.documents ?? [];
@@ -231,7 +231,7 @@ function WorkRejectedHome() {
       <DocumentReviewList documents={documents} />
       {onlyDocuments && !editAll ? (
         <Pressable accessibilityRole="button" onPress={() => setEditAll(true)} testID="edit-full-application">
-          <Text style={[styles.body, styles.retry, { color: colors.primary }]}>Change other application details</Text>
+          <Text style={[styles.body, styles.retry, { color: colors.primary }]}>{t.work.changeOtherDetails}</Text>
         </Pressable>
       ) : null}
       {showForm ? <WorkApplication /> : null}

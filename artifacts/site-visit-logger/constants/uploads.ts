@@ -20,6 +20,18 @@ const MIME_TYPES_BY_EXTENSION: Record<string, string> = {
 export const MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024;
 export const MAX_UPLOAD_SIZE_LABEL = '5 MB';
 
+// A request video. These mirror the API (fundi-api src/jobs/job.constants.ts and
+// job-media.util.ts), which rejects the whole request when the video breaks them:
+// one MP4-family file, at most 30 seconds and 50 MiB.
+export const MAX_VIDEO_SIZE_BYTES = 50 * 1024 * 1024;
+export const MAX_VIDEO_SIZE_LABEL = '50 MB';
+export const MAX_VIDEO_SECONDS = 30;
+const REQUEST_VIDEO_MIME_TYPES = new Set(['video/mp4', 'video/quicktime', 'video/x-m4v']);
+
+export function isRequestVideoMimeType(mimeType: string | undefined): boolean {
+  return !!mimeType && REQUEST_VIDEO_MIME_TYPES.has(mimeType);
+}
+
 export function inferUploadMimeType(uriOrName: string, declaredMimeType?: string | null): string | undefined {
   const declared = declaredMimeType?.trim().toLowerCase();
   if (declared && declared !== 'application/octet-stream') return declared;

@@ -1,10 +1,12 @@
 import { Alert } from 'react-native';
 import { SwitchRow } from '@/components/ui/SwitchRow';
 import { useWork } from '@/context/WorkContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 export function WorkAvailabilityControl() {
   const colors = useColors();
+  const { t } = useLanguage();
   const { status, isAvailable, setAvailable, mine, technicianProfile } = useWork();
 
   if (status !== 'verified') return null;
@@ -13,27 +15,27 @@ export function WorkAvailabilityControl() {
   const hasIndividualLimit = technicianProfile?.businessType === 'INDIVIDUAL';
   const atCapacity = hasIndividualLimit && activeJobs >= 3;
   const hint = atCapacity
-    ? 'You have three active jobs. Complete one before going online again.'
+    ? t.work.availabilityAtCapacity
     : isAvailable
-      ? 'You are online and can receive new job requests.'
-      : 'You are offline and will not receive new job requests.';
+      ? t.work.availabilityOnlineHint
+      : t.work.availabilityOfflineHint;
 
   return (
     <SwitchRow
-      title={isAvailable ? 'Available for work' : 'Offline'}
+      title={isAvailable ? t.work.availableForWork : t.work.offline}
       hint={hint}
       value={isAvailable}
       onValueChange={(nextAvailability) => {
         if (nextAvailability && atCapacity) {
           Alert.alert(
-            'Job limit reached',
-            'You can go online again after one of your active jobs is completed.',
+            t.work.jobLimitTitle,
+            t.work.jobLimitMessage,
           );
           return;
         }
         setAvailable(nextAvailability);
       }}
-      accessibilityLabel="Available for work"
+      accessibilityLabel={t.work.availableForWork}
       testID="availability-switch"
       icon={isAvailable ? 'radio' : 'moon'}
     />

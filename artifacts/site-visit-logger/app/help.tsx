@@ -5,24 +5,29 @@ import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Notice } from '@/components/ui/Notice';
 import { StageScreen } from '@/components/ui/StageScreen';
 import { formatPhone } from '@/constants/auth';
-import { FAQS, SUPPORT_CONTACT } from '@/constants/support';
+import { getFaqs, SUPPORT_CONTACT } from '@/constants/support';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
-type Contact = { icon: keyof typeof Ionicons.glyphMap; label: string; detail: string; url: string };
+/** `id` is a fixed English name for the key and testID; `label` is shown. */
+type Contact = { id: string; icon: keyof typeof Ionicons.glyphMap; label: string; detail: string; url: string };
 
 /** Reached from Profile: answers first, then a way to reach a person. */
 export default function HelpScreen() {
   const colors = useColors();
+  const { t } = useLanguage();
   const router = useRouter();
   const [open, setOpen] = useState<number | null>(0);
+  const faqs = getFaqs();
 
   // Only the channels the team has filled in are shown.
   const contacts: Contact[] = [];
   if (SUPPORT_CONTACT.phone) {
-    contacts.push({ icon: 'call-outline', label: 'Call us', detail: formatPhone(SUPPORT_CONTACT.phone), url: `tel:${SUPPORT_CONTACT.phone}` });
+    contacts.push({ id: 'Call us', icon: 'call-outline', label: t.home.callUs, detail: formatPhone(SUPPORT_CONTACT.phone), url: `tel:${SUPPORT_CONTACT.phone}` });
   }
   if (SUPPORT_CONTACT.whatsapp) {
     contacts.push({
+      id: 'WhatsApp',
       icon: 'logo-whatsapp',
       label: 'WhatsApp',
       detail: formatPhone(SUPPORT_CONTACT.whatsapp),
@@ -30,21 +35,21 @@ export default function HelpScreen() {
     });
   }
   if (SUPPORT_CONTACT.email) {
-    contacts.push({ icon: 'mail-outline', label: 'Email', detail: SUPPORT_CONTACT.email, url: `mailto:${SUPPORT_CONTACT.email}` });
+    contacts.push({ id: 'Email', icon: 'mail-outline', label: t.home.email, detail: SUPPORT_CONTACT.email, url: `mailto:${SUPPORT_CONTACT.email}` });
   }
 
   return (
     <StageScreen
-      eyebrow="Help & support"
-      title="How can we help?"
-      subtitle="Answers to what customers ask most. Tap a question to open it."
+      eyebrow={t.helpAndSupport}
+      title={t.home.howCanWeHelp}
+      subtitle={t.home.helpSubtitle}
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/profile'))}
     >
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        {FAQS.map((faq, index) => {
+        {faqs.map((faq, index) => {
           const expanded = open === index;
           return (
-            <View key={faq.question} style={index < FAQS.length - 1 ? { borderBottomColor: colors.border, borderBottomWidth: 1 } : null}>
+            <View key={faq.question} style={index < faqs.length - 1 ? { borderBottomColor: colors.border, borderBottomWidth: 1 } : null}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ expanded }}
@@ -64,15 +69,15 @@ export default function HelpScreen() {
         })}
       </View>
 
-      <Text style={[styles.section, { color: colors.foreground }]}>Still need help?</Text>
+      <Text style={[styles.section, { color: colors.foreground }]}>{t.home.stillNeedHelp}</Text>
       {contacts.length > 0 ? (
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {contacts.map((contact, index) => (
             <Pressable
-              key={contact.label}
+              key={contact.id}
               accessibilityRole="link"
               accessibilityLabel={`${contact.label}, ${contact.detail}`}
-              testID={`support-${contact.label}`}
+              testID={`support-${contact.id}`}
               onPress={() => Linking.openURL(contact.url).catch(() => undefined)}
               style={({ pressed }) => [
                 styles.contact,
@@ -92,12 +97,12 @@ export default function HelpScreen() {
           ))}
         </View>
       ) : (
-        <Notice tone="info" icon="chatbubbles-outline" text="The support team's phone, WhatsApp and email will be listed here." />
+        <Notice tone="info" icon="chatbubbles-outline" text={t.home.supportComingNotice} />
       )}
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Dispute Settlement: Report issue to Web Admin"
+        accessibilityLabel={t.home.disputeA11y}
         testID="help-open-disputes"
         onPress={() => router.push('/disputes' as any)}
         style={({ pressed }) => [
@@ -115,9 +120,9 @@ export default function HelpScreen() {
           <Ionicons name="shield-checkmark" size={18} color={colors.primary} />
         </View>
         <View style={styles.contactCopy}>
-          <Text style={[styles.contactLabel, { color: colors.foreground }]}>Dispute Settlement</Text>
+          <Text style={[styles.contactLabel, { color: colors.foreground }]}>{t.home.disputeTitle}</Text>
           <Text style={[styles.contactDetail, { color: colors.mutedForeground }]}>
-            Disagreement during negotiation or poor service? Report directly to the Web Admin.
+            {t.home.disputeText}
           </Text>
         </View>
         <Feather name="chevron-right" size={18} color={colors.primary} />
@@ -125,7 +130,7 @@ export default function HelpScreen() {
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Problem with a job? Open Activity"
+        accessibilityLabel={t.home.jobProblemA11y}
         testID="help-open-activity"
         onPress={() => router.navigate('/activity')}
         style={({ pressed }) => [styles.jobLink, { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.75 : 1 }]}
@@ -134,8 +139,8 @@ export default function HelpScreen() {
           <Ionicons name="briefcase-outline" size={18} color={colors.primary} />
         </View>
         <View style={styles.contactCopy}>
-          <Text style={[styles.contactLabel, { color: colors.foreground }]}>Problem with a job?</Text>
-          <Text style={[styles.contactDetail, { color: colors.mutedForeground }]}>Open it in Activity to see its status, quote and invoice.</Text>
+          <Text style={[styles.contactLabel, { color: colors.foreground }]}>{t.home.jobProblemTitle}</Text>
+          <Text style={[styles.contactDetail, { color: colors.mutedForeground }]}>{t.home.jobProblemText}</Text>
         </View>
         <Feather name="chevron-right" size={18} color={colors.mutedForeground} />
       </Pressable>

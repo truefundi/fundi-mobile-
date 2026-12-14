@@ -10,6 +10,8 @@ import { JobListItem } from '@/components/jobs/JobListItem';
 import { SectionNote, Segments } from '@/components/jobs/ListControls';
 import { WorkJobs } from '@/components/work/WorkJobs';
 import { WorkLocked } from '@/components/work/WorkLocked';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Notice } from '@/components/ui/Notice';
 import { isTerminated, type Job } from '@/constants/jobs';
 import { isWorkVerified } from '@/constants/work';
 import { useFundi } from '@/context/FundiContext';
@@ -61,8 +63,8 @@ export default function ActivityScreen() {
 function ClientJobs() {
   const router = useRouter();
   const colors = useColors();
-  const { t } = useLanguage();
-  const { jobs, isHydrated, refreshJobs } = useFundi();
+  const { t, language } = useLanguage();
+  const { jobs, isHydrated, refreshJobs, deleteUnacceptedRequest } = useFundi();
   // Requests move on elsewhere (a technician accepts, a payment is confirmed,
   // a job is cancelled from its chat): show where each one is now.
   useFocusEffect(
@@ -75,6 +77,9 @@ function ClientJobs() {
   const [tab, setTab] = useState<Tab>('Ongoing');
   const [disputeReportJob, setDisputeReportJob] = useState<Job | null>(null);
   const [selectedDispute, setSelectedDispute] = useState<DisputeRecord | null>(null);
+  const [deletingRequest, setDeletingRequest] = useState<Job | null>(null);
+  const [isDeletingRequest, setIsDeletingRequest] = useState(false);
+  const [deleteRequestError, setDeleteRequestError] = useState<string | null>(null);
 
   const { ongoing, history } = useMemo(() => {
     const rows = jobs.map((job) => ({ job, summary: summarizeClientJob(job) }));
@@ -85,7 +90,9 @@ function ClientJobs() {
         .sort((a, b) => Number(b.summary.yourTurn) - Number(a.summary.yourTurn) || newestFirst(a.job, b.job)),
       history: rows.filter((row) => !row.summary.ongoing).sort((a, b) => newestFirst(a.job, b.job)),
     };
-  }, [jobs]);
+    // The summaries are worded in the current language.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobs, language]);
 
   const open = (job: Job) => openClientJob(router, job);
 
@@ -98,10 +105,16 @@ function ClientJobs() {
         value={tab}
         onChange={setTab}
         options={[
-          { value: 'Ongoing', count: ongoing.length },
-          { value: 'History', count: history.length },
+          { value: 'Ongoing', count: ongoing.length, label: t.ongoingTab },
+          { value: 'History', count: history.length, label: t.historyTab },
         ]}
       />
+
+      {deleteRequestError ? (
+        <View style={{ marginBottom: 12 }}>
+          <Notice tone="danger" icon="alert-circle-outline" text={deleteRequestError} />
+        </View>
+      ) : null}
 
       {!isHydrated ? (
         <LoadingState label={t.loadingYourServices} />
@@ -119,7 +132,7 @@ function ClientJobs() {
       ) : (
         <View style={styles.list}>
           {tab === 'Ongoing' && waitingOnYou > 0 ? (
-            <SectionNote text={waitingOnYou === 1 ? '1 service needs you' : `${waitingOnYou} services need you`} />
+            <SectionNote text={t.job.list.servicesNeedYou(waitingOnYou)} />
           ) : null}
           {rows.map(({ job, summary }) => {
             const dispute = getDisputeForJob(job.id);
@@ -127,7 +140,7 @@ function ClientJobs() {
               <JobListItem
                 key={job.id}
                 service={job.service}
-                summary={tab === 'History' && isTerminated(job.status) ? { ...summary, hint: `${summary.hint} Tap to book again.` } : summary}
+                summary={tab === 'History' && isTerminated(job.status) ? { ...summary, hint: t.job.list.tapToBookAgain(summary.hint) } : summary}
                 person={job.technician ? { name: job.technician.name, avatarUrl: job.technician.avatarUrl } : null}
                 location={job.locationLabel}
                 at={lastActive(job)}
@@ -153,33 +166,53 @@ function ClientJobs() {
                     >
                       <Feather name="shield" size={9} color={colors.primary} />
                       <Text style={{ fontFamily: 'Inter_700Bold', fontSize: 10, color: colors.primary }}>
-                        Dispute: {dispute.status.replace('_', ' ')}
+                        {t.job.dispute.statusBadge(t.job.dispute.status[dispute.status] ?? dispute.status.replace('_', ' '))}
                       </Text>
                     </Pressable>
                   ) : null
                 }
                 footer={
-                  <View style={{ flexDirection: 'row', justifyContent: 'flex-end', width: '100%', paddingTop: 2 }}>
-                    <Pressable
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        if (dispute) setSelectedDispute(dispute);
-                        else setDisputeReportJob(job);
-                      }}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 4,
-                        paddingVertical: 4,
-                        paddingHorizontal: 8,
-                        borderRadius: 6,
-                      }}
-                    >
-                      <Feather name="shield" size={11} color={colors.primary} />
-                      <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.primary }}>
-                        {dispute ? 'View Dispute' : 'Report Disagreement'}
-                      </Text>
-                    </Pressable>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: '100%', paddingTop: 2 }}>
+                    {['REQUESTED', 'MATCHING', 'OFFERED', 'SEARCHING_DISPATCH'].includes(job.status) ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t.job.deleteUnacceptedRequest}
+                        testID={`delete-request-${job.id}`}
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          setDeleteRequestError(null);
+                          setDeletingRequest(job);
+                        }}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 8 }}
+                      >
+                        <Feather name="trash-2" size={11} color={colors.destructive} />
+                        <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.destructive }}>
+                          {t.job.deleteRequest}
+                        </Text>
+                      </Pressable>
+                    ) : <View />}
+                    {dispute || (job.status === 'CANCELLED' && Boolean(job.technician)) ? (
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          if (dispute) setSelectedDispute(dispute);
+                          else setDisputeReportJob(job);
+                        }}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          paddingVertical: 4,
+                          paddingHorizontal: 8,
+                          borderRadius: 6,
+                        }}
+                      >
+                        <Feather name="shield" size={11} color={colors.primary} />
+                        <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11, color: colors.primary }}>
+                          {dispute ? t.job.viewDispute : t.job.reportDisagreement}
+                        </Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 }
                 testID={`activity-job-${job.reference}`}
@@ -189,6 +222,32 @@ function ClientJobs() {
         </View>
       )}
 
+      <ConfirmDialog
+        visible={Boolean(deletingRequest)}
+        title={t.job.deleteRequestTitle}
+        message={t.job.deleteRequestMessage}
+        confirmLabel="Delete request"
+        destructive
+        busy={isDeletingRequest}
+        onCancel={() => {
+          if (isDeletingRequest) return;
+          setDeletingRequest(null);
+        }}
+        onConfirm={() => {
+          if (!deletingRequest || isDeletingRequest) return;
+          setIsDeletingRequest(true);
+          void deleteUnacceptedRequest(deletingRequest.id)
+            .then(() => setDeletingRequest(null))
+            .catch((error: unknown) => {
+              setDeleteRequestError(
+                error instanceof Error ? error.message : t.job.deleteRequestFailed,
+              );
+              setDeletingRequest(null);
+            })
+            .finally(() => setIsDeletingRequest(false));
+        }}
+      />
+
       {disputeReportJob && (
         <ReportDisputeModal
           visible={!!disputeReportJob}
@@ -197,11 +256,11 @@ function ClientJobs() {
           jobReference={disputeReportJob.reference}
           service={disputeReportJob.service}
           role="client"
-          submitterName={account?.name || 'Client'}
+          submitterName={account?.name || t.job.client}
           submitterPhone={account?.phone || ''}
-          clientName={account?.name || 'Client'}
+          clientName={account?.name || t.job.client}
           clientPhone={account?.phone || ''}
-          technicianName={disputeReportJob.technician?.name || 'Assigned Technician'}
+          technicianName={disputeReportJob.technician?.name || t.job.assignedTechnician}
           technicianPhone={disputeReportJob.technician?.phone || ''}
           agreedPrice={disputeReportJob.agreedPrice}
           existingDispute={getDisputeForJob(disputeReportJob.id)}

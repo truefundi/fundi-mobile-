@@ -10,7 +10,8 @@ export function Segments<T extends string>({
 }: {
   value: T;
   onChange: (value: T) => void;
-  options: { value: T; count: number }[];
+  /** label: the shown text; defaults to the value. */
+  options: { value: T; count: number; label?: string }[];
 }) {
   const colors = useColors();
   return (
@@ -35,7 +36,7 @@ export function Segments<T extends string>({
                 },
               ]}
             >
-              {option.value}
+              {option.label ?? option.value}
             </Text>
             {option.count > 0 ? (
               <View style={[styles.count, { backgroundColor: selected ? colors.primary : colors.border }]}>

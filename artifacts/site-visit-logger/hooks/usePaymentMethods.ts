@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toPaymentCodeOption, type PaymentCodeOption } from '@/constants/paymentCodes';
 import { fetchPaymentMethods } from '@/lib/payments-api';
+import { tr } from '@/i18n';
 
 export function usePaymentMethods() {
   const [methods, setMethods] = useState<PaymentCodeOption[]>([]);
@@ -18,7 +19,7 @@ export function usePaymentMethods() {
       })
       .catch((cause: unknown) => {
         if (active) {
-          setError(cause instanceof Error ? cause.message : 'Could not load payment methods.');
+          setError(cause instanceof Error ? cause.message : tr().booking.hooks.methodsFailed);
         }
       })
       .finally(() => {

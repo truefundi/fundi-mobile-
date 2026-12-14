@@ -4,6 +4,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FieldLabel } from '@/components/ui/FieldLabel';
 import { formatSchedule } from '@/constants/jobs';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
+import { localeTag } from '@/i18n';
 
 /** How far ahead a visit can be booked. */
 const DAYS_AHEAD = 14;
@@ -37,6 +39,9 @@ function openHours(day: Date, now: Date): number[] {
  */
 export function SchedulePicker({ value, onChange, hasError, testIDPrefix = '' }: Props) {
   const colors = useColors();
+  const { t, language } = useLanguage();
+  const tx = t.booking.schedule;
+  const locale = localeTag(language);
   const now = useMemo(() => new Date(), []);
   const days = useMemo(() => {
     const list: Date[] = [];
@@ -66,7 +71,7 @@ export function SchedulePicker({ value, onChange, hasError, testIDPrefix = '' }:
 
   return (
     <View style={[styles.box, { backgroundColor: colors.card, borderColor: hasError ? colors.destructive : colors.border }]}>
-      <FieldLabel label="Day" required />
+      <FieldLabel label={tx.day} required />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dayRow}>
         {days.map((item, index) => {
           const selected = index === dayIndex;
@@ -76,7 +81,7 @@ export function SchedulePicker({ value, onChange, hasError, testIDPrefix = '' }:
               key={dayKey(item)}
               accessibilityRole="radio"
               accessibilityState={{ selected }}
-              accessibilityLabel={item.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+              accessibilityLabel={item.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })}
               testID={`${testIDPrefix}schedule-day-${index}`}
               onPress={() => pickDay(index)}
               style={({ pressed }) => [
@@ -85,18 +90,18 @@ export function SchedulePicker({ value, onChange, hasError, testIDPrefix = '' }:
               ]}
             >
               <Text style={[styles.dayName, { color: selected ? colors.primaryForeground : colors.mutedForeground }]}>
-                {isToday ? 'Today' : item.toLocaleDateString('en-GB', { weekday: 'short' })}
+                {isToday ? tx.today : item.toLocaleDateString(locale, { weekday: 'short' })}
               </Text>
               <Text style={[styles.dayNumber, { color: selected ? colors.primaryForeground : colors.foreground }]}>{item.getDate()}</Text>
               <Text style={[styles.dayMonth, { color: selected ? colors.primaryForeground : colors.mutedForeground }]}>
-                {item.toLocaleDateString('en-GB', { month: 'short' })}
+                {item.toLocaleDateString(locale, { month: 'short' })}
               </Text>
             </Pressable>
           );
         })}
       </ScrollView>
 
-      <FieldLabel label="Time" required style={styles.timeLabel} />
+      <FieldLabel label={tx.time} required style={styles.timeLabel} />
       <View accessibilityRole="radiogroup" style={styles.timeRow}>
         {hours.map((hour) => {
           const iso = day ? at(day, hour).toISOString() : '';
@@ -125,7 +130,7 @@ export function SchedulePicker({ value, onChange, hasError, testIDPrefix = '' }:
         <View style={[styles.summary, { backgroundColor: colors.secondary }]}>
           <Feather name="calendar" size={15} color={colors.primary} />
           <Text testID={`${testIDPrefix}schedule-summary`} style={[styles.summaryText, { color: colors.secondaryForeground }]}>
-            Technician visit: {formatSchedule(chosen.toISOString())}
+            {tx.visit(formatSchedule(chosen.toISOString()))}
           </Text>
         </View>
       ) : null}

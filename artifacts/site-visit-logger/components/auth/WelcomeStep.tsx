@@ -41,7 +41,7 @@ export function WelcomeStep({ onRegister, onLogin }: Props) {
           source={require('../../assets/images/icon.png')}
           style={{ width: logoSize, height: logoSize, borderRadius: logoRadius }}
           contentFit="cover"
-          accessibilityLabel="TapFundi logo"
+          accessibilityLabel={t.common.tapFundiLogo}
         />
 
         <View style={[styles.copy, isShort && { marginTop: 18 }]}>

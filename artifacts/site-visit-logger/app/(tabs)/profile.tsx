@@ -9,11 +9,11 @@ import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { formatPhone, initialsOf } from '@/constants/auth';
-import { isClosed } from '@/constants/jobs';
+import { formatCompactAmount, isClosed } from '@/constants/jobs';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useTheme } from '@/context/ThemeContext';
-import { useLanguage } from '@/context/LanguageContext';
+import { useLanguage, type Translations } from '@/context/LanguageContext';
 import { useTabScreenPadding } from '@/hooks/useTabScreenPadding';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { profileKey } from '@/constants/storage';
@@ -35,20 +35,26 @@ import {
 
 type Link = {
   icon: keyof typeof Ionicons.glyphMap;
+  /** Fixed English name: the row's key and testID, whatever the app language. */
   label: string;
+  /** The row's text in the current language. */
+  text: (t: Translations) => string;
   /** Omitted for the areas that arrive with the accounts release. */
   href?: Href;
+  /** Shown only to people with a technician profile. */
+  technicianOnly?: boolean;
 };
 
 const LINKS: Link[] = [
-  { icon: 'person-outline', label: 'Edit profile', href: '/profile-edit' },
-  { icon: 'briefcase-outline', label: 'My services', href: '/activity' },
-  { icon: 'shield-checkmark-outline', label: 'Disputes & Disagreements', href: '/disputes' as any },
-  { icon: 'card-outline', label: 'Payments', href: '/payments' },
-  { icon: 'notifications-outline', label: 'Notifications', href: '/notifications' },
-  { icon: 'location-outline', label: 'Saved locations', href: '/saved-locations' },
-  { icon: 'help-circle-outline', label: 'Help & support', href: '/help' },
-  { icon: 'settings-outline', label: 'Settings', href: '/settings' },
+  { icon: 'person-outline', label: 'Edit profile', text: (t) => t.editProfile, href: '/profile-edit' },
+  { icon: 'briefcase-outline', label: 'My services', text: (t) => t.myServicesTitle, href: '/activity' },
+  { icon: 'star-outline', label: 'My ratings & reviews', text: (t) => t.home.myRatings, href: '/my-ratings' as any, technicianOnly: true },
+  { icon: 'shield-checkmark-outline', label: 'Disputes & Disagreements', text: (t) => t.home.disputes, href: '/disputes' as any },
+  { icon: 'card-outline', label: 'Payments', text: (t) => t.payments, href: '/payments' },
+  { icon: 'notifications-outline', label: 'Notifications', text: (t) => t.notifications, href: '/notifications' },
+  { icon: 'location-outline', label: 'Saved locations', text: (t) => t.savedLocations, href: '/saved-locations' },
+  { icon: 'help-circle-outline', label: 'Help & support', text: (t) => t.helpAndSupport, href: '/help' },
+  { icon: 'settings-outline', label: 'Settings', text: (t) => t.settings, href: '/settings' },
 ];
 
 /** Which irreversible action is waiting on a confirmation. */
@@ -81,6 +87,7 @@ export default function ProfileScreen() {
   } = useWork();
   const missingApprovalItems = verificationChecklist?.items.filter((item) => !item.satisfied) ?? [];
   const hasTechnicianProfile = Boolean(profile);
+  const links = LINKS.filter((link) => !link.technicianOnly || hasTechnicianProfile);
   // Only approved services get jobs.
   const approvedTrades = (profile?.serviceExperiences ?? []).filter((exp) => exp.status === 'APPROVED').length;
   // Approved technicians add services one at a time; each is reviewed on its own.
@@ -95,7 +102,7 @@ export default function ProfileScreen() {
       await action();
       await refreshApplication();
     } catch (err) {
-      setServiceError(err instanceof Error ? err.message : 'That did not work. Try again.');
+      setServiceError(err instanceof Error ? err.message : t.home.actionFailed);
     } finally {
       setServiceBusy(null);
     }
@@ -173,7 +180,7 @@ export default function ProfileScreen() {
       } else await signOut();
     } catch (error) {
       setActionError(
-        error instanceof Error ? error.message : 'Could not complete that action. Please try again.',
+        error instanceof Error ? error.message : t.home.couldNotCompleteAction,
       );
     } finally {
       setIsBusy(false);
@@ -188,11 +195,11 @@ export default function ProfileScreen() {
     setUpdatingDocumentId(documentId);
     try {
       await resubmitDocument(documentId, file);
-      Alert.alert('Document resubmitted', 'Your replacement has been sent for review.');
+      Alert.alert(t.home.documentResubmittedTitle, t.home.documentResubmittedBody);
     } catch (problem) {
       Alert.alert(
-        'Could not replace document',
-        problem instanceof Error ? problem.message : 'Try again.',
+        t.home.couldNotReplaceDocument,
+        problem instanceof Error ? problem.message : t.tryAgain,
       );
     } finally {
       setUpdatingDocumentId(null);
@@ -204,11 +211,11 @@ export default function ProfileScreen() {
     setUpdatingDocumentId('national-id');
     try {
       await uploadVerificationDocument(file);
-      Alert.alert('National ID submitted', 'Your document has been sent for review.');
+      Alert.alert(t.home.nationalIdSubmittedTitle, t.home.nationalIdSubmittedBody);
     } catch (problem) {
       Alert.alert(
-        'Could not upload National ID',
-        problem instanceof Error ? problem.message : 'Try again.',
+        t.home.couldNotUploadNationalId,
+        problem instanceof Error ? problem.message : t.tryAgain,
       );
     } finally {
       setUpdatingDocumentId(null);
@@ -229,8 +236,8 @@ export default function ProfileScreen() {
       );
     } catch (problem) {
       Alert.alert(
-        'Could not upload National ID',
-        problem instanceof Error ? problem.message : 'Try again.',
+        t.home.couldNotUploadNationalId,
+        problem instanceof Error ? problem.message : t.tryAgain,
       );
     }
   };
@@ -239,7 +246,7 @@ export default function ProfileScreen() {
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert('Camera access needed', 'Allow camera access to photograph your National ID.');
+        Alert.alert(t.home.cameraAccessNeeded, t.home.cameraForNationalId);
         return;
       }
       const result = await ImagePicker.launchCameraAsync({
@@ -253,8 +260,8 @@ export default function ProfileScreen() {
       await submitNationalId(technicianUploadFile(asset, 'national-id.jpg'));
     } catch (problem) {
       Alert.alert(
-        'Could not upload National ID',
-        problem instanceof Error ? problem.message : 'Try again.',
+        t.home.couldNotUploadNationalId,
+        problem instanceof Error ? problem.message : t.tryAgain,
       );
     }
   };
@@ -270,14 +277,14 @@ export default function ProfileScreen() {
       if (result.canceled || !result.assets[0]) return;
       const asset = result.assets[0];
       if (asset.size !== undefined && asset.size > MAX_TECHNICIAN_DOCUMENT_BYTES) {
-        throw new Error('The selected document must be 5 MB or smaller.');
+        throw new Error(t.home.documentTooLarge);
       }
       const file = technicianUploadFile(asset, 'replacement-document.jpg');
       await submitReplacement(documentId, file);
     } catch (problem) {
       Alert.alert(
-        'Could not replace document',
-        problem instanceof Error ? problem.message : 'Try again.',
+        t.home.couldNotReplaceDocument,
+        problem instanceof Error ? problem.message : t.tryAgain,
       );
     }
   };
@@ -286,7 +293,7 @@ export default function ProfileScreen() {
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert('Camera access needed', 'Allow camera access to photograph a replacement.');
+        Alert.alert(t.home.cameraAccessNeeded, t.home.cameraForReplacement);
         return;
       }
       const result = await ImagePicker.launchCameraAsync({
@@ -303,8 +310,8 @@ export default function ProfileScreen() {
       );
     } catch (problem) {
       Alert.alert(
-        'Could not replace document',
-        problem instanceof Error ? problem.message : 'Try again.',
+        t.home.couldNotReplaceDocument,
+        problem instanceof Error ? problem.message : t.tryAgain,
       );
     }
   };
@@ -314,12 +321,12 @@ export default function ProfileScreen() {
     setPhotoError('');
     try {
       const result = await pickProfilePhoto('library');
-      if ('denied' in result) setPhotoError('Allow access to your photos to choose a profile picture.');
+      if ('denied' in result) setPhotoError(t.home.allowPhotosForProfile);
       if (!('uri' in result)) return;
       setIsSavingPhoto(true);
       await updateProfile({ name: account.name, location: account.location, photoUri: result.uri });
     } catch {
-      setPhotoError('That picture could not be saved. Try another one.');
+      setPhotoError(t.home.pictureNotSaved);
     } finally {
       setIsSavingPhoto(false);
     }
@@ -327,9 +334,9 @@ export default function ProfileScreen() {
 
   const working = mode === 'working';
   const workStatusLabel =
-    isWorkVerified(status) ? 'Verified' :
-      isWorkPending(status) ? 'Under review' :
-        isWorkRejected(status) ? 'Action required' : 'Not submitted';
+    isWorkVerified(status) ? t.home.statusVerified :
+      isWorkPending(status) ? t.home.statusUnderReview :
+        isWorkRejected(status) ? t.home.statusActionRequired : t.home.statusNotSubmitted;
   const workStatusColor =
     isWorkVerified(status) ? colors.success :
       isWorkRejected(status) ? colors.destructive :
@@ -338,12 +345,12 @@ export default function ProfileScreen() {
   const modeHint = !working
     ? t.hiringHint
     : isWorkVerified(status)
-      ? `Taking jobs${approvedTrades ? ` · ${approvedTrades} ${approvedTrades === 1 ? 'trade' : 'trades'}` : ''}`
+      ? t.home.takingJobs(approvedTrades)
       : isWorkPending(status)
-        ? 'Documents under review'
+        ? t.home.documentsUnderReview
         : isWorkRejected(status)
-          ? 'Update your documents to continue'
-          : 'Documents needed before you can go online';
+          ? t.home.updateDocumentsToContinue
+          : t.home.documentsNeeded;
 
   const surfaceBg = isDark ? '#1c1c1e' : '#f1f5f9';
 
@@ -356,7 +363,7 @@ export default function ProfileScreen() {
       <View style={styles.heroWrap}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={effectivePhotoUri ? 'Change your profile picture' : 'Add a profile picture'}
+          accessibilityLabel={effectivePhotoUri ? t.home.changePhotoA11y : t.home.addPhotoA11y}
           accessibilityState={{ busy: isSavingPhoto }}
           testID="profile-photo-button"
           onPress={isSavingPhoto ? undefined : changePhoto}
@@ -401,7 +408,7 @@ export default function ProfileScreen() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={phoneVerified ? 'Phone number verified. Change it' : 'Verify your phone number'}
+          accessibilityLabel={phoneVerified ? t.home.phoneVerifiedA11y : t.home.verifyPhoneA11y}
           testID="profile-phone-row"
           onPress={() => router.push('/verify-number' as Href)}
           hitSlop={4}
@@ -443,7 +450,7 @@ export default function ProfileScreen() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Update profile"
+          accessibilityLabel={t.updateProfile}
           testID="profile-edit-button"
           onPress={() => router.push('/edit-profile')}
           hitSlop={6}
@@ -467,24 +474,24 @@ export default function ProfileScreen() {
         <View style={[styles.technicianProfileCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.technicianProfileHeader}>
             <View style={styles.technicianProfileCopy}>
-              <Text style={[styles.technicianProfileTitle, { color: colors.foreground }]}>Technician profile</Text>
+              <Text style={[styles.technicianProfileTitle, { color: colors.foreground }]}>{t.home.technicianProfile}</Text>
               <Text style={[styles.tradeMeta, { color: colors.mutedForeground }]}>{workStatusLabel}</Text>
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Edit technician profile"
+              accessibilityLabel={t.home.editTechnicianProfileA11y}
               onPress={() => router.push('/profile-edit')}
               style={[styles.technicianEditButton, { borderColor: colors.primary }]}
               testID="edit-technician-profile"
             >
               <Feather name="edit-2" size={13} color={colors.primary} />
-              <Text style={[styles.editText, { color: colors.primary }]}>Edit details</Text>
+              <Text style={[styles.editText, { color: colors.primary }]}>{t.home.editDetails}</Text>
             </Pressable>
           </View>
           {missingApprovalItems.length ? (
             <View style={[styles.approvalNeeds, { backgroundColor: colors.warningMuted }]}>
               <Text style={[styles.approvalNeedsTitle, { color: colors.foreground }]}>
-                Still needed for approval
+                {t.home.stillNeededForApproval}
               </Text>
               {missingApprovalItems.map((item) => (
                 <Text key={item.key} style={[styles.tradeMeta, { color: colors.foreground }]}>
@@ -494,7 +501,7 @@ export default function ProfileScreen() {
             </View>
           ) : verificationChecklist?.complete ? (
             <Text style={[styles.tradeMeta, { color: colors.success }]}>
-              Required approval documents are complete.
+              {t.home.approvalDocsComplete}
             </Text>
           ) : null}
           {applicationError ? (
@@ -533,8 +540,8 @@ export default function ProfileScreen() {
         <View style={styles.statRow}>
           <Stat value={String(mine.length + done.length)} label={mine.length + done.length === 1 ? t.jobTakenSingular : t.jobsTakenPlural} />
           {/* The currency sits in the label so the figure stays on one line in the small tile. */}
-          <Stat value={Math.round(earnings).toLocaleString('en-US')} label={t.earnedRwf} />
-          <Stat value={profile ? `${profile.yearsExperience}y` : '—'} label={t.experience} />
+          <Stat value={formatCompactAmount(earnings)} label={t.earnedRwf} />
+          <Stat value={profile ? t.home.yearsShort(profile.yearsExperience) : '—'} label={t.experience} />
         </View>
       ) : (
         <View style={styles.statRow}>
@@ -546,7 +553,7 @@ export default function ProfileScreen() {
 
       {profile ? (
         <>
-          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Your trades</Text>
+          <Text style={[styles.sectionTitle, { color: colors.foreground }]}>{t.home.yourTrades}</Text>
           {profile?.serviceExperiences && profile.serviceExperiences.length > 0 ? (
             profile.serviceExperiences.map((exp, index) => {
               // Each service carries its own review status from the API.
@@ -561,7 +568,7 @@ export default function ProfileScreen() {
               const tagBg = isApproved ? colors.successMuted : isRejected ? colors.destructiveMuted : colors.warningMuted;
               const tagColor = isApproved ? colors.success : isRejected ? colors.destructive : colors.warning;
               const iconName = isApproved ? 'check-circle' : isRejected ? 'alert-circle' : 'clock';
-              const statusLabel = isApproved ? 'Approved' : isRejected ? 'Not approved' : 'Under review';
+              const statusLabel = isApproved ? t.home.approved : isRejected ? t.home.notApproved : t.home.statusUnderReview;
 
               return (
                 <View key={`${exp.trade}-${index}`} style={[styles.tradeCard, { backgroundColor: colors.card, borderColor: colors.border, marginBottom: 10 }]}>
@@ -573,16 +580,16 @@ export default function ProfileScreen() {
                     </View>
                   </View>
                   <Text style={[styles.tradeMeta, { color: colors.mutedForeground }]}>
-                    {exp.yearsOfExperience} {exp.yearsOfExperience === 1 ? 'year' : 'years'} experience
+                    {t.home.yearsExperience(exp.yearsOfExperience)}
                   </Text>
                   {exp.reviewNote ? (
                     <Text style={[styles.tradeMeta, { color: colors.destructive, marginTop: 4 }]}>
-                      Reason: {exp.reviewNote}
+                      {t.home.reviewReason(exp.reviewNote)}
                     </Text>
                   ) : null}
                   {manage && !isRejected ? (
                     <Text style={[styles.tradeMeta, { color: colors.mutedForeground }]}>
-                      No {name} jobs until TapFundi approves it.
+                      {t.home.noJobsUntilApproved(name)}
                     </Text>
                   ) : null}
                   {manage ? (
@@ -597,7 +604,7 @@ export default function ProfileScreen() {
                         >
                           <Feather name="refresh-cw" size={13} color={colors.primaryForeground} />
                           <Text style={[styles.serviceActionText, { color: colors.primaryForeground }]}>
-                            Send again
+                            {t.home.sendAgain}
                           </Text>
                         </Pressable>
                       ) : null}
@@ -609,7 +616,7 @@ export default function ProfileScreen() {
                         testID={`service-withdraw-${index}`}
                       >
                         <Feather name="x" size={13} color={colors.foreground} />
-                        <Text style={[styles.serviceActionText, { color: colors.foreground }]}>Withdraw</Text>
+                        <Text style={[styles.serviceActionText, { color: colors.foreground }]}>{t.home.withdraw}</Text>
                       </Pressable>
                     </View>
                   ) : null}
@@ -619,7 +626,7 @@ export default function ProfileScreen() {
           ) : (
             <View style={[styles.tradeCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <View style={styles.tradeTop}>
-                <Text style={[styles.tradeName, { color: colors.foreground }]}>Not chosen yet</Text>
+                <Text style={[styles.tradeName, { color: colors.foreground }]}>{t.home.notChosenYet}</Text>
                 <View style={[styles.statusTag, { backgroundColor: status === 'verified' ? colors.successMuted : status === 'rejected' ? colors.destructiveMuted : colors.warningMuted }]}>
                   <Feather
                     name={status === 'verified' ? 'check-circle' : status === 'rejected' ? 'alert-circle' : 'clock'}
@@ -632,7 +639,7 @@ export default function ProfileScreen() {
                 </View>
               </View>
               <Text style={[styles.tradeMeta, { color: colors.mutedForeground }]}>
-                Submit your ID and a certificate to start taking jobs.
+                {t.home.submitIdToStart}
               </Text>
             </View>
           )}
@@ -652,9 +659,9 @@ export default function ProfileScreen() {
             >
               <Feather name="plus-circle" size={18} color={colors.primary} />
               <View style={{ flex: 1 }}>
-                <Text style={[styles.addServiceTitle, { color: colors.primary }]}>Add a service</Text>
+                <Text style={[styles.addServiceTitle, { color: colors.primary }]}>{t.home.addService}</Text>
                 <Text style={[styles.tradeMeta, { color: colors.mutedForeground }]}>
-                  Offer another trade. TapFundi reviews it on its own.
+                  {t.home.addServiceHint}
                 </Text>
               </View>
               <Feather name="chevron-right" size={18} color={colors.primary} />
@@ -663,7 +670,7 @@ export default function ProfileScreen() {
 
           {company ? (
             <>
-              <Text style={[styles.sectionTitle, { color: colors.foreground }]}>Your company</Text>
+              <Text style={[styles.sectionTitle, { color: colors.foreground }]}>{t.home.yourCompany}</Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${company.name}, ${COMPANY_STATUS[company.verificationStatus].label}`}
@@ -705,7 +712,7 @@ export default function ProfileScreen() {
       <View style={[styles.linkCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          accessibilityLabel={isDark ? t.home.switchToLightA11y : t.home.switchToDarkA11y}
           testID="profile-theme-toggle"
           onPress={() => void toggleTheme()}
           style={({ pressed }) => [styles.linkRow, { opacity: pressed ? 0.65 : 1 }]}
@@ -724,16 +731,9 @@ export default function ProfileScreen() {
 
       <Text style={[styles.sectionTitle, { color: colors.foreground }]}>{t.accountSection}</Text>
       <View style={[styles.linkCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        {LINKS.map((link, index) => {
+        {links.map((link, index) => {
           const available = !!link.href;
-          const localizedLabel =
-            link.href === '/activity' ? t.myServicesTitle :
-            link.href === '/payments' ? t.payments :
-            link.href === '/notifications' ? t.notifications :
-            link.href === '/saved-locations' ? t.savedLocations :
-            link.href === '/help' ? t.helpAndSupport :
-            link.href === '/settings' ? t.settings :
-            link.label;
+          const localizedLabel = link.text(t);
           const row = (
             <>
               <Ionicons name={link.icon} size={20} color={available ? colors.primary : colors.mutedForeground} />
@@ -747,7 +747,7 @@ export default function ProfileScreen() {
               )}
             </>
           );
-          const border = index < LINKS.length - 1 ? { borderBottomColor: colors.border, borderBottomWidth: 1 } : null;
+          const border = index < links.length - 1 ? { borderBottomColor: colors.border, borderBottomWidth: 1 } : null;
 
           // Rows without a destination stay visibly inert rather than silently doing nothing.
           if (!available) {
@@ -761,7 +761,7 @@ export default function ProfileScreen() {
             <Pressable
               key={link.label}
               accessibilityRole="button"
-              accessibilityLabel={link.label}
+              accessibilityLabel={localizedLabel}
               testID={`profile-${link.label}`}
               onPress={() => router.push(link.href!)}
               style={({ pressed }) => [styles.linkRow, border, { opacity: pressed ? 0.65 : 1 }]}
@@ -811,9 +811,9 @@ export default function ProfileScreen() {
 
       <ConfirmDialog
         visible={Boolean(withdrawing)}
-        title={`Withdraw ${withdrawing?.name ?? 'this service'}?`}
-        message="It leaves the review queue. You can add it again later."
-        confirmLabel="Withdraw"
+        title={t.home.withdrawTitle(withdrawing?.name ?? t.home.thisService)}
+        message={t.home.withdrawMessage}
+        confirmLabel={t.home.withdraw}
         busy={Boolean(withdrawing && serviceBusy === withdrawing.id)}
         onConfirm={() => {
           if (!withdrawing) return;
@@ -824,18 +824,18 @@ export default function ProfileScreen() {
       />
       <ConfirmDialog
         visible={pendingAction === 'signOut'}
-        title="Log out?"
-        message={actionError || `To log back in, use ${formatPhone(account.phone)} and the code we send to it.`}
-        confirmLabel="Log out"
+        title={t.home.logOutTitle}
+        message={actionError || t.home.logOutMessage(formatPhone(account.phone))}
+        confirmLabel={t.logOut}
         busy={isBusy}
         onConfirm={confirm}
         onCancel={() => setPendingAction(null)}
       />
       <ConfirmDialog
         visible={pendingAction === 'delete'}
-        title="Delete your account?"
-        message={actionError || 'This permanently deletes your TapFundi account and local requests, invoices and ratings. It cannot be undone.'}
-        confirmLabel="Delete account"
+        title={t.home.deleteTitle}
+        message={actionError || t.home.deleteMessage}
+        confirmLabel={t.deleteAccount}
         destructive
         busy={isBusy}
         onConfirm={confirm}

@@ -2,7 +2,7 @@ import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Share, StyleSheet, Text, View } from 'react-native';
-import { additionalSubtotal, balanceDue, formatBookingFee, formatMoney, getServiceBookingFee, quoteSubtotal, repairTotal, type Job } from '@/constants/jobs';
+import { additionalSubtotal, balanceDue, formatBookingFee, formatMoney, getServiceBookingFee, quoteSubtotal, repairTotal, settlementMethodLabel, type Job } from '@/constants/jobs';
 import { formatPhone } from '@/constants/auth';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -12,11 +12,14 @@ import { StageScreen } from '@/components/ui/StageScreen';
 import { useProfile } from '@/context/ProfileContext';
 import { useFundi } from '@/context/FundiContext';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
+import { localeTag, tr } from '@/i18n';
 
 /** Spec 18 — the digital invoice for a settled job. */
 export default function InvoiceScreen() {
   const colors = useColors();
   const router = useRouter();
+  const { t, language } = useLanguage();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { getJob } = useFundi();
   const { profile: account } = useProfile();
@@ -27,11 +30,11 @@ export default function InvoiceScreen() {
   if (!job) {
     return (
       <StageScreen
-        title="Invoice not found"
+        title={t.job.invoice.notFound}
         onBack={() => router.replace('/activity')}
-        footer={<Button label="Back to my services" onPress={() => router.replace('/activity')} testID="invoice-missing-back" />}
+        footer={<Button label={t.job.backToMyServices} onPress={() => router.replace('/activity')} testID="invoice-missing-back" />}
       >
-        <EmptyState icon="file-text" title="This invoice is not available" text="The job is no longer on this device." />
+        <EmptyState icon="file-text" title={t.job.invoice.notAvailable} text={t.job.invoice.noLongerOnDevice} />
       </StageScreen>
     );
   }
@@ -45,12 +48,12 @@ export default function InvoiceScreen() {
 
   return (
     <StageScreen
-      eyebrow="INVOICE"
+      eyebrow={t.job.invoice.eyebrow}
       title={job.reference}
       onBack={() => (router.canGoBack() ? router.back() : router.replace('/activity'))}
       footer={
         <Button
-          label="Share receipt"
+          label={t.job.invoice.shareReceipt}
           icon="share-outline"
           onPress={() => Share.share({ message: receiptText(job, customer) }).catch(() => undefined)}
           testID="invoice-share-button"
@@ -61,30 +64,30 @@ export default function InvoiceScreen() {
         <Text style={[styles.brand, { color: colors.primaryForeground }]}>TapFundi</Text>
         <View style={[styles.paidBadge, { backgroundColor: colors.primaryForeground }]}>
           <Ionicons name="checkmark-circle" size={14} color={colors.success} />
-          <Text style={[styles.paidText, { color: colors.primary }]}>PAID</Text>
+          <Text style={[styles.paidText, { color: colors.primary }]}>{t.job.invoice.paid}</Text>
         </View>
       </View>
 
-      <SectionCard title="Job">
-        <MoneyRow label="Job ID" value={job.reference} />
-        <MoneyRow label="Service" value={job.service} />
-        <MoneyRow label="Date" value={issued.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} />
-        <MoneyRow label="Time" value={issued.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} />
-        <MoneyRow label="Location" value={job.locationLabel} />
+      <SectionCard title={t.job.invoice.job}>
+        <MoneyRow label={t.job.jobId} value={job.reference} />
+        <MoneyRow label={t.job.service} value={job.service} />
+        <MoneyRow label={t.job.invoice.date} value={issued.toLocaleDateString(localeTag(language), { month: 'short', day: 'numeric', year: 'numeric' })} />
+        <MoneyRow label={t.job.invoice.time} value={issued.toLocaleTimeString(localeTag(language), { hour: 'numeric', minute: '2-digit' })} />
+        <MoneyRow label={t.job.location} value={job.locationLabel} />
       </SectionCard>
 
-      <SectionCard title="Parties">
-        <MoneyRow label="Customer" value={customer} hint={customerPhone} />
-        <MoneyRow label="Technician" value={job.technician?.name ?? '—'} hint={job.technician?.skill} />
+      <SectionCard title={t.job.invoice.parties}>
+        <MoneyRow label={t.job.invoice.customer} value={customer} hint={customerPhone} />
+        <MoneyRow label={t.job.technician} value={job.technician?.name ?? '—'} hint={job.technician?.skill} />
       </SectionCard>
 
       {job.quote ? (
         <>
-          <SectionCard title="Diagnosis">
+          <SectionCard title={t.job.invoice.diagnosis}>
             <Text style={[styles.body, { color: colors.foreground }]}>{job.quote.diagnosis}</Text>
           </SectionCard>
 
-          <SectionCard title="Parts">
+          <SectionCard title={t.job.parts}>
             {job.quote.parts.map((line) => (
               <MoneyRow
                 key={line.label}
@@ -98,28 +101,28 @@ export default function InvoiceScreen() {
                   <MoneyRow
                     key={line.label}
                     label={line.label}
-                    hint="Approved extra work"
+                    hint={t.job.invoice.approvedExtra}
                     value={formatMoney(line.quantity * line.unitPrice)}
                   />
                 ))
               : null}
             <View style={[styles.divider, { backgroundColor: colors.border }]} />
-            <MoneyRow label="Parts" value={formatMoney(partsTotal)} />
-            <MoneyRow label="Labour" value={formatMoney(labourTotal)} />
+            <MoneyRow label={t.job.parts} value={formatMoney(partsTotal)} />
+            <MoneyRow label={t.job.labour} value={formatMoney(labourTotal)} />
           </SectionCard>
         </>
       ) : null}
 
-      <SectionCard title="Payment">
-        <MoneyRow label="Repair amount" value={formatMoney(repairTotal(job))} />
-        <MoneyRow label="Service Booking Fee" value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} hint="Paid via TapFundi" credit />
+      <SectionCard title={t.job.invoice.payment}>
+        <MoneyRow label={t.job.invoice.repairAmount} value={formatMoney(repairTotal(job))} />
+        <MoneyRow label={t.job.serviceBookingFee} value={formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service))} hint={t.job.invoice.paidViaFundi} credit />
         <View style={[styles.divider, { backgroundColor: colors.border }]} />
-        <MoneyRow label="Balance settled" value={formatMoney(balanceDue(job))} strong />
-        <MoneyRow label="Settlement method" value={job.settlementMethod ?? '—'} />
+        <MoneyRow label={t.job.invoice.balanceSettled} value={formatMoney(balanceDue(job))} strong />
+        <MoneyRow label={t.job.invoice.settlementMethod} value={settlementMethodLabel(job.settlementMethod)} />
       </SectionCard>
 
       <SectionCard emphasis>
-        <Text style={[styles.totalLabel, { color: colors.primaryForeground }]}>TOTAL PAID</Text>
+        <Text style={[styles.totalLabel, { color: colors.primaryForeground }]}>{t.job.invoice.totalPaid}</Text>
         <Text style={[styles.total, { color: colors.primaryForeground }]}>
           {formatMoney(repairTotal(job) > 0 ? repairTotal(job) : (job.bookingFee?.amount ?? getServiceBookingFee(job.service)))}
         </Text>
@@ -130,20 +133,22 @@ export default function InvoiceScreen() {
 
 /** Plain-text receipt used by the share sheet. */
 function receiptText(job: Job, customer: string): string {
+  const t = tr().job;
+  const line = t.invoice.receiptLine;
   const bookingFeeStr = formatBookingFee(job.bookingFee?.amount ?? getServiceBookingFee(job.service));
   const lines = [
-    `TAPFUNDI RECEIPT — ${job.reference}`,
-    `Service: ${job.service}`,
-    `Technician: ${job.technician?.name ?? '—'}`,
-    `Customer: ${customer}`,
-    `Location: ${job.locationLabel}`,
+    t.invoice.receiptTitle(job.reference),
+    line(t.service, job.service),
+    line(t.technician, job.technician?.name ?? '—'),
+    line(t.invoice.customer, customer),
+    line(t.location, job.locationLabel),
     '',
-    job.quote ? `Diagnosis: ${job.quote.diagnosis}` : '',
-    job.quote ? `Repair total: ${formatMoney(quoteSubtotal(job.quote))}` : '',
-    `Service Booking Fee paid: ${bookingFeeStr}`,
-    `Balance settled: ${formatMoney(balanceDue(job))} (${job.settlementMethod ?? '—'})`,
+    job.quote ? line(t.invoice.diagnosis, job.quote.diagnosis) : '',
+    job.quote ? line(t.repairTotal, formatMoney(quoteSubtotal(job.quote))) : '',
+    line(t.invoice.bookingFeePaid, bookingFeeStr),
+    line(t.invoice.balanceSettled, `${formatMoney(balanceDue(job))} (${settlementMethodLabel(job.settlementMethod)})`),
     '',
-    'Status: PAID',
+    t.invoice.statusPaid,
   ];
   return lines.filter(Boolean).join('\n');
 }

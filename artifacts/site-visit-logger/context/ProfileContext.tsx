@@ -6,6 +6,7 @@ import { profileKey } from '@/constants/storage';
 import { type Account, useAuth } from '@/context/AuthContext';
 import { deleteMyAvatar, resolveServerAssetUrl, uploadMyAvatar } from '@/lib/auth-api';
 import { setHapticsEnabled } from '@/lib/haptics';
+import { tr } from '@/i18n';
 
 /** What the customer changed on this device. Anything missing falls back to the server's account. */
 type LocalProfile = {
@@ -53,13 +54,13 @@ function parse(raw: string | null): LocalProfile {
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const { account } = useAuth();
   const [local, setLocal] = useState<LocalProfile>({});
-  const phone = account?.phone ?? null;
+  const storageIdentity = account ? account.phone || account.id : null;
 
   useEffect(() => {
     let mounted = true;
     setLocal({});
-    if (!phone) return;
-    AsyncStorage.getItem(profileKey(phone))
+    if (!storageIdentity) return;
+    AsyncStorage.getItem(profileKey(storageIdentity))
       .then((raw) => {
         if (mounted) setLocal(parse(raw));
       })
@@ -67,17 +68,17 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     return () => {
       mounted = false;
     };
-  }, [phone]);
+  }, [storageIdentity]);
 
   /** Writes to disk first, so a failure leaves the screen as it was. */
   const write = useCallback(
     async (change: (current: LocalProfile) => LocalProfile) => {
-      if (!phone) throw new Error('Log in again to change your profile.');
+      if (!storageIdentity) throw new Error(tr().home.logInAgainToChange);
       const next = change(local);
-      await AsyncStorage.setItem(profileKey(phone), JSON.stringify(next));
+      await AsyncStorage.setItem(profileKey(storageIdentity), JSON.stringify(next));
       setLocal(next);
     },
-    [local, phone],
+    [local, storageIdentity],
   );
 
   const preferences = useMemo<Preferences>(() => ({ ...DEFAULT_PREFERENCES, ...local.preferences }), [local.preferences]);
@@ -89,9 +90,9 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const updateProfile = useCallback(
     async (changes: ProfileChanges) => {
       const name = normaliseName(changes.name);
-      if (!name) throw new Error('Enter your full name, first and last.');
+      if (!name) throw new Error(tr().home.profileNameRequired);
       const location = changes.location.trim().replace(/\s+/g, ' ');
-      if (location.length < 2) throw new Error('Enter the area you usually need services in.');
+      if (location.length < 2) throw new Error(tr().home.profileAreaRequired);
 
       let persistedPhotoUri = changes.photoUri;
       const isLocalFile =

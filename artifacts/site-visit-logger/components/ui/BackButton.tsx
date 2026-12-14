@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleSheet } from 'react-native';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 
 type Props = {
@@ -12,12 +13,13 @@ type Props = {
 };
 
 /** The one back arrow: a 44pt target, so it is easy to hit on any phone. */
-export function BackButton({ onPress, testID, accessibilityLabel = 'Go back', color }: Props) {
+export function BackButton({ onPress, testID, accessibilityLabel, color }: Props) {
   const colors = useColors();
+  const { t } = useLanguage();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={accessibilityLabel ?? t.common.goBack}
       testID={testID}
       onPress={onPress}
       hitSlop={6}

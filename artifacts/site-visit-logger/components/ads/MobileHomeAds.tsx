@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Animated, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { fundiApi } from '@/services/fundi-api';
 import { useColors } from '@/hooks/useColors';
+import { useLanguage } from '@/context/LanguageContext';
 
 type MobileHomeAd = {
   id: string;
@@ -35,6 +36,7 @@ function absoluteImageUrl(imageUrl: string | null): string | null {
 
 export function MobileHomeAds() {
   const colors = useColors();
+  const { t } = useLanguage();
   const [ads, setAds] = useState<MobileHomeAd[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const enterProgress = useRef(new Animated.Value(0)).current;
@@ -96,8 +98,8 @@ export function MobileHomeAds() {
     } catch (error) {
       console.error('Could not open mobile ad destination.', error);
       Alert.alert(
-        'Could not open this promotion',
-        error instanceof Error ? error.message : 'Try again later.',
+        t.home.couldNotOpenPromotion,
+        error instanceof Error ? error.message : t.home.tryAgainLater,
       );
     }
   };
@@ -122,7 +124,7 @@ export function MobileHomeAds() {
       />
       <View style={styles.adContent}>
         <View style={styles.copy}>
-          <Text style={styles.sponsored}>SPONSORED · {ad.badge.replace(/_/gu, ' ')}</Text>
+          <Text style={styles.sponsored}>{t.home.sponsored} · {ad.badge.replace(/_/gu, ' ')}</Text>
           <Text style={styles.title} numberOfLines={2}>{ad.title}</Text>
           <Text style={styles.description} numberOfLines={2}>{ad.description}</Text>
           {ad.targetUrl && ad.callToAction ? (
@@ -151,12 +153,12 @@ export function MobileHomeAds() {
   };
 
   return (
-    <View accessibilityLabel="Sponsored promotions" style={styles.container}>
+    <View accessibilityLabel={t.home.sponsoredPromotions} style={styles.container}>
       <Animated.View style={[styles.animated, animatedStyle]}>
         {ad.targetUrl ? (
           <Pressable
             accessibilityRole="link"
-            accessibilityLabel={`${ad.title}. ${ad.callToAction ?? 'Learn more'}`}
+            accessibilityLabel={`${ad.title}. ${ad.callToAction ?? t.home.learnMore}`}
             testID={`mobile-home-ad-${ad.id}`}
             onPress={() => void openAd()}
             style={({ pressed }) => [styles.card, { opacity: pressed ? 0.88 : 1 }]}
@@ -170,7 +172,7 @@ export function MobileHomeAds() {
         )}
       </Animated.View>
       {ads.length > 1 ? (
-        <View style={styles.pagination} accessibilityLabel={`Ad ${activeIndex + 1} of ${ads.length}`}>
+        <View style={styles.pagination} accessibilityLabel={t.home.adPosition(activeIndex + 1, ads.length)}>
           {ads.map((item, index) => (
             <View
               key={item.id}

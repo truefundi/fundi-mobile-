@@ -11,6 +11,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import { vibrate } from '@/lib/haptics';
 
@@ -27,7 +28,7 @@ export interface SosButtonProps {
   animatedPulse?: boolean;
   /** Additional container styling. */
   style?: StyleProp<ViewStyle>;
-  /** Accessibility label for screen readers. Defaults to 'Emergency SOS'. */
+  /** Accessibility label for screen readers. Defaults to the translated 'Emergency SOS'. */
   accessibilityLabel?: string;
   /** Test identifier. */
   testID?: string;
@@ -39,10 +40,11 @@ export function SosButton({
   innerSize,
   animatedPulse = true,
   style,
-  accessibilityLabel = 'Emergency SOS',
+  accessibilityLabel,
   testID = 'sos-fab-button',
 }: SosButtonProps) {
   const colors = useColors();
+  const { t } = useLanguage();
   const router = useRouter();
 
   // Radar wave animations
@@ -133,7 +135,7 @@ export function SosButton({
       {/* Main Interactive Button */}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
+        accessibilityLabel={accessibilityLabel ?? t.common.emergencySos}
         testID={testID}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}

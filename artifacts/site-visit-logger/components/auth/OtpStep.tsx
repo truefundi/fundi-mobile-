@@ -7,12 +7,14 @@ import { BackButton } from '@/components/ui/BackButton';
 import { Button } from '@/components/ui/Button';
 import { PageHeading } from '@/components/ui/PageHeading';
 import { useAuth, type Verification } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import { useCountdown } from '@/hooks/useCountdown';
 
 /** The last step of registration: the OTP sent by the API to the account phone. */
 export function OtpStep({ verification }: { verification: Verification }) {
   const colors = useColors();
+  const { t } = useLanguage();
   const { verifyCode, resendCode, cancelVerification } = useAuth();
   const input = useRef<TextInputInstance>(null);
   const [code, setCode] = useState('');
@@ -31,7 +33,7 @@ export function OtpStep({ verification }: { verification: Verification }) {
       await verifyCode(entered);
       await notify('success');
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'We could not check that code. Try again.');
+      setError(problem instanceof Error ? problem.message : t.common.codeCheckFailed);
       setCode('');
       await notify('error');
       input.current?.focus();
@@ -47,7 +49,7 @@ export function OtpStep({ verification }: { verification: Verification }) {
     try {
       await resendCode();
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'We could not send a new code. Try again.');
+      setError(problem instanceof Error ? problem.message : t.common.newCodeFailed);
     } finally {
       setIsResending(false);
     }
@@ -58,9 +60,9 @@ export function OtpStep({ verification }: { verification: Verification }) {
       <BackButton onPress={cancelVerification} testID="verify-back-button" />
 
       <PageHeading
-        eyebrow={verification.intent === 'login' ? 'Welcome back' : 'Step 2 of 2'}
-        title={verification.intent === 'login' ? 'Confirm it is you' : 'Verify your number'}
-        subtitle={`Enter the ${OTP_LENGTH}-digit code we sent to`}
+        eyebrow={verification.intent === 'login' ? t.common.welcomeBack : t.common.stepOf(2, 2)}
+        title={verification.intent === 'login' ? t.common.confirmItsYou : t.common.verifyYourNumber}
+        subtitle={t.common.enterCodeSentTo(OTP_LENGTH)}
         style={styles.heading}
       />
       <Text style={[styles.phone, { color: colors.foreground }]}>{formatPhone(verification.phone)}</Text>
@@ -73,15 +75,15 @@ export function OtpStep({ verification }: { verification: Verification }) {
             { backgroundColor: colors.warningMuted, borderColor: colors.warning },
           ]}
         >
-          <Text style={[styles.developmentOtpLabel, { color: colors.mutedForeground }]}>DEVELOPMENT CODE</Text>
+          <Text style={[styles.developmentOtpLabel, { color: colors.mutedForeground }]}>{t.common.developmentCode}</Text>
           <Text selectable style={[styles.developmentOtpCode, { color: colors.foreground }]}>{verification.developmentOtp}</Text>
-          <Text style={[styles.developmentOtpHint, { color: colors.mutedForeground }]}>Use this code to complete verification. It is only returned by the development API.</Text>
+          <Text style={[styles.developmentOtpHint, { color: colors.mutedForeground }]}>{t.common.developmentCodeHint}</Text>
         </View>
       ) : null}
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Enter the ${OTP_LENGTH} digit code`}
+        accessibilityLabel={t.common.enterCodeDigits(OTP_LENGTH)}
         onPress={() => input.current?.focus()}
         style={styles.cellRow}
       >
@@ -105,7 +107,7 @@ export function OtpStep({ verification }: { verification: Verification }) {
         })}
         <AppTextInput
           ref={input}
-          accessibilityLabel="Verification code"
+          accessibilityLabel={t.common.verificationCode}
           testID="otp-input"
           value={code}
           onChangeText={(value) => {
@@ -127,7 +129,7 @@ export function OtpStep({ verification }: { verification: Verification }) {
       {error ? <Text testID="otp-error" style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
 
       <Button
-        label="Verify"
+        label={t.verify}
         onPress={() => submit(code)}
         disabled={code.length !== OTP_LENGTH}
         loading={isVerifying}
@@ -137,17 +139,17 @@ export function OtpStep({ verification }: { verification: Verification }) {
 
       <View style={styles.resendRow}>
         {canResend ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Send a new code" testID="resend-code-button" onPress={resend} disabled={isResending} hitSlop={10}>
-            <Text style={[styles.resendAction, { color: colors.primary }]}>{isResending ? 'Sending…' : 'Send a new code'}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t.common.sendNewCode} testID="resend-code-button" onPress={resend} disabled={isResending} hitSlop={10}>
+            <Text style={[styles.resendAction, { color: colors.primary }]}>{isResending ? t.common.sending : t.common.sendNewCode}</Text>
           </Pressable>
         ) : (
-          <Text style={[styles.resendWait, { color: colors.mutedForeground }]}>You can ask for a new code in {remainingSeconds}s</Text>
+          <Text style={[styles.resendWait, { color: colors.mutedForeground }]}>{t.common.newCodeIn(remainingSeconds)}</Text>
         )}
       </View>
 
-      <Pressable accessibilityRole="button" accessibilityLabel="Use another number" testID="use-another-number-button" onPress={cancelVerification} hitSlop={8} style={styles.changeRow}>
-        <Text style={[styles.changeText, { color: colors.mutedForeground }]}>Wrong number? </Text>
-        <Text style={[styles.changeAction, { color: colors.primary }]}>Use another one</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={t.common.useAnotherNumber} testID="use-another-number-button" onPress={cancelVerification} hitSlop={8} style={styles.changeRow}>
+        <Text style={[styles.changeText, { color: colors.mutedForeground }]}>{t.common.wrongNumber} </Text>
+        <Text style={[styles.changeAction, { color: colors.primary }]}>{t.common.useAnotherOne}</Text>
       </Pressable>
 
     </View>
