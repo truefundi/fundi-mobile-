@@ -44,6 +44,11 @@ export function profileKey(accountKey: string): string {
   return `@fundi/profile/${accountKey}`;
 }
 
+/** An unsent technician application. Keyed by account ID, as the form itself can change the phone. */
+export function applicationDraftKey(accountId: string): string {
+  return `@fundi/application-draft/${accountId}`;
+}
+
 /** A technician's own job list on this device. */
 export function techJobsKey(phone: string): string {
   return `@fundi/technician-jobs/${phone}`;

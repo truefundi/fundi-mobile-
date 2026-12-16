@@ -53,6 +53,21 @@ function storeWebAttachment(id: string, blob: Blob): Promise<void> {
   );
 }
 
+/** Removes attachments stored in the browser; other addresses are ignored. */
+export async function deleteWebRequestMedia(uris: string[]): Promise<void> {
+  const ids = uris.filter((uri) => uri.startsWith(WEB_MEDIA_PREFIX)).map((uri) => uri.slice(WEB_MEDIA_PREFIX.length));
+  if (!ids.length) return;
+  const database = await openWebMediaDatabase();
+  await new Promise<void>((resolve) => {
+    const transaction = database.transaction(WEB_STORE, 'readwrite');
+    ids.forEach((id) => transaction.objectStore(WEB_STORE).delete(id));
+    transaction.oncomplete = transaction.onerror = transaction.onabort = () => {
+      database.close();
+      resolve();
+    };
+  });
+}
+
 export async function persistRequestMedia(media: RequestMediaInput[]): Promise<string[]> {
   return Promise.all(
     media.map(async (item) => {
