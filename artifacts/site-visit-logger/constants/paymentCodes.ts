@@ -1,26 +1,29 @@
 import type { CustomerPaymentMethod, PaymentClaimMethod } from '@/lib/payments-api';
 
+/** A checkout payment method as administrators set it up in the portal. */
 export type PaymentCodeOption = {
   method: PaymentClaimMethod;
   title: string;
   code: string | null;
+  /** A USSD code the phone can dial for this payment. */
   dial: string | null;
-  steps: string;
+  /** How to pay, in the administrators' own words. */
+  instructions: string | null;
 };
+
+function dialCode(method: string, code: string | null): string | null {
+  const compact = code?.replace(/\s/g, '') ?? '';
+  if (/^\*[\d*]+#$/.test(compact)) return compact;
+  return method === 'MTN' && /^\d+$/.test(compact) ? `*182*8*1*${compact}#` : null;
+}
 
 export function toPaymentCodeOption(method: CustomerPaymentMethod): PaymentCodeOption {
   const code = method.paymentCode?.trim() || null;
-  const defaultSteps =
-    method.code === 'MTN'
-      ? 'Dial *182*8*1*, enter the merchant code, then confirm the amount with your PIN.'
-      : method.code === 'AIRTEL'
-        ? 'Open Airtel Money, choose Pay merchant, enter the code and amount, then confirm with your PIN.'
-        : 'Follow these instructions, then enter the phone number or transaction reference for your payment.';
   return {
     method: method.code,
     title: method.name,
     code,
-    dial: method.code === 'MTN' && code ? `*182*8*1*${code}#` : null,
-    steps: method.instructions?.trim() || defaultSteps,
+    dial: dialCode(method.code, code),
+    instructions: method.instructions?.trim() || null,
   };
 }

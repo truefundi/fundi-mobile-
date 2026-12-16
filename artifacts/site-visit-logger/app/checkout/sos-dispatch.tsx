@@ -432,13 +432,15 @@ export default function SosDispatchScreen() {
         serviceName,
         params.categoryId || activeJob?.serviceCategoryId,
       );
-      await paymentClaim.submit({
+      const sent = await paymentClaim.submit({
         serviceCategoryId,
         requestType: 'SOS',
         amount: dispatchFee,
         paymentMethod: payMethod,
         paymentNumber: payer,
       });
+      // Refused, perhaps because the method was just switched off: show what is on offer now.
+      if (!sent) void paymentMethods.reload();
     } catch (err) {
       setSosError(err instanceof Error ? err.message : pay.reportFailed);
     }
@@ -711,6 +713,7 @@ export default function SosDispatchScreen() {
               {paymentClaim.claim ? (
                 <ClaimStatus
                   claim={paymentClaim.claim}
+                  options={paymentMethods.methods}
                   checking={paymentClaim.checking}
                   onCheck={() => void paymentClaim.refresh()}
                   onRetry={() => {
