@@ -8,7 +8,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { BackButton } from '@/components/ui/BackButton';
 import { PageHeading } from '@/components/ui/PageHeading';
 import { reviewsLabel, type MarketplaceTechnician } from '@/constants/technicians';
-import { fetchPublicTechnicians } from '@/lib/technicians-api';
+import { fetchAllPublicTechnicians } from '@/lib/technicians-api';
 import {
   previewMatchingTechnicians,
   previewMatchingTechniciansByLocationName,
@@ -40,6 +40,28 @@ const SORTS: Array<{ key: SortKey; icon: keyof typeof Ionicons.glyphMap }> = [
 
 const FILTERS: Array<{ key: FilterKey }> = [{ key: 'near' }, { key: 'rated' }, { key: 'experienced' }];
 
+/** A card built from the matching answer alone, which has no ratings or finished jobs. */
+function technicianFromMatch(match: MatchingTechnicianItem, fallbackService: string): MarketplaceTechnician {
+  const services = match.serviceExperiences
+    .map((row) => row.category?.name ?? row.customName ?? '')
+    .filter(Boolean);
+  return {
+    id: match.technicianId,
+    name: match.fullName,
+    service: services[0] ?? fallbackService,
+    services,
+    rating: null,
+    reviewsCount: 0,
+    jobsCompleted: 0,
+    etaMinutes: 0,
+    yearsExperience: match.yearsOfExperience,
+    location: undefined,
+    isAvailable: true,
+    phoneNumber: '',
+    avatarUrl: match.profilePictureUrl ?? undefined,
+  };
+}
+
 export default function SelectTechnicianScreen() {
   const colors = useColors();
   const { t } = useLanguage();
@@ -49,6 +71,7 @@ export default function SelectTechnicianScreen() {
   const cardBorder = isDark ? '#27272a' : '#e2e8f0';
   const chipBg = isDark ? '#1c1c1e' : '#f1f5f9';
   const chipBorder = isDark ? '#2e2e34' : '#e2e8f0';
+  const noneButtonText = isDark ? colors.primary : colors.primaryForeground;
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const {
@@ -97,7 +120,9 @@ export default function SelectTechnicianScreen() {
   // (right service, within range, online). Ask it for that list so the client can't pick
   // someone the request would never reach.
   const categoryHint = requestJob?.serviceCategoryId || categoryId;
-  const [eligibleIds, setEligibleIds] = useState<Set<string> | null>(null);
+  const [onlineMatches, setOnlineMatches] = useState<MatchingTechnicianItem[] | null>(null);
+  // Bumped by "No technician available" to ask again.
+  const [attempt, setAttempt] = useState(0);
   // Until this answer is in, the list is not known: showing the public list first
   // made cards appear and then vanish once the eligible set arrived.
   const [loadingMatches, setLoadingMatches] = useState(true);
@@ -112,7 +137,7 @@ export default function SelectTechnicianScreen() {
         locationLongitude === undefined &&
         !locationLabel?.trim())
     ) {
-      setEligibleIds(null);
+      setOnlineMatches(null);
       setOfflineMatches([]);
       setLoadingMatches(false);
       return;
@@ -136,7 +161,7 @@ export default function SelectTechnicianScreen() {
       .then((matches) => {
         if (!mounted) return;
         const offline = (match: MatchingTechnicianItem) => match.availabilityStatus === 'OFFLINE';
-        setEligibleIds(new Set(matches.filter((match) => !offline(match)).map((match) => match.technicianId)));
+        setOnlineMatches(matches.filter((match) => !offline(match)));
         setOfflineMatches(matches.filter(offline));
         setCompanies(
           new Map(
@@ -148,7 +173,7 @@ export default function SelectTechnicianScreen() {
         // Fall back to the public list; the chat reports it if routing then fails.
         console.warn('Could not load eligible technicians:', err);
         if (mounted) {
-          setEligibleIds(null);
+          setOnlineMatches(null);
           setOfflineMatches([]);
         }
       })
@@ -158,12 +183,12 @@ export default function SelectTechnicianScreen() {
     return () => {
       mounted = false;
     };
-  }, [service, categoryHint, locationLatitude, locationLongitude, locationLabel]);
+  }, [service, categoryHint, locationLatitude, locationLongitude, locationLabel, attempt]);
 
   useEffect(() => {
     let mounted = true;
     setLoadingTechs(true);
-    fetchPublicTechnicians()
+    fetchAllPublicTechnicians()
       .then((techs) => {
         if (!mounted) return;
         setApiTechnicians(techs);
@@ -177,7 +202,7 @@ export default function SelectTechnicianScreen() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [attempt]);
 
   const technicians = useMemo(() => {
     const requestedService = (service ?? '').toLowerCase().trim();
@@ -208,22 +233,25 @@ export default function SelectTechnicianScreen() {
       return false;
     };
 
-    // Backend-eligible technicians only when the API told us who they are; no loose
-    // fallback that the request could never reach. Otherwise match by service name.
-    const pool = eligibleIds
-      ? apiTechnicians.filter((tech) => eligibleIds.has(tech.id))
+    const distanceTo = (technician: MarketplaceTechnician) =>
+      locationLatitude !== undefined && locationLongitude !== undefined
+        ? distanceMeters({ latitude: locationLatitude, longitude: locationLongitude }, technician.location)
+        : null;
+
+    // Every technician the API matched gets a card; the public list only adds their
+    // ratings and finished jobs. Without that answer, match by service name.
+    const publicById = new Map(apiTechnicians.map((tech) => [tech.id, tech]));
+    const rows = onlineMatches
+      ? onlineMatches.map((match) => {
+          const technician =
+            publicById.get(match.technicianId) ?? technicianFromMatch(match, service ?? tx.technician);
+          return { technician, distance: distanceTo(technician) ?? match.distanceMeters };
+        })
       : (() => {
           const direct = apiTechnicians.filter(matchesService);
-          return direct.length > 0 ? direct : apiTechnicians;
+          const pool = direct.length > 0 ? direct : apiTechnicians;
+          return pool.map((technician) => ({ technician, distance: distanceTo(technician) }));
         })();
-
-    const rows = pool.map((technician) => ({
-      technician,
-      distance:
-        locationLatitude !== undefined && locationLongitude !== undefined
-          ? distanceMeters({ latitude: locationLatitude, longitude: locationLongitude }, technician.location)
-          : null,
-    }));
 
     const filtered = rows.filter(({ technician, distance }) => {
       if (only.near && (distance === null || distance > NEAR_METERS)) return false;
@@ -249,32 +277,15 @@ export default function SelectTechnicianScreen() {
       if (sortBy === 'experience') return b.technician.yearsExperience - a.technician.yearsExperience || byDistance(a, b);
       return byDistance(a, b);
     });
-  }, [apiTechnicians, eligibleIds, only, locationLatitude, locationLongitude, service, sortBy]);
+  }, [apiTechnicians, onlineMatches, only, locationLatitude, locationLongitude, service, sortBy, tx]);
 
   const offlineTechnicians = useMemo(
     () =>
       offlineMatches
-        .map((match) => {
-          const services = match.serviceExperiences
-            .map((row) => row.category?.name ?? row.customName ?? '')
-            .filter(Boolean);
-          const technician: MarketplaceTechnician = {
-            id: match.technicianId,
-            name: match.fullName,
-            service: services[0] ?? service ?? tx.technician,
-            services,
-            rating: null,
-            reviewsCount: 0,
-            jobsCompleted: 0,
-            etaMinutes: 0,
-            yearsExperience: match.yearsOfExperience,
-            location: undefined,
-            isAvailable: true,
-            phoneNumber: '',
-            avatarUrl: match.profilePictureUrl ?? undefined,
-          };
-          return { technician, distance: match.distanceMeters, place: match.publicLocationLabel };
-        })
+        .map((match) => ({
+          technician: technicianFromMatch(match, service ?? tx.technician),
+          distance: match.distanceMeters,
+        }))
         .filter(({ technician, distance }) => {
           if (only.near && (distance === null || distance > NEAR_METERS)) return false;
           if (only.rated) return false; // no ratings shown for these
@@ -282,7 +293,7 @@ export default function SelectTechnicianScreen() {
           return true;
         })
         .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity)),
-    [offlineMatches, only, service],
+    [offlineMatches, only, service, tx],
   );
 
   const loading = loadingTechs || loadingMatches;
@@ -425,6 +436,8 @@ export default function SelectTechnicianScreen() {
       <FlatList
         data={loading ? [] : technicians}
         keyExtractor={(item) => item.technician.id}
+        // Draw every card in one go instead of adding them in batches.
+        initialNumToRender={Math.max(10, technicians.length)}
         contentContainerStyle={styles.content}
         ListHeaderComponent={
           <View style={styles.listHeader}>
@@ -533,19 +546,42 @@ export default function SelectTechnicianScreen() {
           loading ? (
             <SkeletonCards count={3} label={tx.finding} testID="tech-loading" />
           ) : (
-            <View style={{ alignItems: 'center', gap: 10, paddingVertical: 24 }}>
-              <Text style={[styles.emptyText, { color: colors.mutedForeground, paddingVertical: 0 }]}>
-                {activeFilters.length
-                  ? tx.noMatchFilters
-                  : offlineTechnicians.length
-                    ? tx.nobodyOnline
-                    : tx.noneNearby}
-              </Text>
+            <View style={styles.empty}>
               {activeFilters.length ? (
-                <Pressable accessibilityRole="button" onPress={clearFilters} testID="tech-empty-clear">
-                  <Text style={[styles.clearText, { color: colors.primary }]}>{tx.clearFilters}</Text>
-                </Pressable>
-              ) : null}
+                <>
+                  <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>{tx.noMatchFilters}</Text>
+                  <Pressable accessibilityRole="button" onPress={clearFilters} testID="tech-empty-clear">
+                    <Text style={[styles.clearText, { color: colors.primary }]}>{tx.clearFilters}</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${tx.noneAvailable}. ${tx.checkAgain}`}
+                    onPress={() => setAttempt((current) => current + 1)}
+                    testID="tech-none-available"
+                    style={({ pressed }) => [
+                      styles.noneButton,
+                      {
+                        backgroundColor: isDark ? '#000000' : colors.primary,
+                        borderColor: colors.primary,
+                        opacity: pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="person-remove-outline" size={34} color={noneButtonText} />
+                    <Text style={[styles.noneTitle, { color: noneButtonText }]}>{tx.noneAvailable}</Text>
+                    <View style={styles.noneRetry}>
+                      <Ionicons name="refresh" size={15} color={noneButtonText} />
+                      <Text style={[styles.noneRetryText, { color: noneButtonText }]}>{tx.checkAgain}</Text>
+                    </View>
+                  </Pressable>
+                  <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
+                    {offlineTechnicians.length ? tx.nobodyOnline : tx.noneNearby}
+                  </Text>
+                </>
+              )}
             </View>
           )
         }
@@ -595,7 +631,12 @@ const styles = StyleSheet.create({
   resultText: { fontFamily: 'Inter_500Medium', fontSize: 12 },
   clearText: { fontFamily: 'Inter_700Bold', fontSize: 13 },
   filterText: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
-  emptyText: { fontFamily: 'Inter_400Regular', fontSize: 14, textAlign: 'center', paddingVertical: 24 },
+  empty: { alignItems: 'center', gap: 12, paddingVertical: 24 },
+  emptyText: { fontFamily: 'Inter_400Regular', fontSize: 14, lineHeight: 20, textAlign: 'center' },
+  noneButton: { alignSelf: 'stretch', minHeight: 148, borderRadius: 20, borderWidth: 2, padding: 20, gap: 10, alignItems: 'center', justifyContent: 'center' },
+  noneTitle: { fontFamily: 'Inter_700Bold', fontSize: 20, textAlign: 'center' },
+  noneRetry: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  noneRetryText: { fontFamily: 'Inter_600SemiBold', fontSize: 14 },
   prefillBanner: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 10 },
   prefillBannerTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   prefillIconWrap: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
