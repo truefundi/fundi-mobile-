@@ -99,7 +99,6 @@ type AppTranslations = {
   whatYouTakeOn: string;
   workServicesSubtitle: string;
   loadingServices: string;
-  feePrefix: string;
   selectService: string;
   cantFindIt: string;
   tellUsWhatYouNeed: string;
@@ -270,7 +269,6 @@ const TRANSLATIONS: Record<AppLanguage, AppTranslations> = {
     whatYouTakeOn: 'What you take on',
     workServicesSubtitle: 'Set the work you want and TapFundi only sends jobs that fit.',
     loadingServices: 'Loading services...',
-    feePrefix: 'Fee',
     selectService: 'Select',
     cantFindIt: "CAN'T FIND IT?",
     tellUsWhatYouNeed: 'Tell us what you need',
@@ -435,7 +433,6 @@ const TRANSLATIONS: Record<AppLanguage, AppTranslations> = {
     whatYouTakeOn: 'Imirimo ukora',
     workServicesSubtitle: 'Hitamo imirimo ukora kugira ngo TapFundi iguhereze ikubereye gusa.',
     loadingServices: 'Serivisi ziri gutegurwa...',
-    feePrefix: 'Ikiguzi',
     selectService: 'Hitamo',
     cantFindIt: 'NTUBIBONA HANO?',
     tellUsWhatYouNeed: 'Tubwire icyo ukeneye',
@@ -600,7 +597,6 @@ const TRANSLATIONS: Record<AppLanguage, AppTranslations> = {
     whatYouTakeOn: 'Vos prestations',
     workServicesSubtitle: 'Définissez vos métiers pour ne recevoir que des missions adaptées.',
     loadingServices: 'Chargement des services...',
-    feePrefix: 'Frais',
     selectService: 'Choisir',
     cantFindIt: 'INTROUVABLE ?',
     tellUsWhatYouNeed: 'Dites-nous ce dont vous avez besoin',

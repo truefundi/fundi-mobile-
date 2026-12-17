@@ -20,6 +20,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { FundiContext } from '@/context/FundiContext';
 import { ApiRequestError, apiRequest, apiUpload } from '@/lib/api';
+import { clearApplicationDraft } from '@/lib/application-draft';
 import { companyBody, updateMyCompany } from '@/lib/companies-api';
 import { cleanAndNormalizePhone, refreshTokens } from '@/lib/auth-api';
 import { getAccessToken } from '@/lib/auth-session';
@@ -489,6 +490,8 @@ type WorkContextValue = {
   submissionFailed: boolean;
   refreshApplication: () => Promise<void>;
   apply: (profile: TechnicianApplication) => Promise<void>;
+  /** An application is being sent; it carries on when the form is left. */
+  applying: boolean;
   updateTechnicianProfile: (changes: TechnicianProfileChanges) => Promise<void>;
   uploadProfilePicture: (file: TechnicianUploadFile) => Promise<void>;
   uploadVerificationDocument: (file: DocumentFile) => Promise<void>;
@@ -819,6 +822,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
 
   /** Uploads in flight; background refreshes wait so they never see a half-finished submission. */
   const uploadsInFlight = useRef(0);
+  const [applying, setApplying] = useState(false);
 
   const refreshApplication = useCallback(async () => {
     if (!storageKey) return;
@@ -958,6 +962,12 @@ export function WorkProvider({ children }: { children: ReactNode }) {
     }
   }, [account, state.status, state.mode, update, updateRole]);
 
+  // Once approved, the ID and certificate copies kept for the application are not needed.
+  useEffect(() => {
+    if (!account?.id || !isWorkVerified(state.status)) return;
+    void clearApplicationDraft(account.id, { deleteFiles: true }).catch(() => undefined);
+  }, [account?.id, state.status]);
+
   // Background status polling: polls refreshApplication every 4 seconds when application is pending review
   useEffect(() => {
     if (!account?.phone) return;
@@ -1093,6 +1103,10 @@ export function WorkProvider({ children }: { children: ReactNode }) {
         };
         if (targetStorageKey) await AsyncStorage.setItem(targetStorageKey, serializeStored(savedState));
         uploadsInFlight.current += 1;
+        setApplying(true);
+        // They may switch to hiring while this is sent: never pull them back.
+        const modeAtStart = stateRef.current.mode;
+        const modeNow = () => stateRef.current.mode;
 
         try {
           const profilePictureMimeType = application.profilePictureUri && !/^https?:\/\//i.test(application.profilePictureUri)
@@ -1250,7 +1264,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
           ]);
           savedState = {
             ...savedState,
-            mode: 'working',
+            mode: modeNow() === modeAtStart ? 'working' : modeNow(),
             status: statusFromApi(updatedProfile.verificationStatus),
             isAvailable: updatedProfile.availabilityStatus === 'ONLINE',
             profile: mapProfile(updatedProfile, updatedDocuments, localDraft),
@@ -1259,9 +1273,12 @@ export function WorkProvider({ children }: { children: ReactNode }) {
           };
           setState(savedState);
           if (storageKey) await AsyncStorage.setItem(storageKey, serializeStored(savedState));
+          // After the form has closed, so its last save cannot bring the draft back.
+          await clearApplicationDraft(account.id).catch(() => undefined);
         } catch (error) {
           const failedState: Stored = {
             ...savedState,
+            mode: modeNow(),
             profile: savedState.profile ?? localDraft,
             applicationError: error instanceof Error ? error.message : tr().work.applicationSubmitFailed,
             submissionFailed: true,
@@ -1271,8 +1288,10 @@ export function WorkProvider({ children }: { children: ReactNode }) {
           throw error;
         } finally {
           uploadsInFlight.current -= 1;
+          setApplying(false);
         }
       },
+      applying,
       resubmitDocument: async (documentId, file) => {
         const current = state.profile?.documents?.find((document) => document.id === documentId);
         if (!current) throw new Error(tr().work.documentGone);
@@ -1340,6 +1359,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
     acceptOffer,
     authenticatedRequest,
     addOrUpdateJob,
+    applying,
     cancelJob,
     confirmCooperation,
     fundi,

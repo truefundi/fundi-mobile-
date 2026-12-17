@@ -6,6 +6,7 @@ import { tr } from '@/i18n';
 import { DEFAULT_LOCATION } from '@/constants/profile';
 import { jobsKey, PENDING_KEY, phoneScopedKeys, workKey } from '@/constants/storage';
 import { ApiRequestError } from '@/lib/api';
+import { clearApplicationDraft } from '@/lib/application-draft';
 import { clearTokens, getAccessToken, getRefreshToken, storeTokens } from '@/lib/auth-session';
 import { FundiApiError, fundiApi, type RequestOptions } from '@/services/fundi-api';
 import { signInWithGoogle, signOutGoogle, type GoogleSignInResult } from '@/services/google-auth';
@@ -565,6 +566,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       updateTokens(null);
       setVerification(null);
       await AsyncStorage.multiRemove([PENDING_KEY, jobsKey(phone), workKey(phone)]).catch(() => undefined);
+      await clearApplicationDraft(account.id, { deleteFiles: true }).catch(() => undefined);
       await signOutGoogle();
     }
   }, [account, updateTokens]);

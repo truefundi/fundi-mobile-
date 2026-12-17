@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { formatMoney, getServiceBookingFee, isClosed, repairTotal } from '@/constants/jobs';
+import { isClosed } from '@/constants/jobs';
 import type { Service } from '@/constants/services';
 import { ActiveFilterChips, ServiceFilterSheet, ServiceSearchBar } from '@/components/search/ServiceSearch';
 import { useServiceSearch } from '@/hooks/useServiceSearch';
@@ -372,10 +372,7 @@ export default function HomeScreen({
                             {job.technician?.name ?? t.home.unmatched} · {t.completed}
                           </Text>
                         </View>
-                        <View style={styles.recentAmount}>
-                          <Text style={[styles.amount, { color: colors.foreground }]}>
-                            {formatMoney(repairTotal(job) > 0 ? repairTotal(job) : (job.bookingFee?.amount ?? getServiceBookingFee(job.service)))}
-                          </Text>
+                        <View style={styles.recentDate}>
                           <Text style={[styles.recentMeta, { color: colors.mutedForeground }]}>
                             {new Date(job.completedAt ?? job.createdAt).toLocaleDateString(localeTag(language), { month: 'short', day: 'numeric' })}
                           </Text>
@@ -473,7 +470,7 @@ const styles = StyleSheet.create({
   recentCopy: { flex: 1 },
   recentTitle: { fontFamily: 'Inter_600SemiBold', fontSize: 14 },
   recentMeta: { fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 4 },
-  recentAmount: { alignItems: 'flex-end' },
+  recentDate: { alignItems: 'flex-end' },
   recentEmpty: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 14, padding: 14 },
   recentEmptyText: { flex: 1, fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 19 },
   activeCard: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1.5, borderRadius: 14, padding: 14 },
@@ -484,7 +481,6 @@ const styles = StyleSheet.create({
   activeBadgeRow: { marginTop: 8 },
   activeOpen: { flexDirection: 'row', alignItems: 'center', gap: 2, borderRadius: 16, paddingLeft: 12, paddingRight: 8, paddingVertical: 7 },
   activeOpenText: { fontFamily: 'Inter_700Bold', fontSize: 13 },
-  amount: { fontFamily: 'Inter_700Bold', fontSize: 14 },
 });
 
 

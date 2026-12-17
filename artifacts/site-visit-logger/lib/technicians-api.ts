@@ -100,6 +100,22 @@ export async function fetchPublicTechnicians(query?: {
   }
 }
 
+/** The most technicians the API returns in one page. */
+const MAX_PAGE_LIMIT = 100;
+
+/** Every public technician: the API pages the list (20 by default), so one call misses the rest. */
+export async function fetchAllPublicTechnicians(): Promise<MarketplaceTechnician[]> {
+  const getPage = (page: number) =>
+    apiRequest<PaginatedPublicTechnicians>(`/api/v1/public/technicians?limit=${MAX_PAGE_LIMIT}&page=${page}`);
+  const first = await getPage(1);
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, first.pagination.totalPages - 1) }, (_, index) => getPage(index + 2)),
+  );
+  // Someone going online between two calls can shift a row onto the next page.
+  const byId = new Map([first, ...rest].flatMap((page) => page.data).map((tech) => [tech.id, tech]));
+  return [...byId.values()].map(mapBackendTechnicianToMarketplace);
+}
+
 export async function fetchPublicTechnicianById(id: string): Promise<MarketplaceTechnician | null> {
   // 1. Try public endpoint first
   try {
