@@ -77,7 +77,7 @@ export function usePaymentClaim(requestId: string | undefined) {
       submittingRef.current = true;
       setSubmitting(true);
       setError(null);
-      setExpectedAmount(null);
+      // The fee the API last asked for stays: it is the amount being reported now.
       try {
         const created = await submitPaymentClaim(input);
         claimIdRef.current = created.id;
