@@ -15,7 +15,6 @@ import type { Service } from '@/constants/services';
 import { ActiveFilterChips, ServiceFilterSheet, ServiceSearchBar } from '@/components/search/ServiceSearch';
 import { useServiceSearch } from '@/hooks/useServiceSearch';
 import { AppHeader } from '@/components/ui/AppHeader';
-import { ModeSlider } from '@/components/ui/ModeSlider';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { WorkHome } from '@/components/work/WorkHome';
@@ -70,7 +69,7 @@ export default function HomeScreen({
   const bottomPadding = useTabScreenPadding();
   // Card widths are computed from the real screen width rather than percentages,
   // which overflowed once the gaps were added and broke the grid on most phones.
-  const { contentWidth, gutter, safeTop, safeBottom } = useResponsive();
+  const { contentWidth, gutter } = useResponsive();
   const columns = contentWidth >= THREE_COLUMN_MIN ? 3 : 2;
   const cardWidth = Math.floor((contentWidth - GRID_GAP * (columns - 1)) / columns);
   const router = useRouter();
@@ -87,7 +86,7 @@ export default function HomeScreen({
   // Approved, but the account is still in hiring mode: offer the switch to working.
   const canStartWorking = mode === 'hiring' && isWorkVerified(status) && account?.role !== 'TECHNICIAN';
   const [switchError, setSwitchError] = useState<string | null>(null);
-  // Only a verified worker has full technician access; unapproved users only see the application/review flow.
+  // Only a verified worker has full technician access; for unapproved users Home is the application/review flow.
   const unapprovedWorker = mode === 'working' && !isWorkVerified(status);
   const searchingJobs = mode === 'working' && isWorkVerified(status);
   const [jobQuery, setJobQuery] = useState('');
@@ -137,13 +136,11 @@ export default function HomeScreen({
   if (unapprovedWorker) {
     return (
       <View style={[styles.screen, { backgroundColor: colors.background }]}>
-        <View style={[styles.onboardingTopBar, { paddingTop: safeTop + 8, paddingHorizontal: gutter }]}>
-          <ModeSlider variant="header" />
-        </View>
+        <AppHeader />
         <ScrollView
           contentContainerStyle={[
             styles.safeArea,
-            { paddingHorizontal: gutter, paddingTop: 12, paddingBottom: safeBottom + 28 },
+            { paddingHorizontal: gutter, paddingTop: 12, paddingBottom: bottomPadding },
           ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -432,7 +429,6 @@ function ServiceCard({ service, width, onPress }: { service: Service; width: num
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  onboardingTopBar: { paddingBottom: 6 },
   safeArea: { paddingHorizontal: SCREEN_GUTTER, gap: 15, paddingTop: 14 },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   searchFlex: { flex: 1, minWidth: 0 },

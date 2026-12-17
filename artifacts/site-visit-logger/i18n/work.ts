@@ -36,6 +36,7 @@ export const work = defineMessages({
     prefsUnavailableText: 'Travel radius, daily job limits, and work hours will be configurable when the technician preferences API is ready.',
 
     // Locked work tabs
+    goToApplication: 'Go to application',
     lockedPendingTitle: 'Documents under review',
     lockedRejectedTitle: 'Application needs changes',
     lockedStartTitle: 'Finish your application',
@@ -384,6 +385,7 @@ export const work = defineMessages({
     prefsUnavailableTitle: 'Préférences de travail pas encore disponibles',
     prefsUnavailableText: 'Le rayon de déplacement, la limite de travaux par jour et les horaires seront réglables quand le service des préférences sera prêt.',
 
+    goToApplication: 'Voir ma demande',
     lockedPendingTitle: 'Documents en cours de vérification',
     lockedRejectedTitle: 'Votre demande doit être corrigée',
     lockedStartTitle: 'Terminez votre demande',
@@ -723,6 +725,7 @@ export const work = defineMessages({
     prefsUnavailableTitle: 'Igenamiterere ry’akazi ntiriraboneka',
     prefsUnavailableText: 'Intera ugeramo, umubare w’imirimo ku munsi n’amasaha y’akazi bizashobora guhindurwa vuba.',
 
+    goToApplication: 'Jya ku busabe bwawe',
     lockedPendingTitle: 'Inyandiko ziri gusuzumwa',
     lockedRejectedTitle: 'Ubusabe bwawe bukeneye gukosorwa',
     lockedStartTitle: 'Rangiza ubusabe bwawe',
