@@ -31,6 +31,8 @@ import { cleanAndNormalizePhone } from '@/lib/auth-api';
 import { fetchJobPhoneStatus, requestJobPhoneVerification, verifyJobPhone } from '@/lib/jobs-api';
 import { BusinessTypeChoice, CompanyFields } from '@/components/work/CompanyFields';
 import { LocationPicker } from '@/components/ui/LocationPicker';
+import { useMediaSourceDialog } from '@/components/ui/MediaSourceDialog';
+import { pickMedia, type MediaSource } from '@/lib/media-source';
 import {
   companyIssues,
   draftFromCompany,
@@ -453,45 +455,22 @@ function ApplicationForm({ accountId, draft }: { accountId: string; draft: Appli
   };
 
   // ── File Pickers ──────────────────────────────────────────────────────────
-  async function pickFromLibrary(imagesOnly: boolean): Promise<FileData | null> {
-    if (imagesOnly) {
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.78 });
-      if (result.canceled || !result.assets[0]?.uri) return null;
-      const asset = result.assets[0];
-      return {
-        uri: asset.uri,
-        name: asset.fileName ?? undefined,
-        size: asset.fileSize ?? undefined,
-        mimeType:
-          inferUploadMimeType(asset.fileName ?? asset.uri, asset.mimeType) ??
-          (asset.type === 'image' ? 'image/jpeg' : undefined),
-      };
-    }
-
-    const result = await DocumentPicker.getDocumentAsync({
-      type: ['image/*', 'application/pdf'],
-      copyToCacheDirectory: true,
-      multiple: false,
-    });
-    if (result.canceled || !result.assets[0]?.uri) return null;
-    const asset = result.assets[0];
-    return readBrowserFileMetadata({
-      uri: asset.uri,
-      name: asset.name,
-      size: asset.size ?? undefined,
-      mimeType: inferUploadMimeType(asset.name || asset.uri, asset.mimeType),
-    });
+  /** Gallery (pictures only) or files app (pictures, and PDFs for documents). */
+  async function pickFromSource(source: Exclude<MediaSource, 'camera'>, imagesOnly: boolean): Promise<FileData | null> {
+    const [file] = await pickMedia(source, { allowPdf: !imagesOnly });
+    return file ? readBrowserFileMetadata(file) : null;
   }
 
+  const fileSource = useMediaSourceDialog();
   function chooseSource(
     onChosen: (file: FileData) => void,
     setSourceError: (message: string) => void,
     imagesOnly = false,
   ) {
-    const select = async (source: 'camera' | 'library') => {
+    const select = async (source: MediaSource) => {
       setSourceError('');
       try {
-        const file = source === 'camera' ? await capture() : await pickFromLibrary(imagesOnly);
+        const file = source === 'camera' ? await capture() : await pickFromSource(source, imagesOnly);
         if (!file) return;
         const validationError = getFileError(file, !imagesOnly);
         if (validationError) {
@@ -504,16 +483,7 @@ function ApplicationForm({ accountId, draft }: { accountId: string; draft: Appli
         setSourceError(err instanceof Error ? err.message : t.work.openFileFailed);
       }
     };
-
-    if (Platform.OS === 'web') {
-      void select('library');
-      return;
-    }
-    Alert.alert(imagesOnly ? t.work.addAPhoto : t.work.addADocument, undefined, [
-      { text: t.work.takePhoto, onPress: () => void select('camera') },
-      { text: t.work.uploadFile, onPress: () => void select('library') },
-      { text: t.work.cancel, style: 'cancel' },
-    ]);
+    fileSource.choose(imagesOnly ? t.work.addAPhoto : t.work.addADocument, (source) => void select(source));
   }
 
   // ── Trades Helpers ────────────────────────────────────────────────────────
@@ -739,6 +709,8 @@ function ApplicationForm({ accountId, draft }: { accountId: string; draft: Appli
   };
 
   return (
+    <>
+    {fileSource.dialog}
     <ScrollView
       ref={scrollRef}
       contentContainerStyle={[styles.container, { backgroundColor: colors.background }]}
@@ -1736,6 +1708,7 @@ function ApplicationForm({ accountId, draft }: { accountId: string; draft: Appli
         </View>
       )}
     </ScrollView>
+    </>
   );
 }
 

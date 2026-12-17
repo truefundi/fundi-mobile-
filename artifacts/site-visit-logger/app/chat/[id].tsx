@@ -50,6 +50,8 @@ import { RequestCard, buildRequestSummary } from '@/components/chat/RequestCard'
 import { IncomingRequestIntro, buildOfferSummary, formatCountdown, useSecondsLeft } from '@/components/chat/IncomingRequestView';
 import { formatWait, useSecondsUntil } from '@/hooks/useCountdown';
 import { ActionDialog, type DialogRequest } from '@/components/ui/ActionDialog';
+import { useMediaSourceDialog } from '@/components/ui/MediaSourceDialog';
+import { CameraPermissionError, pickMedia, type MediaSource } from '@/lib/media-source';
 import { RatingBar, RatingSheet } from '@/components/chat/RatingPanel';
 import { fetchJobRating, submitJobRating, type JobRatingState } from '@/lib/ratings-api';
 import { retryJobDispatch, type TechnicianOfferItem } from '@/lib/jobs-api';
@@ -488,40 +490,31 @@ export default function JobChatScreen() {
     if (canMessage) chat.setTyping(value.trim().length > 0);
   };
 
-  const pickImage = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
-    const asset = result.canceled ? undefined : result.assets[0];
-    if (!asset?.uri) return;
-    chat.sendMedia('IMAGE', {
-      uri: asset.uri,
-      name: asset.fileName ?? undefined,
-      mimeType: asset.mimeType ?? 'image/jpeg',
-      sizeBytes: asset.fileSize ?? undefined,
-    });
+  /** A photo from the camera or gallery, or any file; pictures from files still go as images. */
+  const attachFrom = async (source: MediaSource) => {
+    try {
+      const [file] = await pickMedia(source, { quality: 0.8, anyFile: source === 'files' });
+      if (!file) return;
+      const isImage = file.mimeType?.startsWith('image/') ?? false;
+      chat.sendMedia(isImage ? 'IMAGE' : 'FILE', {
+        uri: file.uri,
+        name: file.name,
+        mimeType: file.mimeType ?? (isImage ? 'image/jpeg' : undefined),
+        sizeBytes: file.size,
+      });
+    } catch (err) {
+      if (err instanceof CameraPermissionError) showDialog(t.chat.messageNotSent, t.common.cameraPermission);
+      else fail(t.chat.messageNotSent)(err);
+    }
   };
-
-  const pickDocument = async () => {
-    const result = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
-    const asset = result.canceled ? undefined : result.assets[0];
-    if (!asset?.uri) return;
-    chat.sendMedia('FILE', {
-      uri: asset.uri,
-      name: asset.name,
-      mimeType: asset.mimeType ?? undefined,
-      sizeBytes: asset.size ?? undefined,
-    });
-  };
+  const attachSource = useMediaSourceDialog();
 
   // True while a voice note is being recorded; the recorder replaces the message box.
   const [recordingVoice, setRecordingVoice] = useState(false);
 
   const handleAttach = () => {
     if (!canMessage) return;
-    showDialog(isTechnician ? t.chat.shareWithClient : t.chat.shareWithTechnician, undefined, [
-      { text: t.chat.photo, onPress: () => void pickImage() },
-      { text: t.chat.document, onPress: () => void pickDocument() },
-      { text: t.chat.cancel, style: 'cancel' },
-    ]);
+    attachSource.choose(isTechnician ? t.chat.shareWithClient : t.chat.shareWithTechnician, (source) => void attachFrom(source));
   };
 
   const openOfferComposer = () => {
@@ -1487,6 +1480,7 @@ export default function JobChatScreen() {
         }}
       />
       <ActionDialog request={dialog} onClose={() => setDialog(null)} />
+      {attachSource.dialog}
       {canRate ? (
         <RatingSheet
           visible={Boolean(ratingSheet)}
