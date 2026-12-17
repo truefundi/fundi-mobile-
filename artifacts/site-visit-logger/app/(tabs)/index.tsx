@@ -33,6 +33,7 @@ import { EmergencyServiceCard } from '@/components/home/EmergencyServiceCard';
 import { useAds } from '@/context/AdsContext';
 import { AdsCarousel } from '@/components/home/AdsCarousel';
 import { ActionDeck } from '@/components/home/ActionDeck';
+import { useDismissedCards } from '@/hooks/useDismissedCards';
 import { newestJobFirst, summarizeClientJob } from '@/lib/job-summary';
 import { openClientJob } from '@/lib/checkout-nav';
 import { SkeletonBanner } from '@/components/ui/Skeleton';
@@ -83,6 +84,7 @@ export default function HomeScreen({
   );
   const { mode, status, setMode, mine } = useWork();
   const { account } = useAuth();
+  const deckCards = useDismissedCards(account?.id);
   // Approved, but the account is still in hiring mode: offer the switch to working.
   const canStartWorking = mode === 'hiring' && isWorkVerified(status) && account?.role !== 'TECHNICIAN';
   const [switchError, setSwitchError] = useState<string | null>(null);
@@ -94,18 +96,21 @@ export default function HomeScreen({
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const { activeJob, needsYou, recent } = useMemo(() => {
-    const open = jobs.filter((job) => !isClosed(job.status));
     const ongoing = jobs
       .map((job) => ({ job, summary: summarizeClientJob(job) }))
       .filter((row) => row.summary.ongoing)
       .sort((a, b) => newestJobFirst(a.job, b.job));
+    // A request whose card was cleared from Home does not come back as "Job in progress".
+    const open = jobs.filter(
+      (job) => !isClosed(job.status) && !deckCards.isDismissed(job, summarizeClientJob(job)),
+    );
     return {
       activeJob: open[0],
       // Requests waiting on the client, newest first: the deck on Home.
-      needsYou: ongoing.filter((row) => row.summary.yourTurn),
+      needsYou: ongoing.filter((row) => row.summary.yourTurn && !deckCards.isDismissed(row.job, row.summary)),
       recent: jobs.filter((job) => job.status === 'COMPLETED').slice(0, 3),
     };
-  }, [jobs]);
+  }, [jobs, deckCards.isDismissed]);
   const featuredServices = search.services.slice(0, HOME_SERVICE_COUNT);
   const useTwoServiceColumns = featuredServices.length > 4;
 
@@ -267,7 +272,7 @@ export default function HomeScreen({
               </Pressable>
             ) : null}
             {needsYou.length ? (
-              <ActionDeck items={needsYou} onOpen={(job) => openClientJob(router, job)} />
+              <ActionDeck items={needsYou} onOpen={(job) => openClientJob(router, job)} onDismiss={deckCards.dismiss} />
             ) : activeJob ? (
               <Pressable
                 accessibilityRole="button"
