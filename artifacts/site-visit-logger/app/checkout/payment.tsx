@@ -481,13 +481,15 @@ export default function CheckoutPaymentScreen() {
         targetService,
         params.categoryId || job?.serviceCategoryId,
       );
-      await paymentClaim.submit({
+      const sent = await paymentClaim.submit({
         serviceCategoryId,
         requestType: job?.type === 'SOS' ? 'SOS' : 'NORMAL',
         amount: bookingAmount,
         paymentMethod: payMethod,
         paymentNumber: payer,
       });
+      // Refused, perhaps because the method was just switched off: show what is on offer now.
+      if (!sent) void paymentMethods.reload();
     } catch (err) {
       setPaymentError(err instanceof Error ? err.message : tx.reportFailed);
     }
@@ -691,6 +693,7 @@ export default function CheckoutPaymentScreen() {
         {paymentClaim.claim ? (
           <ClaimStatus
             claim={paymentClaim.claim}
+            options={paymentMethods.methods}
             checking={paymentClaim.checking}
             onCheck={() => void paymentClaim.refresh()}
             onRetry={() => {

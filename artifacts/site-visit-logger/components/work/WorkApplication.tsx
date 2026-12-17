@@ -39,9 +39,17 @@ import {
   type BusinessType,
   type CompanyDraft,
 } from '@/lib/companies-api';
+import {
+  keepApplicationFile,
+  loadApplicationDraft,
+  saveApplicationDraft,
+  type ApplicationDraft,
+  type ApplicationFile as FileData,
+  type TradeEntry,
+} from '@/lib/application-draft';
 
-/** One trade on the application: a catalog service, or one the technician names ("Others"). */
-type TradeEntry = { categoryId: string | null; trade: string; customName: string; yearsOfExperience: number };
+/** Typing is saved after this pause; leaving the form saves at once. */
+const SAVE_DELAY_MS = 400;
 
 const OTHER_TRADE = 'Others';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -59,13 +67,6 @@ const PAYOUT_OPTIONS: Array<{ value: 'MOMO' | 'BANK_TRANSFER' | 'CASH' | 'OTHER'
   { value: 'CASH', labelKey: 'payoutCash' },
   { value: 'OTHER', labelKey: 'payoutOther' },
 ];
-
-type FileData = {
-  uri: string;
-  name?: string;
-  size?: number;
-  mimeType?: string;
-};
 
 async function readBrowserFileMetadata(file: FileData): Promise<FileData> {
   if (Platform.OS !== 'web') return file;
@@ -103,7 +104,30 @@ async function capture(): Promise<FileData | null> {
   });
 }
 
+/** The application form, opened where the technician left it. */
 export function WorkApplication() {
+  const colors = useColors();
+  const { account } = useAuth();
+  const accountId = account?.id ?? '';
+  const [loaded, setLoaded] = useState<{ accountId: string; draft: ApplicationDraft | null } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    loadApplicationDraft(accountId)
+      .catch(() => null)
+      .then((draft) => {
+        if (active) setLoaded({ accountId, draft });
+      });
+    return () => {
+      active = false;
+    };
+  }, [accountId]);
+
+  if (loaded?.accountId !== accountId) return <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />;
+  return <ApplicationForm key={accountId} accountId={accountId} draft={loaded.draft} />;
+}
+
+function ApplicationForm({ accountId, draft }: { accountId: string; draft: ApplicationDraft | null }) {
   const colors = useColors();
   const { t } = useLanguage();
   const { isDark } = useTheme();
@@ -115,31 +139,44 @@ export function WorkApplication() {
   const chipBorder = isDark ? '#3a3a42' : '#cbd5e1';
   const dropzoneBg = isDark ? '#1c140c' : '#fff7ed';
   const dropzoneBorder = colors.primary + '88';
-  const { apply, profile, applicationError, status } = useWork();
+  const { apply, applying, profile, applicationError, status } = useWork();
   // After a full rejection this form sends a brand-new application to review.
   const reapplying = isWorkRejected(status);
   const { account, adoptVerifiedPhone } = useAuth();
 
+  /**
+   * Set once the technician changes something (or a draft is reopened). From then on
+   * the form is theirs: it is saved, and account or server data no longer fills it in.
+   * State setters named `fill…` are for that filling in; `set…` are the technician's edits.
+   */
+  const edited = useRef(draft !== null);
+  const edit =
+    <T,>(fill: (value: T) => void) =>
+    (value: T) => {
+      edited.current = true;
+      fill(value);
+    };
+
   // ── Step Navigation ───────────────────────────────────────────────────────
-  const [currentStep, setCurrentStep] = useState<1 | 2>(1);
+  const [currentStep, fillCurrentStep] = useState<1 | 2>(draft?.step ?? 1);
   const scrollRef = useRef<ScrollViewInstance>(null);
 
   // ── Step 1: Personal Details, Location & Trades ───────────────────────────
-  const [fullName, setFullName] = useState(account?.name ?? '');
-  const [phoneNumber, setPhoneNumber] = useState(account?.phone ?? '');
-  const [email, setEmail] = useState(account?.email ?? '');
-  const [gender, setGender] = useState<'FEMALE' | 'MALE' | 'NON_BINARY' | 'PREFER_NOT_TO_SAY' | undefined>(undefined);
-  const [baseAddress, setBaseAddress] = useState('');
-  const [baseLatitude, setBaseLatitude] = useState<number | null>(null);
-  const [baseLongitude, setBaseLongitude] = useState<number | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<'MOMO' | 'BANK_TRANSFER' | 'CASH' | 'OTHER'>('MOMO');
-  const [paymentNumber, setPaymentNumber] = useState(account?.phone ?? '');
-  const [profilePicture, setProfilePicture] = useState<FileData | null>(null);
+  const [fullName, fillFullName] = useState(draft?.fullName ?? account?.name ?? '');
+  const [phoneNumber, fillPhoneNumber] = useState(draft?.phoneNumber ?? account?.phone ?? '');
+  const [email, fillEmail] = useState(draft?.email ?? account?.email ?? '');
+  const [gender, fillGender] = useState<'FEMALE' | 'MALE' | 'NON_BINARY' | 'PREFER_NOT_TO_SAY' | undefined>(draft?.gender);
+  const [baseAddress, fillBaseAddress] = useState(draft?.baseAddress ?? '');
+  const [baseLatitude, fillBaseLatitude] = useState<number | null>(draft?.baseLatitude ?? null);
+  const [baseLongitude, fillBaseLongitude] = useState<number | null>(draft?.baseLongitude ?? null);
+  const [paymentMethod, fillPaymentMethod] = useState<'MOMO' | 'BANK_TRANSFER' | 'CASH' | 'OTHER'>(draft?.paymentMethod ?? 'MOMO');
+  const [paymentNumber, fillPaymentNumber] = useState(draft?.paymentNumber ?? account?.phone ?? '');
+  const [profilePicture, fillProfilePicture] = useState<FileData | null>(draft?.profilePicture ?? null);
   const [profilePictureSelectionError, setProfilePictureSelectionError] = useState('');
 
-  const [serviceExperiences, setServiceExperiences] = useState<TradeEntry[]>([
-    { categoryId: null, trade: '', customName: '', yearsOfExperience: 1 },
-  ]);
+  const [serviceExperiences, fillServiceExperiences] = useState<TradeEntry[]>(
+    draft?.serviceExperiences ?? [{ categoryId: null, trade: '', customName: '', yearsOfExperience: 1 }],
+  );
   // The trades a technician can register come from the service catalog.
   const {
     categories: catalog,
@@ -150,17 +187,17 @@ export function WorkApplication() {
   const tradeOptions = catalog.filter((service) => service.id && UUID.test(service.id));
 
   // ── Step 2: Verification & KYC Documents ─────────────────────────────────
-  const [nationalIdNumber, setNationalIdNumber] = useState('');
+  const [nationalIdNumber, fillNationalIdNumber] = useState(draft?.nationalIdNumber ?? '');
   /**
    * The API never sends a saved ID number back in full, only "****1234". That
    * is kept here as the last four digits instead of filling the field with an
    * invalid value; leaving the field empty keeps the number on file.
    */
   const [idOnFileLast4, setIdOnFileLast4] = useState<string | null>(null);
-  const [idPhoto, setIdPhoto] = useState<FileData | null>(null);
+  const [idPhoto, fillIdPhoto] = useState<FileData | null>(draft?.idPhoto ?? null);
   const [idPhotoSelectionError, setIdPhotoSelectionError] = useState('');
 
-  const [certificates, setCertificates] = useState<FileData[]>([]);
+  const [certificates, fillCertificates] = useState<FileData[]>(draft?.certificates ?? []);
   const [certificateSelectionError, setCertificateSelectionError] = useState('');
 
   // ── Phone Verification ────────────────────────────────────────────────────
@@ -181,22 +218,88 @@ export function WorkApplication() {
   // ── General State ─────────────────────────────────────────────────────────
   const [step1Errors, setStep1Errors] = useState<{ [key: string]: string }>({});
   // How the technician works: alone, or as the owner of a registered company.
-  const [businessType, setBusinessType] = useState<BusinessType>('INDIVIDUAL');
-  const [company, setCompany] = useState<CompanyDraft>(EMPTY_COMPANY);
+  const [businessType, fillBusinessType] = useState<BusinessType>(draft?.businessType ?? 'INDIVIDUAL');
+  const [company, fillCompany] = useState<CompanyDraft>(draft?.company ?? EMPTY_COMPANY);
   const [companyErrors, setCompanyErrors] = useState<Partial<Record<keyof CompanyDraft, string>>>({});
   const [companyOnFileRejected, setCompanyOnFileRejected] = useState(false);
   const [companyRejectionReason, setCompanyRejectionReason] = useState<string | null>(null);
   const [generalError, setGeneralError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [sending, setSending] = useState(false);
+  // Still being sent from before the form was left and reopened.
+  const submitting = sending || applying;
+
+  // ── The technician's own edits ────────────────────────────────────────────
+  const setCurrentStep = edit(fillCurrentStep);
+  const setFullName = edit(fillFullName);
+  const setPhoneNumber = edit(fillPhoneNumber);
+  const setEmail = edit(fillEmail);
+  const setGender = edit(fillGender);
+  const setBaseAddress = edit(fillBaseAddress);
+  const setBaseLatitude = edit(fillBaseLatitude);
+  const setBaseLongitude = edit(fillBaseLongitude);
+  const setPaymentMethod = edit(fillPaymentMethod);
+  const setPaymentNumber = edit(fillPaymentNumber);
+  const setProfilePicture = edit(fillProfilePicture);
+  const setServiceExperiences = edit(fillServiceExperiences);
+  const setNationalIdNumber = edit(fillNationalIdNumber);
+  const setIdPhoto = edit(fillIdPhoto);
+  const setCertificates = edit(fillCertificates);
+  const setBusinessType = edit(fillBusinessType);
+  const setCompany = edit(fillCompany);
+
+  // ── Saved draft ───────────────────────────────────────────────────────────
+  const unsaved = useRef<ApplicationDraft | null>(null);
+  const saveNow = useRef(() => {
+    const pending = unsaved.current;
+    unsaved.current = null;
+    if (!pending) return;
+    saveApplicationDraft(accountId, pending).catch((error: unknown) => {
+      console.warn('Could not save the application draft:', error);
+    });
+  }).current;
+
+  useEffect(() => {
+    if (!edited.current || !accountId) return;
+    const typedNumber = cleanAndNormalizePhone(phoneNumber);
+    unsaved.current = {
+      step: currentStep,
+      fullName,
+      phoneNumber: typedNumber && typedNumber !== cleanAndNormalizePhone(account?.phone) ? phoneNumber : undefined,
+      email,
+      gender,
+      baseAddress,
+      baseLatitude,
+      baseLongitude,
+      paymentMethod,
+      paymentNumber,
+      // A picture already on the server has a short-lived address; it comes from the profile.
+      profilePicture: profilePicture && !/^https?:/i.test(profilePicture.uri) ? profilePicture : null,
+      serviceExperiences,
+      nationalIdNumber,
+      idPhoto,
+      certificates,
+      businessType,
+      company,
+    };
+    const timer = setTimeout(saveNow, SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [
+    account?.phone, accountId, baseAddress, baseLatitude, baseLongitude, businessType, certificates, company,
+    currentStep, email, fullName, gender, idPhoto, nationalIdNumber, paymentMethod, paymentNumber, phoneNumber,
+    profilePicture, saveNow, serviceExperiences,
+  ]);
+
+  // Leaving the form (switching modes, another screen) saves what was just typed.
+  useEffect(() => saveNow, [saveNow]);
 
   // Pre-fill from account
   useEffect(() => {
-    if (account) {
-      if (account.name && !fullName) setFullName(account.name);
-      if (account.email) setEmail(account.email);
+    if (account && !edited.current) {
+      if (account.name && !fullName) fillFullName(account.name);
+      if (account.email) fillEmail(account.email);
       if (account.phone) {
-        setPhoneNumber(account.phone);
-        if (!paymentNumber) setPaymentNumber(account.phone);
+        fillPhoneNumber(account.phone);
+        if (!paymentNumber) fillPaymentNumber(account.phone);
       }
     }
   }, [account]);
@@ -208,7 +311,9 @@ export function WorkApplication() {
     fetchJobPhoneStatus()
       .then((result) => {
         if (cancelled) return;
-        setIsPhoneVerified(result.verified);
+        // A different number typed into the draft still has to be confirmed.
+        const typed = draft?.phoneNumber;
+        setIsPhoneVerified(result.verified && (!typed || cleanAndNormalizePhone(typed) === result.phoneNumber));
         setVerifiedNumber(result.verified ? result.phoneNumber : null);
       })
       .catch(() => undefined);
@@ -224,7 +329,7 @@ export function WorkApplication() {
     fetchMyCompany()
       .then((found) => {
         if (cancelled || !found) return;
-        setCompany(draftFromCompany(found));
+        if (!edited.current) fillCompany(draftFromCompany(found));
         setCompanyOnFileRejected(found.verificationStatus === 'REJECTED');
         setCompanyRejectionReason(found.verificationStatus === 'REJECTED' ? found.rejectionReason?.trim() || null : null);
       })
@@ -237,24 +342,27 @@ export function WorkApplication() {
   // Pre-fill from existing profile draft
   useEffect(() => {
     if (!profile) return;
-    if (profile.fullName) setFullName(profile.fullName);
-    if (profile.email) setEmail(profile.email);
-    if (profile.gender) setGender(profile.gender);
-    if (profile.nationalIdNumber) {
-      const masked = /^\*+(\d{4})$/.exec(profile.nationalIdNumber.trim());
-      if (masked) setIdOnFileLast4(masked[1]);
-      else setNationalIdNumber(profile.nationalIdNumber);
+    const masked = /^\*+(\d{4})$/.exec(profile.nationalIdNumber?.trim() ?? '');
+    if (masked) setIdOnFileLast4(masked[1]);
+    if (edited.current) {
+      const pictureOnFile = profile.profilePictureUrl;
+      if (pictureOnFile) fillProfilePicture((current) => current ?? { uri: pictureOnFile });
+      return;
     }
-    if (profile.baseAddress) setBaseAddress(profile.baseAddress);
-    setBaseLatitude(profile.baseLatitude ?? null);
-    setBaseLongitude(profile.baseLongitude ?? null);
-    if (profile.businessType) setBusinessType(profile.businessType);
-    if (profile.company) setCompany(profile.company);
-    if (profile.paymentMethod) setPaymentMethod(profile.paymentMethod);
-    if (profile.paymentNumber) setPaymentNumber(profile.paymentNumber);
+    if (profile.fullName) fillFullName(profile.fullName);
+    if (profile.email) fillEmail(profile.email);
+    if (profile.gender) fillGender(profile.gender);
+    if (profile.nationalIdNumber && !masked) fillNationalIdNumber(profile.nationalIdNumber);
+    if (profile.baseAddress) fillBaseAddress(profile.baseAddress);
+    fillBaseLatitude(profile.baseLatitude ?? null);
+    fillBaseLongitude(profile.baseLongitude ?? null);
+    if (profile.businessType) fillBusinessType(profile.businessType);
+    if (profile.company) fillCompany(profile.company);
+    if (profile.paymentMethod) fillPaymentMethod(profile.paymentMethod);
+    if (profile.paymentNumber) fillPaymentNumber(profile.paymentNumber);
 
     if (profile.profilePictureUri || profile.profilePictureUrl) {
-      setProfilePicture({
+      fillProfilePicture({
         uri: profile.profilePictureUri || profile.profilePictureUrl!,
         size: profile.profilePictureSizeBytes,
         mimeType: profile.profilePictureMimeType,
@@ -262,7 +370,7 @@ export function WorkApplication() {
     }
 
     if (profile.idPhotoUri) {
-      setIdPhoto({
+      fillIdPhoto({
         uri: profile.idPhotoUri,
         size: profile.idPhotoSizeBytes,
         mimeType: profile.idPhotoMimeType,
@@ -270,7 +378,7 @@ export function WorkApplication() {
     }
 
     if (profile.certificateUris?.length) {
-      setCertificates(
+      fillCertificates(
         profile.certificateUris.map((uri, index) => ({
           uri,
           size: profile.certificateSizeBytes?.[index],
@@ -280,7 +388,7 @@ export function WorkApplication() {
     }
 
     if (profile.serviceExperiences?.length) {
-      setServiceExperiences(
+      fillServiceExperiences(
         profile.serviceExperiences.map((exp) => ({
           categoryId: exp.categoryId ?? null,
           trade: exp.trade,
@@ -295,7 +403,7 @@ export function WorkApplication() {
   // service of that name, and keep any other name as the technician's own trade.
   useEffect(() => {
     if (!tradeOptions.length) return;
-    setServiceExperiences((current) => {
+    fillServiceExperiences((current) => {
       let changed = false;
       const next = current.map((exp) => {
         if (exp.categoryId || !exp.trade || exp.trade === OTHER_TRADE) return exp;
@@ -390,7 +498,7 @@ export function WorkApplication() {
           setSourceError(validationError);
           return;
         }
-        onChosen(file);
+        onChosen(await keepApplicationFile(accountId, file));
         setSourceError('');
       } catch (err) {
         setSourceError(err instanceof Error ? err.message : t.work.openFileFailed);
@@ -584,7 +692,8 @@ export function WorkApplication() {
     }
 
     setGeneralError('');
-    setSubmitting(true);
+    setSending(true);
+    saveNow();
 
     try {
       const activePayment = cleanAndNormalizePhone(paymentNumber.trim() || cleanPhone);
@@ -625,7 +734,7 @@ export function WorkApplication() {
     } catch (err) {
       setGeneralError(err instanceof Error ? err.message : t.work.applicationSubmitRetry);
     } finally {
-      setSubmitting(false);
+      setSending(false);
     }
   };
 

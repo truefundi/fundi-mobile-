@@ -24,6 +24,7 @@ import {
   isRequestVideoMimeType,
   MAX_UPLOAD_SIZE_BYTES,
   MAX_UPLOAD_SIZE_LABEL,
+  MAX_VIDEO_MINUTES,
   MAX_VIDEO_SECONDS,
   MAX_VIDEO_SIZE_BYTES,
   MAX_VIDEO_SIZE_LABEL,
@@ -285,9 +286,9 @@ export default function RequestScreen() {
         return;
       }
       const seconds = asset.duration ? asset.duration / 1000 : await readWebVideoSeconds(asset.uri);
-      // Half a second of slack: pickers round, and a 30 s clip can report 30.02.
+      // Half a second of slack: pickers round, and a 120 s clip can report 120.02.
       if (seconds && seconds > MAX_VIDEO_SECONDS + 0.5) {
-        setVidErr(tx.videoTooLong(MAX_VIDEO_SECONDS));
+        setVidErr(tx.videoTooLong(MAX_VIDEO_MINUTES));
         return;
       }
       setVid({
@@ -491,7 +492,7 @@ export default function RequestScreen() {
             style={[styles.addVideoBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
           >
             <Ionicons name="videocam-outline" size={18} color={colors.primary} />
-            <Text style={[styles.addVideoText, { color: colors.primary }]}>{tx.addVideo(MAX_VIDEO_SECONDS)}</Text>
+            <Text style={[styles.addVideoText, { color: colors.primary }]}>{tx.addVideo(MAX_VIDEO_MINUTES)}</Text>
           </Pressable>
         )}
       </View>

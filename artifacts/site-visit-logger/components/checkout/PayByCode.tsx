@@ -93,12 +93,14 @@ export function PayByCode({
                 </View>
                 <View style={styles.copy}>
                   <Text style={[styles.title, { color: colors.foreground }]}>{option.title}</Text>
-                  <Text style={[styles.codeLine, { color: colors.mutedForeground }]}>
-                    {tx.code}{' '}
-                    <Text selectable style={[styles.code, { color: option.code ? colors.foreground : colors.mutedForeground }]}>
-                      {option.code ?? tx.notSet}
+                  {option.code ? (
+                    <Text style={[styles.codeLine, { color: colors.mutedForeground }]}>
+                      {tx.code}{' '}
+                      <Text selectable style={[styles.code, { color: colors.foreground }]}>
+                        {option.code}
+                      </Text>
                     </Text>
-                  </Text>
+                  ) : null}
                 </View>
                 <View style={[styles.radio, { borderColor: isSelected ? accent : inputBorder }]}>
                   {isSelected ? <View style={[styles.radioInner, { backgroundColor: accent }]} /> : null}
@@ -114,6 +116,11 @@ export function PayByCode({
           <Text style={[styles.boxTitle, { color: colors.foreground }]}>
             {tx.payAmount(formatBookingFee(amount), selected.title)}
           </Text>
+          {selected.instructions ? (
+            <Text selectable style={[styles.steps, { color: colors.foreground }]} testID="pay-code-instructions">
+              {selected.instructions}
+            </Text>
+          ) : null}
           {selected.dial ? (
             <Text selectable style={[styles.dial, { color: colors.foreground, backgroundColor: inputBg }]} testID="pay-code-dial">
               {selected.dial}
@@ -163,6 +170,8 @@ export function PayByCode({
 
 type ClaimStatusProps = {
   claim: PaymentClaim;
+  /** The methods on offer, for the name of the one that was used. */
+  options: PaymentCodeOption[];
   checking: boolean;
   onCheck: () => void;
   onRetry: () => void;
@@ -173,7 +182,7 @@ type ClaimStatusProps = {
 };
 
 /** Where an "I have paid" report stands: waiting, confirmed or not found. */
-export function ClaimStatus({ claim, checking, onCheck, onRetry, onContinue, continuing }: ClaimStatusProps) {
+export function ClaimStatus({ claim, options, checking, onCheck, onRetry, onContinue, continuing }: ClaimStatusProps) {
   const colors = useColors();
   const { t } = useLanguage();
   const tx = t.booking.payByCode;
@@ -182,12 +191,14 @@ export function ClaimStatus({ claim, checking, onCheck, onRetry, onContinue, con
   const cardBorder = isDark ? '#27272a' : '#e2e8f0';
   const inputBg = isDark ? '#1e1e22' : '#ffffff';
   const inputBorder = isDark ? '#34343a' : '#cbd5e1';
+  // One that has since been switched off is no longer in the list.
   const method =
-    claim.paymentMethod === 'AIRTEL'
+    options.find((option) => option.method === claim.paymentMethod)?.title ??
+    (claim.paymentMethod === 'AIRTEL'
       ? 'Airtel Money'
       : claim.paymentMethod === 'MTN'
         ? 'MTN Mobile Money'
-        : claim.paymentMethod;
+        : claim.paymentMethod);
 
   if (claim.status === 'REJECTED') {
     return (

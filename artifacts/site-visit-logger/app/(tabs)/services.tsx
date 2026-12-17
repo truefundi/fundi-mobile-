@@ -21,7 +21,6 @@ import {
   ServiceSearchBar,
 } from '@/components/search/ServiceSearch';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { formatBookingFee } from '@/constants/jobs';
 import type { Service } from '@/constants/services';
 import { useServiceSearch } from '@/hooks/useServiceSearch';
 import { groupOf } from '@/lib/service-search';
@@ -195,9 +194,6 @@ export default function ServicesScreen() {
                             <Text style={[styles.label, { color: colors.foreground }]} numberOfLines={2}>
                               {service.label}
                             </Text>
-                            <Text style={[styles.fee, { color: colors.mutedForeground }]} numberOfLines={1}>
-                              {t.feePrefix} · {formatBookingFee(service.bookingFee)}
-                            </Text>
                           </View>
                           <View style={[styles.ctaPill, { backgroundColor: ctaBg }]}>
                             <Text style={[styles.link, { color: colors.primary }]}>{t.selectService}</Text>
@@ -277,7 +273,6 @@ const styles = StyleSheet.create({
   cardChevron: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   cardBody: { marginTop: 12 },
   label: { fontFamily: 'Inter_700Bold', fontSize: 15.5, lineHeight: 20, letterSpacing: -0.2 },
-  fee: { fontFamily: 'Inter_500Medium', fontSize: 12, lineHeight: 16, marginTop: 4 },
   ctaPill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12, marginTop: 12, alignSelf: 'flex-start' },
   link: { fontFamily: 'Inter_600SemiBold', fontSize: 12.5 },
   helpCard: { borderRadius: 18, padding: 18, marginTop: 22 },
