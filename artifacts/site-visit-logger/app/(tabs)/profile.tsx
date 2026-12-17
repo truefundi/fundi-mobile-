@@ -25,6 +25,8 @@ import { DocumentReviewList } from '@/components/work/DocumentReviewList';
 import { isServiceRejected, isWorkPending, isWorkRejected, isWorkVerified } from '@/constants/work';
 import { withdrawMyService } from '@/lib/technician-services-api';
 import { pickProfilePhoto } from '@/lib/profilePhoto';
+import type { MediaSource } from '@/lib/media-source';
+import { useMediaSourceDialog } from '@/components/ui/MediaSourceDialog';
 import { fetchMyCompany, type MyCompany } from '@/lib/companies-api';
 import { fetchJobPhoneStatus } from '@/lib/jobs-api';
 import { COMPANY_STATUS } from '@/components/work/CompanyFields';
@@ -162,6 +164,8 @@ export default function ProfileScreen() {
   const completed = jobs.filter((job) => job.status === 'COMPLETED').length;
   const active = jobs.filter((job) => !isClosed(job.status)).length;
 
+  // Hooks run before the early return below.
+  const photoSource = useMediaSourceDialog();
   // The tabs only exist behind the sign-in guard; this covers the frame in
   // which the session has gone but the screen has not been torn down yet.
   if (!account) return null;
@@ -317,11 +321,11 @@ export default function ProfileScreen() {
   };
 
   /** The camera on the avatar: pick a picture and save it straight away. */
-  const changePhoto = async () => {
+  const changePhoto = async (source: MediaSource) => {
     setPhotoError('');
     try {
-      const result = await pickProfilePhoto('library');
-      if ('denied' in result) setPhotoError(t.home.allowPhotosForProfile);
+      const result = await pickProfilePhoto(source);
+      if ('denied' in result) setPhotoError(source === 'camera' ? t.common.cameraPermission : t.home.allowPhotosForProfile);
       if (!('uri' in result)) return;
       setIsSavingPhoto(true);
       await updateProfile({ name: account.name, location: account.location, photoUri: result.uri });
@@ -356,6 +360,7 @@ export default function ProfileScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
+      {photoSource.dialog}
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: gutter, paddingTop: topInset + 20, paddingBottom: bottomPadding }}
         showsVerticalScrollIndicator={false}
@@ -366,7 +371,7 @@ export default function ProfileScreen() {
           accessibilityLabel={effectivePhotoUri ? t.home.changePhotoA11y : t.home.addPhotoA11y}
           accessibilityState={{ busy: isSavingPhoto }}
           testID="profile-photo-button"
-          onPress={isSavingPhoto ? undefined : changePhoto}
+          onPress={isSavingPhoto ? undefined : () => photoSource.choose(t.home.changePhoto, (source) => void changePhoto(source))}
           hitSlop={6}
           style={({ pressed }) => [styles.avatarButton, { opacity: pressed ? 0.85 : 1 }]}
         >

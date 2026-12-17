@@ -1,5 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
+import { pickMedia, type MediaSource } from '@/lib/media-source';
 
 /** What came back from the picker: a picture, a refused permission, or the person backing out. */
 export type PhotoResult = { uri: string } | { denied: true } | { cancelled: true };
@@ -36,12 +37,16 @@ function shrinkForWeb(source: string): Promise<string> {
  * The picture stays on the device until the backend's upload endpoint exists;
  * then the uploaded URL replaces it on the account.
  */
-export async function pickProfilePhoto(source: 'library' | 'camera'): Promise<PhotoResult> {
-  if (Platform.OS !== 'web') {
-    const permission =
-      source === 'camera'
-        ? await ImagePicker.requestCameraPermissionsAsync()
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+export async function pickProfilePhoto(source: MediaSource): Promise<PhotoResult> {
+  if (source === 'files') {
+    const [file] = await pickMedia('files');
+    if (!file) return { cancelled: true };
+    return { uri: Platform.OS === 'web' ? await shrinkForWeb(file.uri) : file.uri };
+  }
+  // Only the camera needs a permission: the gallery opens the system picker, and
+  // asking for media access is always refused on Android 13+ (none is declared).
+  if (Platform.OS !== 'web' && source === 'camera') {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) return { denied: true };
   }
   const web = Platform.OS === 'web';

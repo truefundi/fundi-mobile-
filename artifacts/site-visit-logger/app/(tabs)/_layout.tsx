@@ -8,7 +8,6 @@ import { Tabs } from 'expo-router';
 import { NativeTabs } from 'expo-router/native-tabs';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { useWork } from '@/context/WorkContext';
-import { isWorkVerified } from '@/constants/work';
 import { useTheme } from '@/context/ThemeContext';
 import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
@@ -79,7 +78,7 @@ function NativeTabLayout() {
 }
 
 /** Older iOS, Android and web: a JS tab bar in the app's own colours. */
-function ClassicTabLayout({ hideTabBar = false }: { hideTabBar?: boolean }) {
+function ClassicTabLayout() {
   const colors = useColors();
   const { isDark } = useTheme();
   const insets = useSafeAreaInsets();
@@ -97,23 +96,23 @@ function ClassicTabLayout({ hideTabBar = false }: { hideTabBar?: boolean }) {
         tabBarInactiveTintColor: colors.mutedForeground,
         tabBarLabelStyle: styles.label,
         tabBarAllowFontScaling: false,
+        // Long forms (the technician application) need the room while typing.
+        tabBarHideOnKeyboard: true,
         tabBarItemStyle: isWeb ? styles.webItem : styles.item,
-        tabBarStyle: hideTabBar
-          ? { display: 'none' }
-          : {
-              position: 'absolute',
-              backgroundColor: isIOS ? 'transparent' : colors.background,
-              borderTopWidth: StyleSheet.hairlineWidth,
-              borderTopColor: colors.border,
-              elevation: 0,
-              // Native iOS heights come from the safe area; Android edge-to-edge & web
-              // need explicit bottom padding so tabs never sit behind 3-button or gesture nav.
-              ...(isWeb
-                ? { height: 68, paddingBottom: 10, paddingTop: 6 }
-                : !isIOS
-                  ? { height: 58 + androidBottom, paddingBottom: androidBottom, paddingTop: 6 }
-                  : {}),
-            },
+        tabBarStyle: {
+          position: 'absolute',
+          backgroundColor: isIOS ? 'transparent' : colors.background,
+          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopColor: colors.border,
+          elevation: 0,
+          // Native iOS heights come from the safe area; Android edge-to-edge & web
+          // need explicit bottom padding so tabs never sit behind 3-button or gesture nav.
+          ...(isWeb
+            ? { height: 68, paddingBottom: 10, paddingTop: 6 }
+            : !isIOS
+              ? { height: 58 + androidBottom, paddingBottom: androidBottom, paddingTop: 6 }
+              : {}),
+        },
         tabBarBackground: () =>
           isIOS ? (
             <BlurView intensity={90} tint={isDark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />
@@ -143,12 +142,6 @@ function ClassicTabLayout({ hideTabBar = false }: { hideTabBar?: boolean }) {
 }
 
 export default function TabLayout() {
-  const { mode, status } = useWork();
-  const unapprovedWorker = mode === 'working' && !isWorkVerified(status);
-
-  if (unapprovedWorker) {
-    return <ClassicTabLayout hideTabBar />;
-  }
   if (Platform.OS === 'ios' && isLiquidGlassAvailable()) {
     return <NativeTabLayout />;
   }

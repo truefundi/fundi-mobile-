@@ -15,7 +15,6 @@ import type { Service } from '@/constants/services';
 import { ActiveFilterChips, ServiceFilterSheet, ServiceSearchBar } from '@/components/search/ServiceSearch';
 import { useServiceSearch } from '@/hooks/useServiceSearch';
 import { AppHeader } from '@/components/ui/AppHeader';
-import { ModeSlider } from '@/components/ui/ModeSlider';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { WorkHome } from '@/components/work/WorkHome';
@@ -34,6 +33,7 @@ import { EmergencyServiceCard } from '@/components/home/EmergencyServiceCard';
 import { useAds } from '@/context/AdsContext';
 import { AdsCarousel } from '@/components/home/AdsCarousel';
 import { ActionDeck } from '@/components/home/ActionDeck';
+import { useDismissedCards } from '@/hooks/useDismissedCards';
 import { newestJobFirst, summarizeClientJob } from '@/lib/job-summary';
 import { openClientJob } from '@/lib/checkout-nav';
 import { SkeletonBanner } from '@/components/ui/Skeleton';
@@ -70,7 +70,7 @@ export default function HomeScreen({
   const bottomPadding = useTabScreenPadding();
   // Card widths are computed from the real screen width rather than percentages,
   // which overflowed once the gaps were added and broke the grid on most phones.
-  const { contentWidth, gutter, safeTop, safeBottom } = useResponsive();
+  const { contentWidth, gutter } = useResponsive();
   const columns = contentWidth >= THREE_COLUMN_MIN ? 3 : 2;
   const cardWidth = Math.floor((contentWidth - GRID_GAP * (columns - 1)) / columns);
   const router = useRouter();
@@ -84,10 +84,11 @@ export default function HomeScreen({
   );
   const { mode, status, setMode, mine } = useWork();
   const { account } = useAuth();
+  const deckCards = useDismissedCards(account?.id);
   // Approved, but the account is still in hiring mode: offer the switch to working.
   const canStartWorking = mode === 'hiring' && isWorkVerified(status) && account?.role !== 'TECHNICIAN';
   const [switchError, setSwitchError] = useState<string | null>(null);
-  // Only a verified worker has full technician access; unapproved users only see the application/review flow.
+  // Only a verified worker has full technician access; for unapproved users Home is the application/review flow.
   const unapprovedWorker = mode === 'working' && !isWorkVerified(status);
   const searchingJobs = mode === 'working' && isWorkVerified(status);
   const [jobQuery, setJobQuery] = useState('');
@@ -95,18 +96,21 @@ export default function HomeScreen({
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   const { activeJob, needsYou, recent } = useMemo(() => {
-    const open = jobs.filter((job) => !isClosed(job.status));
     const ongoing = jobs
       .map((job) => ({ job, summary: summarizeClientJob(job) }))
       .filter((row) => row.summary.ongoing)
       .sort((a, b) => newestJobFirst(a.job, b.job));
+    // A request whose card was cleared from Home does not come back as "Job in progress".
+    const open = jobs.filter(
+      (job) => !isClosed(job.status) && !deckCards.isDismissed(job, summarizeClientJob(job)),
+    );
     return {
       activeJob: open[0],
       // Requests waiting on the client, newest first: the deck on Home.
-      needsYou: ongoing.filter((row) => row.summary.yourTurn),
+      needsYou: ongoing.filter((row) => row.summary.yourTurn && !deckCards.isDismissed(row.job, row.summary)),
       recent: jobs.filter((job) => job.status === 'COMPLETED').slice(0, 3),
     };
-  }, [jobs]);
+  }, [jobs, deckCards.isDismissed]);
   const featuredServices = search.services.slice(0, HOME_SERVICE_COUNT);
   const useTwoServiceColumns = featuredServices.length > 4;
 
@@ -137,13 +141,11 @@ export default function HomeScreen({
   if (unapprovedWorker) {
     return (
       <View style={[styles.screen, { backgroundColor: colors.background }]}>
-        <View style={[styles.onboardingTopBar, { paddingTop: safeTop + 8, paddingHorizontal: gutter }]}>
-          <ModeSlider variant="header" />
-        </View>
+        <AppHeader />
         <ScrollView
           contentContainerStyle={[
             styles.safeArea,
-            { paddingHorizontal: gutter, paddingTop: 12, paddingBottom: safeBottom + 28 },
+            { paddingHorizontal: gutter, paddingTop: 12, paddingBottom: bottomPadding },
           ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -270,7 +272,7 @@ export default function HomeScreen({
               </Pressable>
             ) : null}
             {needsYou.length ? (
-              <ActionDeck items={needsYou} onOpen={(job) => openClientJob(router, job)} />
+              <ActionDeck items={needsYou} onOpen={(job) => openClientJob(router, job)} onDismiss={deckCards.dismiss} />
             ) : activeJob ? (
               <Pressable
                 accessibilityRole="button"
@@ -432,7 +434,6 @@ function ServiceCard({ service, width, onPress }: { service: Service; width: num
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  onboardingTopBar: { paddingBottom: 6 },
   safeArea: { paddingHorizontal: SCREEN_GUTTER, gap: 15, paddingTop: 14 },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   searchFlex: { flex: 1, minWidth: 0 },

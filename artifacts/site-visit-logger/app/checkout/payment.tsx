@@ -29,6 +29,7 @@ import { SectionCard } from '@/components/ui/SectionCard';
 import { useFundi } from '@/context/FundiContext';
 import { useAuth } from '@/context/AuthContext';
 import { getCachedCategories, resolveServiceCategoryId } from '@/lib/categories-api';
+import { keptRequestMedia } from '@/lib/requestMedia';
 import { cleanAndNormalizePhone } from '@/lib/auth-api';
 import { useCountdown } from '@/hooks/useCountdown';
 import { type MarketplaceTechnician } from '@/constants/technicians';
@@ -120,7 +121,7 @@ export default function CheckoutPaymentScreen() {
   const targetService = job?.service || params.service || technician?.service;
   const paidAlready = job?.bookingFee?.status === 'PAID';
   // The API prices the booking: base fee plus any charges the client pays.
-  const { quote } = usePaymentQuote({
+  const { quote, loading: quoteLoading } = usePaymentQuote({
     service: targetService,
     categoryId: params.categoryId || job?.serviceCategoryId,
     requestType: job?.type === 'SOS' ? 'SOS' : 'NORMAL',
@@ -128,7 +129,11 @@ export default function CheckoutPaymentScreen() {
   });
   const fallbackAmount =
     job?.bookingFee?.amount ?? (params.amount ? parseFloat(params.amount) : getServiceBookingFee(targetService));
-  const bookingAmount = paidAlready ? fallbackAmount : quote?.customerTotal ?? fallbackAmount;
+  const paymentClaim = usePaymentClaim(params.requestId || job?.id);
+  // When the API says the fee is different, report that amount next time, not the old one.
+  const bookingAmount = paidAlready
+    ? fallbackAmount
+    : paymentClaim.expectedAmount ?? quote?.customerTotal ?? fallbackAmount;
   const bookingCurrency = job?.bookingFee?.currency ?? params.currency ?? FLAT_BOOKING_FEE_CURRENCY;
 
   const [showTerms, setShowTerms] = useState(false);
@@ -141,7 +146,6 @@ export default function CheckoutPaymentScreen() {
   const [paymentReference, setPaymentReference] = useState(
     cleanAndNormalizePhone(params.verifiedPhone || account?.phone || ''),
   );
-  const paymentClaim = usePaymentClaim(params.requestId || job?.id);
   const previousPayMethod = useRef(payMethod);
   // Lists show "Confirming payment" while a reported payment waits for Fundi.
   const { setPaymentReported } = useFundi();
@@ -250,7 +254,8 @@ export default function CheckoutPaymentScreen() {
     try {
       const status = await fetchJobPhoneStatus();
       // A claim can wait past a per-job OTP's expiry; verified customers reuse account verification.
-      if (status.verified && account?.role !== 'TECHNICIAN') {
+      // Any verified account (a technician hiring too) needs no new code.
+      if (status.verified) {
         setPhoneNumber(cleanAndNormalizePhone(status.phoneNumber));
         await executeBookingAndCreateJob(null);
         return;
@@ -310,22 +315,20 @@ export default function CheckoutPaymentScreen() {
 
     const latitude = job?.locationLatitude;
     const longitude = job?.locationLongitude;
-    // The API refuses a job described in fewer than 10 characters; catch it before charging.
-    const description = (job?.problem || '').trim();
-    if (description.length < 10) {
-      setIsProcessing(false);
-      setPaymentError(tx.problemTooShort);
-      return;
-    }
-
-    const targetRequestId = params.requestId || job!.id;
-    const targetServiceCategoryId = await resolveServiceCategoryId(
-      targetService,
-      params.categoryId || job?.serviceCategoryId,
-    );
-    const normalizedPhone = cleanAndNormalizePhone(phoneNumber);
-
+    // Everything below is retried by the same button, so every failure must
+    // release it: an early exit used to leave "Retry sending" doing nothing.
     try {
+      // The API refuses a job described in fewer than 10 characters; catch it before charging.
+      const description = (job?.problem || '').trim();
+      if (description.length < 10) throw new Error(tx.problemTooShort);
+      const targetRequestId = params.requestId || job?.id;
+      if (!targetRequestId) throw new Error(tx.missingReference);
+      const targetServiceCategoryId = await resolveServiceCategoryId(
+        targetService,
+        params.categoryId || job?.serviceCategoryId,
+      );
+      const normalizedPhone = cleanAndNormalizePhone(phoneNumber);
+
       // 1. The booking payment: the one an admin approved, or a test payment in development.
       const source = sourceRef.current;
       const requestType = job?.type === 'SOS' ? 'SOS' : 'NORMAL';
@@ -339,8 +342,9 @@ export default function CheckoutPaymentScreen() {
 
       // 2. Create customer job on real backend
       // The price itself is agreed in the chat, so no amount is sent here.
-      const photos = requestMediaParts(job?.photoUris?.length ? job.photoUris : [job?.photoUri], 'photo');
-      const [video] = requestMediaParts([job?.videoUris?.[0] ?? job?.videoUri], 'video');
+      // Attachments the phone no longer has are left out rather than blocking the paid request.
+      const photos = requestMediaParts(await keptRequestMedia(job?.photoUris?.length ? job.photoUris : [job?.photoUri]), 'photo');
+      const [video] = requestMediaParts(await keptRequestMedia([job?.videoUris?.[0] ?? job?.videoUri]), 'video');
       const createdBackendJob = await createBackendJob({
         paymentId: bookingPayment.id,
         ...(verificationId ? { phoneVerificationId: verificationId } : {}),
@@ -758,6 +762,7 @@ export default function CheckoutPaymentScreen() {
               loading={paymentClaim.submitting}
               disabled={
                 isProcessing ||
+                quoteLoading ||
                 paymentMethods.loading ||
                 paymentMethods.methods.length === 0 ||
                 !payMethod
