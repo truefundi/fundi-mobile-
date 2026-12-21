@@ -1,8 +1,6 @@
 import { Feather } from '@expo/vector-icons';
-import * as DocumentPicker from 'expo-document-picker';
-import * as ImagePicker from 'expo-image-picker';
 import React, { useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { inferUploadMimeType, MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_LABEL } from '@/constants/uploads';
 import type { WorkProfile } from '@/constants/work';
@@ -10,6 +8,8 @@ import { useWork, type DocumentFile } from '@/context/WorkContext';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/context/LanguageContext';
 import { tr } from '@/i18n';
+import { CameraPermissionError, pickMedia, type MediaSource } from '@/lib/media-source';
+import { useMediaSourceDialog } from '@/components/ui/MediaSourceDialog';
 
 type ReviewDocument = NonNullable<WorkProfile['documents']>[number];
 
@@ -43,36 +43,14 @@ async function withWebSize(file: DocumentFile): Promise<DocumentFile> {
   }
 }
 
-async function pickFile(source: 'camera' | 'files'): Promise<DocumentFile | null> {
-  if (source === 'camera') {
-    const permission = await ImagePicker.requestCameraPermissionsAsync();
-    if (!permission.granted) throw new Error(tr().work.allowCameraForPhoto);
-    const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ['images'],
-      quality: 0.78,
-    });
-    const asset = result.canceled ? undefined : result.assets[0];
-    if (!asset?.uri) return null;
-    return {
-      uri: asset.uri,
-      name: asset.fileName ?? undefined,
-      size: asset.fileSize ?? undefined,
-      mimeType: inferUploadMimeType(asset.fileName ?? asset.uri, asset.mimeType) ?? 'image/jpeg',
-    };
+async function pickFile(source: MediaSource): Promise<DocumentFile | null> {
+  try {
+    const [file] = await pickMedia(source, { allowPdf: true });
+    return file ?? null;
+  } catch (error) {
+    if (error instanceof CameraPermissionError) throw new Error(tr().work.allowCameraForPhoto);
+    throw error;
   }
-  const result = await DocumentPicker.getDocumentAsync({
-    type: ['image/*', 'application/pdf'],
-    copyToCacheDirectory: true,
-    multiple: false,
-  });
-  const asset = result.canceled ? undefined : result.assets[0];
-  if (!asset?.uri) return null;
-  return withWebSize({
-    uri: asset.uri,
-    name: asset.name,
-    size: asset.size ?? undefined,
-    mimeType: inferUploadMimeType(asset.name || asset.uri, asset.mimeType),
-  });
 }
 
 function fileProblem(file: DocumentFile): string | null {
@@ -98,7 +76,7 @@ function DocumentRow({ document }: { document: ReviewDocument }) {
   const tone = denied ? colors.destructive : document.status === 'ACCEPTED' ? colors.success : colors.warning;
   const icon = denied ? 'alert-circle' : document.status === 'ACCEPTED' ? 'check-circle' : 'clock';
 
-  const send = async (source: 'camera' | 'files') => {
+  const send = async (source: MediaSource) => {
     setError(null);
     try {
       const file = await pickFile(source);
@@ -118,17 +96,10 @@ function DocumentRow({ document }: { document: ReviewDocument }) {
     }
   };
 
+  const source = useMediaSourceDialog();
   const chooseSource = () => {
     if (busy) return;
-    if (Platform.OS === 'web') {
-      void send('files');
-      return;
-    }
-    Alert.alert(t.work.replaceDocument(document.title), t.work.sendClearPhotoOrPdf, [
-      { text: t.work.takePhoto, onPress: () => void send('camera') },
-      { text: t.work.chooseFile, onPress: () => void send('files') },
-      { text: t.work.cancel, style: 'cancel' },
-    ]);
+    source.choose(t.work.replaceDocument(document.title), (from) => void send(from), t.work.sendClearPhotoOrPdf);
   };
 
   return (
@@ -191,6 +162,7 @@ function DocumentRow({ document }: { document: ReviewDocument }) {
       ) : null}
 
       {error ? <Text style={[styles.hint, { color: colors.destructive }]}>{error}</Text> : null}
+      {source.dialog}
     </View>
   );
 }
@@ -202,7 +174,7 @@ function MissingNationalIdRow() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const send = async (source: 'camera' | 'files') => {
+  const send = async (source: MediaSource) => {
     setError(null);
     try {
       const file = await pickFile(source);
@@ -221,17 +193,10 @@ function MissingNationalIdRow() {
     }
   };
 
+  const source = useMediaSourceDialog();
   const chooseSource = () => {
     if (busy) return;
-    if (Platform.OS === 'web') {
-      void send('files');
-      return;
-    }
-    Alert.alert(t.work.uploadNationalId, t.work.sendClearPhotoOrPdf, [
-      { text: t.work.takePhoto, onPress: () => void send('camera') },
-      { text: t.work.chooseFile, onPress: () => void send('files') },
-      { text: t.work.cancel, style: 'cancel' },
-    ]);
+    source.choose(t.work.uploadNationalId, (from) => void send(from), t.work.sendClearPhotoOrPdf);
   };
 
   return (
@@ -257,6 +222,7 @@ function MissingNationalIdRow() {
         </Text>
       </Pressable>
       {error ? <Text style={[styles.hint, { color: colors.destructive }]}>{error}</Text> : null}
+      {source.dialog}
     </View>
   );
 }

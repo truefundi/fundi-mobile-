@@ -221,7 +221,7 @@ export default function SosDispatchScreen() {
   const locationLabel = activeJob?.locationLabel || params.locationLabel || params.address || 'Current GPS Location';
   const sosPaid = activeJob?.bookingFee?.status === 'PAID';
   // The API prices the emergency booking: SOS fee plus any charges the client pays.
-  const { quote: sosQuote } = usePaymentQuote({
+  const { quote: sosQuote, loading: quoteLoading } = usePaymentQuote({
     service: serviceName,
     categoryId: params.categoryId || activeJob?.serviceCategoryId,
     requestType: 'SOS',
@@ -229,7 +229,7 @@ export default function SosDispatchScreen() {
   });
   const dispatchFee = sosPaid
     ? activeJob?.bookingFee?.amount ?? EMERGENCY_DISPATCH_FEE
-    : sosQuote?.customerTotal ?? activeJob?.bookingFee?.amount ?? EMERGENCY_DISPATCH_FEE;
+    : paymentClaim.expectedAmount ?? sosQuote?.customerTotal ?? activeJob?.bookingFee?.amount ?? EMERGENCY_DISPATCH_FEE;
 
   // Follow the real dispatch: who is being asked, and whether someone accepted.
   useEffect(() => {
@@ -303,7 +303,6 @@ export default function SosDispatchScreen() {
       if (
         status.verified &&
         verifiedPhone &&
-        account?.role !== 'TECHNICIAN' &&
         (!enteredPhone || enteredPhone === verifiedPhone)
       ) {
         setPhoneNumber(verifiedPhone);
@@ -786,6 +785,7 @@ export default function SosDispatchScreen() {
                 loading={paymentClaim.submitting}
                 disabled={
                   phase === 'AUTHORIZING' ||
+                  quoteLoading ||
                   paymentMethods.loading ||
                   paymentMethods.methods.length === 0 ||
                   !payMethod

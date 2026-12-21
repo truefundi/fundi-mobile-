@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
-import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, UIManager, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { Animated, LayoutAnimation, PanResponder, Platform, Pressable, StyleSheet, Text, UIManager, View } from 'react-native';
 import type { Job } from '@/constants/jobs';
 import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
@@ -21,18 +21,158 @@ type Props = {
   /** Newest first: the first item is the front card. */
   items: DeckItem[];
   onOpen: (job: Job) => void;
+  /** Removes cards from Home (the requests themselves stay). */
+  onDismiss: (items: DeckItem[]) => void;
 };
+
+const NATIVE = Platform.OS !== 'web';
+/** A swipe past this share of the card's width removes it. */
+const DISMISS_SHARE = 0.35;
+/** A quick flick removes it even when shorter. */
+const FLICK = 0.6;
+const SLIDE_MS = 220;
+
+/** Collapses the gap a removed card leaves, smoothly. */
+function animateLayout() {
+  LayoutAnimation.configureNext(LayoutAnimation.create(220, 'easeInEaseOut', 'opacity'));
+}
+
+/**
+ * A card that slides away sideways. The swipe only starts on a clearly
+ * horizontal drag, so the page still scrolls and a tap still opens the card.
+ */
+function SwipeToDismiss({
+  children,
+  onDismiss,
+  leaving,
+  label,
+  testID,
+}: {
+  /** Given a check for "this was a drag", so the card is not also opened as a tap. */
+  children: (wasDragged: () => boolean) => React.ReactNode;
+  onDismiss: () => void;
+  /** Set by "Clear all": slide out without a swipe. */
+  leaving?: boolean;
+  label: string;
+  testID?: string;
+}) {
+  const colors = useColors();
+  const x = useRef(new Animated.Value(0)).current;
+  const width = useRef(0);
+  const gone = useRef(false);
+  // A drag must not also open the card: browsers send a click when it ends.
+  const lastDrag = useRef(0);
+  const wasDragged = () => Date.now() - lastDrag.current < 400;
+
+  const slideOut = (direction: 1 | -1) => {
+    if (gone.current) return;
+    gone.current = true;
+    Animated.timing(x, {
+      toValue: direction * (width.current || 400),
+      duration: SLIDE_MS,
+      useNativeDriver: NATIVE,
+    }).start(() => {
+      animateLayout();
+      onDismiss();
+    });
+  };
+
+  React.useEffect(() => {
+    if (leaving) slideOut(1);
+    // Only a new "Clear all" starts it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaving]);
+
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
+        onPanResponderMove: (_e, g) => {
+          lastDrag.current = Date.now();
+          x.setValue(g.dx);
+        },
+        onPanResponderRelease: (_e, g) => {
+          lastDrag.current = Date.now();
+          const far = Math.abs(g.dx) > (width.current || 300) * DISMISS_SHARE;
+          const flicked = Math.abs(g.vx) > FLICK && Math.abs(g.dx) > 30;
+          if (far || flicked) slideOut(g.dx > 0 ? 1 : -1);
+          else Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE, bounciness: 6 }).start();
+        },
+        onPanResponderTerminate: () => Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE }).start(),
+        onPanResponderTerminationRequest: () => false,
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const opacity = x.interpolate({ inputRange: [-300, 0, 300], outputRange: [0.2, 1, 0.2], extrapolate: 'clamp' });
+  const hintOpacity = x.interpolate({ inputRange: [-60, -15, 0, 15, 60], outputRange: [1, 0, 0, 0, 1], extrapolate: 'clamp' });
+
+  return (
+    <View
+      onLayout={(e) => {
+        width.current = e.nativeEvent.layout.width;
+      }}
+      accessible={false}
+      testID={testID}
+    >
+      {/* What a swipe does, shown behind the card as it moves. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.swipeHint, { backgroundColor: colors.destructive + '1F', borderColor: colors.destructive, opacity: hintOpacity }]}
+      >
+        <Ionicons name="trash-outline" size={18} color={colors.destructive} />
+        <Text style={[styles.swipeHintText, { color: colors.destructive }]}>{label}</Text>
+        <View style={{ flex: 1 }} />
+        <Text style={[styles.swipeHintText, { color: colors.destructive }]}>{label}</Text>
+        <Ionicons name="trash-outline" size={18} color={colors.destructive} />
+      </Animated.View>
+      <Animated.View
+        style={{ transform: [{ translateX: x }], opacity }}
+        accessibilityActions={[{ name: 'dismiss', label }]}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === 'dismiss') slideOut(1);
+        }}
+        {...pan.panHandlers}
+      >
+        {children(wasDragged)}
+      </Animated.View>
+    </View>
+  );
+}
 
 /**
  * Requests waiting on the client, as a pile of cards: the newest in front, the
  * rest peeking out behind it, and a count on top. Tapping the header fans the
  * pile out into a list (and back).
  */
-export function ActionDeck({ items, onOpen }: Props) {
+export function ActionDeck({ items, onOpen, onDismiss }: Props) {
   const colors = useColors();
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
+  // Every card slides out on "Clear all", a little after the one above it.
+  const [clearing, setClearing] = useState(false);
+  const cleared = useRef(0);
   if (!items.length) return null;
+
+  const clearAll = () => {
+    if (clearing) return;
+    cleared.current = 0;
+    setClearing(true);
+  };
+  const removeOne = (item: DeckItem) => {
+    if (!clearing) {
+      onDismiss([item]);
+      return;
+    }
+    // During "Clear all", remove them together once the last has slid away.
+    cleared.current += 1;
+    if (cleared.current >= items.length) {
+      onDismiss(items);
+      setClearing(false);
+      setOpen(false);
+    }
+  };
 
   const total = items.length;
   const toggle = () => {
@@ -42,12 +182,21 @@ export function ActionDeck({ items, onOpen }: Props) {
   const behind = open ? 0 : Math.min(PEEK, total - 1);
 
   const card = (item: DeckItem, index: number) => (
-    <Pressable
+    <SwipeToDismiss
       key={item.job.id}
+      onDismiss={() => removeOne(item)}
+      leaving={clearing}
+      label={t.home.removeCard}
+      testID={`home-deck-swipe-${index}`}
+    >
+    {(wasDragged) => (
+    <Pressable
       accessibilityRole="button"
       accessibilityLabel={t.home.deckCardA11y(index + 1, total, item.job.service, item.summary.label, item.summary.hint)}
       testID={`home-deck-card-${index}`}
-      onPress={() => onOpen(item.job)}
+      onPress={() => {
+        if (!wasDragged()) onOpen(item.job);
+      }}
       style={({ pressed }) => [
         styles.card,
         { backgroundColor: colors.card, borderColor: colors.primary, opacity: pressed ? 0.85 : 1 },
@@ -76,6 +225,8 @@ export function ActionDeck({ items, onOpen }: Props) {
         <Ionicons name="chevron-forward" size={16} color={colors.primary} />
       </View>
     </Pressable>
+    )}
+    </SwipeToDismiss>
   );
 
   return (
@@ -105,7 +256,22 @@ export function ActionDeck({ items, onOpen }: Props) {
       </Pressable>
 
       {open ? (
-        <View style={styles.list}>{items.map(card)}</View>
+        <View style={styles.list}>
+          {total > 1 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t.home.clearAllA11y(total)}
+              onPress={clearAll}
+              hitSlop={8}
+              style={styles.clearAll}
+              testID="home-deck-clear-all"
+            >
+              <Ionicons name="close-circle-outline" size={15} color={colors.destructive} />
+              <Text style={[styles.clearAllText, { color: colors.destructive }]}>{t.home.clearAll}</Text>
+            </Pressable>
+          ) : null}
+          {items.map(card)}
+        </View>
       ) : (
         <View style={{ paddingBottom: behind * PEEK_OFFSET }}>
           {/* The cards behind, smaller and lighter the further back. */}
@@ -148,6 +314,22 @@ const styles = StyleSheet.create({
   headerAction: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   headerActionText: { fontFamily: 'Inter_700Bold', fontSize: 13 },
   list: { gap: 10 },
+  clearAll: { alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: -2 },
+  clearAllText: { fontFamily: 'Inter_700Bold', fontSize: 13 },
+  swipeHint: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1.5,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+  },
+  swipeHintText: { fontFamily: 'Inter_700Bold', fontSize: 13 },
   peek: {
     position: 'absolute',
     borderWidth: 1.5,

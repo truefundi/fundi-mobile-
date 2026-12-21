@@ -102,6 +102,28 @@ export async function persistRequestMedia(media: RequestMediaInput[]): Promise<s
   );
 }
 
+/**
+ * The saved attachments that still exist on this phone, by their current address.
+ * A request can be sent long after its photos were picked (the fee is confirmed
+ * later), iOS moves the app's folder on every update, and a missing file used
+ * to fail the whole upload on every retry.
+ */
+export async function keptRequestMedia(uris: Array<string | undefined>): Promise<string[]> {
+  const present = uris.filter((uri): uri is string => Boolean(uri));
+  if (Platform.OS === 'web') return present;
+  return present.flatMap((uri) => {
+    if (!uri.startsWith('file:')) return [uri];
+    try {
+      const kept = uri.includes('/fundi-attachments/')
+        ? new File(new Directory(Paths.document, 'fundi-attachments'), uri.split('/').pop()!)
+        : new File(uri);
+      if (kept.exists) return [kept.uri];
+    } catch {}
+    console.warn('A request attachment is no longer on this phone and was left out:', uri);
+    return [];
+  });
+}
+
 /** Protected job and chat media need the user's token, so an <Image> cannot load them directly. */
 const PROTECTED_MEDIA =
   /\/api\/v1\/(?:jobs\/[^/]+\/media\/[^/?#]+|chat\/rooms\/[^/]+\/messages\/[^/?#]+\/media)/;

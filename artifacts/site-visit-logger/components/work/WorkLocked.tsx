@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import React from 'react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useWork } from '@/context/WorkContext';
@@ -12,6 +13,7 @@ import { isWorkPending, isWorkRejected } from '@/constants/work';
  * a customer. This says plainly why the tab is empty and where to go.
  */
 export function WorkLocked() {
+  const router = useRouter();
   const { status } = useWork();
   const { t } = useLanguage();
   const pending = isWorkPending(status);
@@ -29,6 +31,7 @@ export function WorkLocked() {
             ? t.work.lockedRejectedText
             : t.work.lockedStartText
       }
+      action={{ label: t.work.goToApplication, onPress: () => router.navigate('/'), testID: 'locked-go-to-application' }}
     />
   );
 }
