@@ -15,7 +15,8 @@ import { Feather, Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { useDisputes, type DisputePartyRole, type DisputeRecord } from '@/context/DisputeContext';
-import * as ImagePicker from 'expo-image-picker';
+import { CameraPermissionError, pickMedia } from '@/lib/media-source';
+import { useMediaSourceDialog } from '@/components/ui/MediaSourceDialog';
 import { useLanguage } from '@/context/LanguageContext';
 import { tr } from '@/i18n';
 import { job } from '@/i18n/job';
@@ -116,17 +117,17 @@ export function ReportDisputeModal({
 
   const otherStatement = existingDispute?.statements.find((s) => s.submittedBy !== role);
 
-  const handlePickPhoto = async () => {
+  const photoSource = useMediaSourceDialog();
+  const handlePickPhoto = () => photoSource.choose(d.uploadPhoto, (source) => void pickEvidence(source));
+  const pickEvidence = async (source: 'camera' | 'library' | 'files') => {
     try {
-      const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        quality: 0.7,
-      });
-      if (!res.canceled && res.assets && res.assets[0]) {
-        setPhotoUri(res.assets[0].uri);
+      const [file] = await pickMedia(source, { quality: 0.7 });
+      if (file) setPhotoUri(file.uri);
+    } catch (error) {
+      if (error instanceof CameraPermissionError) {
+        Alert.alert(d.photoErrorTitle, t.common.cameraPermission);
+        return;
       }
-    } catch {
       Alert.alert(d.photoErrorTitle, d.photoErrorMessage);
     }
   };
@@ -418,6 +419,7 @@ export function ReportDisputeModal({
           </View>
         </View>
       </View>
+      {photoSource.dialog}
     </Modal>
   );
 }

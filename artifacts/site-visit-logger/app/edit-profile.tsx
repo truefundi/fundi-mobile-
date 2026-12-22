@@ -13,6 +13,8 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useProfile } from '@/context/ProfileContext';
 import { useColors } from '@/hooks/useColors';
 import { pickProfilePhoto } from '@/lib/profilePhoto';
+import type { MediaSource } from '@/lib/media-source';
+import { useMediaSourceDialog } from '@/components/ui/MediaSourceDialog';
 
 /** Which field an error belongs to, so it shows under that field. */
 type ErrorAt = 'photo' | 'name' | 'location' | 'save';
@@ -30,12 +32,14 @@ export default function EditProfileScreen() {
   const [isSaving, setIsSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
+  const photoSource = useMediaSourceDialog();
+
   if (!account) return null;
 
   const changed = name !== account.name || location !== account.location || photoUri !== account.photoUri;
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/profile'));
 
-  const choosePhoto = async (source: 'library' | 'camera') => {
+  const choosePhoto = async (source: MediaSource) => {
     setError(null);
     try {
       const result = await pickProfilePhoto(source);
@@ -99,13 +103,10 @@ export default function EditProfileScreen() {
             icon="image-outline"
             variant="outline"
             size="small"
-            onPress={() => choosePhoto('library')}
+            onPress={() => photoSource.choose(photoUri ? t.home.changePhoto : t.home.choosePhoto, (source) => void choosePhoto(source))}
             testID="edit-profile-choose-photo"
           />
-          {/* Browsers open the same file picker for both, so web gets one button. */}
-          {Platform.OS !== 'web' ? (
-            <Button label={t.home.takePhoto} icon="camera-outline" variant="outline" size="small" onPress={() => choosePhoto('camera')} testID="edit-profile-take-photo" />
-          ) : null}
+          {photoSource.dialog}
           {photoUri ? (
             <Pressable
               accessibilityRole="button"
