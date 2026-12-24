@@ -7,6 +7,7 @@ import { isLiquidGlassAvailable } from 'expo-glass-effect';
 import { Tabs } from 'expo-router';
 import { NativeTabs } from 'expo-router/native-tabs';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
+import { unreadLabel, useChatRooms } from '@/context/ChatRoomsContext';
 import { useWork } from '@/context/WorkContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -25,11 +26,14 @@ type TabSpec = {
   sf: SFSymbol;
   sfSelected: SFSymbol;
   feather: React.ComponentProps<typeof Feather>['name'];
+  /** Unread messages, on Chats. */
+  badge?: string;
 };
 
 function useTabSpecs(): TabSpec[] {
   const { mode } = useWork();
   const { t } = useLanguage();
+  const { totalUnread, unreadCapped } = useChatRooms();
   const working = mode === 'working';
   return [
     { name: 'index', title: t.tabHome, sf: 'house', sfSelected: 'house.fill', feather: 'home' },
@@ -42,6 +46,7 @@ function useTabSpecs(): TabSpec[] {
       sf: 'bubble.left.and.bubble.right',
       sfSelected: 'bubble.left.and.bubble.right.fill',
       feather: 'message-square',
+      badge: unreadLabel(totalUnread, unreadCapped) ?? undefined,
     },
     working
       ? { name: 'activity', title: t.tabJobs, sf: 'briefcase', sfSelected: 'briefcase.fill', feather: 'briefcase' }
@@ -71,6 +76,7 @@ function NativeTabLayout() {
         <NativeTabs.Trigger key={tab.name} name={tab.name}>
           <NativeTabs.Trigger.Icon sf={{ default: tab.sf, selected: tab.sfSelected }} />
           <NativeTabs.Trigger.Label>{tab.title}</NativeTabs.Trigger.Label>
+          {tab.badge ? <NativeTabs.Trigger.Badge>{tab.badge}</NativeTabs.Trigger.Badge> : null}
         </NativeTabs.Trigger>
       ))}
     </NativeTabs>
@@ -80,6 +86,7 @@ function NativeTabLayout() {
 /** Older iOS, Android and web: a JS tab bar in the app's own colours. */
 function ClassicTabLayout() {
   const colors = useColors();
+  const { t } = useLanguage();
   const { isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const tabs = useTabSpecs();
@@ -127,7 +134,9 @@ function ClassicTabLayout() {
           name={tab.name}
           options={{
             title: tab.title,
-            tabBarAccessibilityLabel: tab.title,
+            tabBarAccessibilityLabel: tab.badge ? `${tab.title}, ${t.chat.unreadCount(tab.badge)}` : tab.title,
+            tabBarBadge: tab.badge,
+            tabBarBadgeStyle: [styles.badge, { backgroundColor: colors.primary, color: colors.primaryForeground }],
             tabBarIcon: ({ color, focused }) =>
               isIOS ? (
                 <SymbolView name={focused ? tab.sfSelected : tab.sf} tintColor={color} size={23} />
@@ -150,6 +159,7 @@ export default function TabLayout() {
 
 const styles = StyleSheet.create({
   label: { fontFamily: 'Inter_600SemiBold', fontSize: 11, letterSpacing: 0.1 },
+  badge: { fontFamily: 'Inter_700Bold', fontSize: 10 },
   item: { paddingTop: 4 },
   webItem: { gap: 2 },
 });

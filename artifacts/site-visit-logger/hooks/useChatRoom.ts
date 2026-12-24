@@ -2,23 +2,34 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useChatSocketStatus } from '@/hooks/useChatSocketStatus';
 import { tr } from '@/i18n';
+import { useChatRooms } from '@/context/ChatRoomsContext';
 import { ApiRequestError } from '@/lib/api';
 import {
   CHAT_TEXT_MAX_LENGTH,
+  deleteChatMessage,
+  editChatRoomText,
+  forViewer,
   getChatRoom,
+  hideChatMessage,
   isChatRoomWritable,
   listChatRoomMessages,
   listChatRooms,
   markChatRoomRead,
   pickRoomForJob,
+  reactToChatMessage,
+  sendChatRoomContact,
+  sendChatRoomLocation,
   sendChatRoomMedia,
   sendChatRoomText,
   type BackendChatMessage,
   type BackendChatRoom,
+  type ChatContactPayload,
+  type ChatLocationPayload,
   type ChatMediaType,
   type ChatReadResult,
 } from '@/lib/chat-rooms-api';
 import { emitTyping, joinChatRoom, onChatEvent } from '@/lib/chat-socket';
+import { onAppEvent } from '@/lib/events-socket';
 
 const PAGE_SIZE = 50;
 /** REST refresh interval while the realtime socket is unavailable. */
@@ -26,6 +37,8 @@ const OFFLINE_POLL_MS = 6_000;
 /** How often a job without a chat room yet re-checks for one. */
 const ROOM_WAIT_POLL_MS = 8_000;
 const TYPING_TIMEOUT_MS = 5_000;
+/** A sent message can be corrected for this long. */
+export const EDIT_WINDOW_MS = 15 * 60_000;
 
 export type ChatDeliveryState = 'sending' | 'failed';
 
@@ -44,6 +57,12 @@ export type ChatRoomResolution = 'resolving' | 'found' | 'not-found' | 'error';
 function byCreatedAt(a: BackendChatMessage, b: BackendChatMessage) {
   const diff = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
   return diff !== 0 ? diff : a.id.localeCompare(b.id);
+}
+
+/** The server may have converted the file (voice.amr becomes voice.m4a), so only its name counts. */
+function sameFile(a: BackendChatMessage, b: BackendChatMessage) {
+  const stem = (name: string | null) => (name ?? '').replace(/\.[^.]*$/, '');
+  return !a.fileName || stem(a.fileName) === stem(b.fileName);
 }
 
 /** Merges server messages into the timeline by id, keeping pending messages at the end. */
@@ -66,17 +85,30 @@ function mergeMessages(
           p.delivery === 'sending' &&
           p.senderId === message.senderId &&
           p.type === message.type &&
-          (message.type === 'TEXT' ? p.text === message.text : p.fileName === message.fileName),
+          (p.localUri ? sameFile(p, message) : p.type !== 'TEXT' || p.text === message.text),
       );
       if (echoIndex >= 0) pending.splice(echoIndex, 1);
     }
-    confirmed.set(message.id, message);
+    const known = confirmed.get(message.id);
+    confirmed.set(message.id, {
+      ...message,
+      // An answer asked for before a receipt arrived must not take it back.
+      readByViewer: message.readByViewer || Boolean(known?.readByViewer),
+      deliveredAt: message.deliveredAt ?? known?.deliveredAt,
+    });
   }
   return [...[...confirmed.values()].sort(byCreatedAt), ...pending];
 }
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
+}
+
+/** The answered message as shown above the reply until the server confirms it. */
+function quote(message?: ChatTimelineMessage) {
+  if (!message) return null;
+  const { id, senderId, senderRole, type, text, fileName } = message;
+  return { id, senderId, senderRole, type, text, fileName, isHidden: false };
 }
 
 let localSeq = 0;
@@ -94,6 +126,7 @@ function localId() {
 export function useChatRoom(routeId?: string, jobIdHint?: string) {
   const { account } = useAuth();
   const viewerId = account?.id;
+  const { markRoomSeen, refreshQuietly } = useChatRooms();
   const socketStatus = useChatSocketStatus(Boolean(account));
 
   const [resolution, setResolution] = useState<ChatRoomResolution>('resolving');
@@ -105,6 +138,8 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [otherTyping, setOtherTyping] = useState(false);
   const [resolveAttempt, setResolveAttempt] = useState(0);
+  /** This room's events are arriving. Being connected is not enough: the room must be joined too. */
+  const [isLive, setIsLive] = useState(false);
 
   const roomId = room?.id;
   const roomJobId = useRef<string | undefined>(undefined);
@@ -259,16 +294,16 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
   // ── Realtime subscription ───────────────────────────────────────────────
   useEffect(() => {
     if (!roomId) return;
-    const leave = joinChatRoom(roomId);
+    const leave = joinChatRoom(roomId, setIsLive);
     const forRoom = <T extends { roomId?: string }>(handler: (payload: T) => void) =>
       (payload: T) => {
         if (payload?.roomId === roomId) handler(payload);
       };
     const upsert = forRoom<BackendChatMessage>((message) =>
-      setMessages((current) => mergeMessages(current, [message])),
+      setMessages((current) => mergeMessages(current, [forViewer(message, viewerId)])),
     );
     const offNew = onChatEvent('chat:message:new', forRoom<BackendChatMessage>((message) => {
-      setMessages((current) => mergeMessages(current, [message]));
+      setMessages((current) => mergeMessages(current, [forViewer(message, viewerId)]));
       if (message.senderId && message.senderId !== viewerId) setOtherTyping(false);
     }));
     const offUpdated = onChatEvent('chat:message:updated', upsert);
@@ -301,6 +336,21 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
         });
       });
     });
+    const offDelivered = onChatEvent(
+      'chat:message:delivered',
+      forRoom((receipt: { roomId?: string; userId?: string; messageId?: string; deliveredAt?: string }) => {
+        setMessages((current) => {
+          const target = current.find((m) => m.id === receipt.messageId);
+          if (!target) return current;
+          const cutoff = new Date(target.createdAt).getTime();
+          return current.map((m) =>
+            m.delivery || m.deliveredAt || m.senderId === receipt.userId || new Date(m.createdAt).getTime() > cutoff
+              ? m
+              : { ...m, deliveredAt: receipt.deliveredAt },
+          );
+        });
+      }),
+    );
     const offTyping = onChatEvent('chat:typing', (payload: { userId?: string; active?: boolean }) => {
       if (!payload?.userId || payload.userId === viewerId) return;
       if (typingTimer.current) clearTimeout(typingTimer.current);
@@ -309,8 +359,20 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
         typingTimer.current = setTimeout(() => setOtherTyping(false), TYPING_TIMEOUT_MS);
       }
     });
+    // The same news on the account's own channel, in case the chat one is down.
+    // The note about a new work status is written just after it is announced.
+    let noteTimer: ReturnType<typeof setTimeout> | undefined;
+    const offStatus = onAppEvent('job:updated', (payload: { jobId?: string }) => {
+      if (payload?.jobId !== roomJobId.current) return;
+      void refreshRoom();
+      clearTimeout(noteTimer);
+      noteTimer = setTimeout(() => void syncLatest(), 1_000);
+    });
     return () => {
       leave();
+      setIsLive(false);
+      offStatus();
+      clearTimeout(noteTimer);
       offNew();
       offUpdated();
       offDeleted();
@@ -319,21 +381,20 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
       offJob();
       offMember();
       offRead();
+      offDelivered();
       offTyping();
       if (typingTimer.current) clearTimeout(typingTimer.current);
     };
-  }, [roomId, viewerId, refreshRoom]);
+  }, [roomId, viewerId, refreshRoom, syncLatest]);
 
-  // Catch up on reconnect; poll while the socket is down.
-  const previousStatus = useRef(socketStatus);
+  // Catch up once the room is live; poll until then and whenever it drops.
   useEffect(() => {
     if (!roomId) return;
-    if (socketStatus === 'connected' && previousStatus.current !== 'connected') {
+    if (isLive) {
       void syncLatest();
       void refreshRoom();
+      return;
     }
-    previousStatus.current = socketStatus;
-    if (socketStatus === 'connected') return;
     let tick = 0;
     const timer = setInterval(() => {
       tick += 1;
@@ -341,7 +402,7 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
       if (tick % 4 === 0) void refreshRoom();
     }, OFFLINE_POLL_MS);
     return () => clearInterval(timer);
-  }, [socketStatus, roomId, syncLatest, refreshRoom]);
+  }, [isLive, roomId, syncLatest, refreshRoom]);
 
   // ── Read receipts ───────────────────────────────────────────────────────
   const latestIncomingUnread = useMemo(() => {
@@ -361,6 +422,7 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
     const cutoff = new Date(latestIncomingUnread.createdAt).getTime();
     markChatRoomRead(roomId, targetId)
       .then(() => {
+        markRoomSeen(roomId);
         if (!mounted.current) return;
         setMessages((current) =>
           current.map((m) =>
@@ -374,7 +436,7 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
         // Allow a retry on the next render cycle (e.g. after reconnecting).
         if (lastReadRequested.current === targetId) lastReadRequested.current = null;
       });
-  }, [roomId, latestIncomingUnread, viewerId]);
+  }, [roomId, latestIncomingUnread, viewerId, markRoomSeen]);
 
   // ── Sending ─────────────────────────────────────────────────────────────
   const canWrite = room ? isChatRoomWritable(room) : false;
@@ -439,21 +501,48 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
     [refreshRoom],
   );
 
+  /** Shows a message at once and sends it; it can be retried when that fails. */
+  const post = useCallback(
+    (partial: Partial<ChatTimelineMessage>, request: () => Promise<BackendChatMessage>) => {
+      const pending = pendingMessage(partial);
+      requests.current.set(pending.id, request);
+      setMessages((current) => [...current, pending]);
+      void deliver(pending, request);
+    },
+    [pendingMessage, deliver],
+  );
+
   const sendText = useCallback(
-    (text: string) => {
+    (text: string, replyTo?: ChatTimelineMessage) => {
       const body = text.trim();
       if (!roomId || !body) return;
       if (body.length > CHAT_TEXT_MAX_LENGTH) {
         throw new Error(tr().chat.messageTooLong(CHAT_TEXT_MAX_LENGTH));
       }
-      const pending = pendingMessage({ text: body });
-      const request = () => sendChatRoomText(roomId, body);
-      requests.current.set(pending.id, request);
-      setMessages((current) => [...current, pending]);
       emitTyping(roomId, false);
-      void deliver(pending, request);
+      post({ text: body, replyTo: quote(replyTo) }, () => sendChatRoomText(roomId, body, replyTo?.id));
     },
-    [roomId, pendingMessage, deliver],
+    [roomId, post],
+  );
+
+  const sendLocation = useCallback(
+    (place: ChatLocationPayload, replyTo?: ChatTimelineMessage) => {
+      if (!roomId) return;
+      post({ type: 'LOCATION', payload: place, replyTo: quote(replyTo) }, () =>
+        sendChatRoomLocation(roomId, place, replyTo?.id),
+      );
+    },
+    [roomId, post],
+  );
+
+  const sendContact = useCallback(
+    (contact: ChatContactPayload, replyTo?: ChatTimelineMessage) => {
+      if (!roomId) return;
+      post({ type: 'CONTACT', payload: contact, replyTo: quote(replyTo) }, () =>
+        sendChatRoomContact(roomId, contact, replyTo?.id),
+      );
+    },
+    [roomId, post],
   );
 
   const sendMedia = useCallback(
@@ -461,22 +550,92 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
       type: ChatMediaType,
       file: { uri: string; name?: string; mimeType?: string; sizeBytes?: number },
       durationSeconds?: number,
+      replyTo?: ChatTimelineMessage,
     ) => {
       if (!roomId) return;
-      const pending = pendingMessage({
-        type,
-        fileName: file.name ?? null,
-        mimeType: file.mimeType ?? null,
-        sizeBytes: file.sizeBytes ?? null,
-        durationSeconds: durationSeconds ?? null,
-        localUri: file.uri,
-      });
-      const request = () => sendChatRoomMedia(roomId, type, file, durationSeconds);
-      requests.current.set(pending.id, request);
-      setMessages((current) => [...current, pending]);
-      void deliver(pending, request);
+      post(
+        {
+          type,
+          fileName: file.name ?? null,
+          mimeType: file.mimeType ?? null,
+          sizeBytes: file.sizeBytes ?? null,
+          durationSeconds: durationSeconds ?? null,
+          localUri: file.uri,
+          replyTo: quote(replyTo),
+        },
+        () => sendChatRoomMedia(roomId, type, file, durationSeconds, replyTo?.id),
+      );
     },
-    [roomId, pendingMessage, deliver],
+    [roomId, post],
+  );
+
+  /** Own text messages, for 15 minutes. */
+  const canEdit = useCallback(
+    (message: ChatTimelineMessage) =>
+      canWrite &&
+      message.type === 'TEXT' &&
+      message.senderId === viewerId &&
+      !message.delivery &&
+      !message.isTombstone &&
+      !message.isBlocked &&
+      Date.now() - new Date(message.createdAt).getTime() < EDIT_WINDOW_MS,
+    [canWrite, viewerId],
+  );
+
+  const editText = useCallback(
+    async (messageId: string, text: string) => {
+      const body = text.trim();
+      const original = messages.find((m) => m.id === messageId);
+      if (!roomId || !body || !original || original.text === body) return;
+      if (!canEdit(original)) throw new Error(tr().chat.editTooLate);
+      const saved = await editChatRoomText(roomId, messageId, body);
+      if (mounted.current) setMessages((current) => mergeMessages(current, [saved]));
+    },
+    [roomId, messages, canEdit],
+  );
+
+  /** Own messages can be taken back for both sides until the other side sees them. */
+  const canDeleteForEveryone = useCallback(
+    (message: ChatTimelineMessage) => canWrite && message.senderId === viewerId && !message.readByOtherSide,
+    [canWrite, viewerId],
+  );
+
+  const deleteMessage = useCallback(
+    async (messageId: string, scope: 'everyone' | 'me') => {
+      if (!roomId) return;
+      if (scope === 'everyone') {
+        const deleted = await deleteChatMessage(roomId, messageId);
+        if (mounted.current) setMessages((current) => mergeMessages(current, [deleted]));
+        return;
+      }
+      await hideChatMessage(roomId, messageId);
+      if (mounted.current) setMessages((current) => current.filter((m) => m.id !== messageId));
+      // It may have been the line shown in the list of chats.
+      void refreshQuietly();
+    },
+    [roomId, refreshQuietly],
+  );
+
+  /** Reacts with an emoji; the same one again takes it back. */
+  const react = useCallback(
+    async (messageId: string, emoji: string) => {
+      const original = messages.find((m) => m.id === messageId);
+      if (!roomId || !viewerId || !original) return;
+      const before = original.reactions ?? [];
+      const others = before.filter((r) => r.userId !== viewerId);
+      const next = before.some((r) => r.userId === viewerId && r.emoji === emoji) ? null : emoji;
+      const show = (reactions: typeof before) =>
+        setMessages((current) => current.map((m) => (m.id === messageId ? { ...m, reactions } : m)));
+      show(next ? [...others, { userId: viewerId, emoji: next }] : others);
+      try {
+        const saved = await reactToChatMessage(roomId, messageId, next);
+        if (mounted.current) setMessages((current) => mergeMessages(current, [saved]));
+      } catch (error) {
+        if (mounted.current) show(before);
+        throw error;
+      }
+    },
+    [roomId, viewerId, messages],
   );
 
   const retryMessage = useCallback(
@@ -526,6 +685,13 @@ export function useChatRoom(routeId?: string, jobIdHint?: string) {
     setTyping,
     sendText,
     sendMedia,
+    sendLocation,
+    sendContact,
+    canEdit,
+    editText,
+    canDeleteForEveryone,
+    deleteMessage,
+    react,
     retryMessage,
     discardMessage,
   };

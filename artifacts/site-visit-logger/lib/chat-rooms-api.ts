@@ -17,8 +17,8 @@ import { apiRequest, apiUpload } from '@/lib/api';
 export type ChatRoomStatus = 'ACTIVE' | 'DISABLED' | 'COMPLETED';
 export type ChatMemberRole = 'CUSTOMER' | 'TECHNICIAN' | 'ADMIN';
 export type ChatSenderRole = 'CUSTOMER' | 'TECHNICIAN' | 'ADMIN' | 'SYSTEM';
-export type ChatMessageType = 'TEXT' | 'VOICE_NOTE' | 'FILE' | 'IMAGE' | 'VIDEO' | 'SYSTEM';
-export type ChatMediaType = Exclude<ChatMessageType, 'TEXT' | 'SYSTEM'>;
+export type ChatMessageType = 'TEXT' | 'VOICE_NOTE' | 'FILE' | 'IMAGE' | 'VIDEO' | 'LOCATION' | 'CONTACT' | 'SYSTEM';
+export type ChatMediaType = Exclude<ChatMessageType, 'TEXT' | 'LOCATION' | 'CONTACT' | 'SYSTEM'>;
 
 /** Job statuses in which the backend accepts new chat messages. */
 export const CHAT_WRITABLE_JOB_STATUSES = ['ASSIGNED', 'PAUSED'] as const;
@@ -70,6 +70,25 @@ export interface ChatReadReceipt {
   readAt: string;
 }
 
+export type ChatLocationPayload = { latitude: number; longitude: number; name?: string | null; address?: string | null };
+export type ChatContactPayload = { name: string; phoneNumbers: string[] };
+
+/** The message another one answers, as shown above it. */
+export interface ChatReplyPreview {
+  id: string;
+  senderId: string | null;
+  senderRole: ChatSenderRole;
+  type: ChatMessageType;
+  text: string | null;
+  fileName: string | null;
+  isHidden: boolean;
+}
+
+export interface ChatReaction {
+  userId: string;
+  emoji: string;
+}
+
 export interface BackendChatMessage {
   id: string;
   roomId: string;
@@ -91,6 +110,33 @@ export interface BackendChatMessage {
   readBy: ChatReadReceipt[];
   readByOtherSide: boolean;
   readByViewer: boolean;
+  // Missing from servers that have not been updated yet.
+  /** When it reached the other person's phone. */
+  deliveredAt?: string | null;
+  /** Voice notes: how loud each part is, 0 to 100. */
+  waveform?: number[];
+  payload?: ChatLocationPayload | ChatContactPayload | null;
+  replyTo?: ChatReplyPreview | null;
+  reactions?: ChatReaction[];
+}
+
+/**
+ * A message from the live connection, seen by this account. It is sent once to
+ * everybody, written for whoever caused it, so who read it is worked out again.
+ */
+export function forViewer(message: BackendChatMessage, viewerId?: string): BackendChatMessage {
+  return {
+    ...message,
+    readByOtherSide: message.readBy.some((r) => r.userId !== message.senderId && r.userId !== viewerId),
+    readByViewer: message.readBy.some((r) => r.userId === viewerId),
+  };
+}
+
+export type ReceiptState = 'sent' | 'delivered' | 'seen';
+
+/** One tick, two ticks or two coloured ticks. */
+export function receiptOf(message: Pick<BackendChatMessage, 'readByOtherSide' | 'deliveredAt'>): ReceiptState {
+  return message.readByOtherSide ? 'seen' : message.deliveredAt ? 'delivered' : 'sent';
 }
 
 export interface ChatMessagePage {
@@ -128,9 +174,66 @@ export function listChatRoomMessages(
   });
 }
 
-export function sendChatRoomText(roomId: string, text: string): Promise<BackendChatMessage> {
-  return apiRequest<BackendChatMessage>(`${ROOMS}/${roomId}/messages`, {
-    method: 'POST',
+const post = <T,>(path: string, body: unknown): Promise<T> =>
+  apiRequest<T>(`${ROOMS}/${path}`, { method: 'POST', authenticated: true, body });
+
+export function sendChatRoomText(roomId: string, text: string, replyToMessageId?: string): Promise<BackendChatMessage> {
+  return post(`${roomId}/messages`, { text, replyToMessageId });
+}
+
+export function sendChatRoomLocation(
+  roomId: string,
+  place: ChatLocationPayload,
+  replyToMessageId?: string,
+): Promise<BackendChatMessage> {
+  return post(`${roomId}/messages/location`, {
+    latitude: place.latitude,
+    longitude: place.longitude,
+    name: place.name?.slice(0, 120) || undefined,
+    address: place.address?.slice(0, 300) || undefined,
+    replyToMessageId,
+  });
+}
+
+export function sendChatRoomContact(
+  roomId: string,
+  contact: ChatContactPayload,
+  replyToMessageId?: string,
+): Promise<BackendChatMessage> {
+  return post(`${roomId}/messages/contact`, { ...contact, replyToMessageId });
+}
+
+/** Tells the sender their messages, up to this one, reached this phone. */
+export function markChatRoomDelivered(roomId: string, messageId: string): Promise<unknown> {
+  return post(`${roomId}/delivered`, { messageId });
+}
+
+/** Sets the caller's reaction to a message; null takes it back. */
+export function reactToChatMessage(roomId: string, messageId: string, emoji: string | null): Promise<BackendChatMessage> {
+  return apiRequest<BackendChatMessage>(`${ROOMS}/${roomId}/messages/${messageId}/reaction`, {
+    method: emoji ? 'PUT' : 'DELETE',
+    authenticated: true,
+    ...(emoji ? { body: { emoji } } : {}),
+  });
+}
+
+/** Deletes the caller's own message for both sides. The API refuses once it was seen. */
+export function deleteChatMessage(roomId: string, messageId: string): Promise<BackendChatMessage> {
+  return apiRequest<BackendChatMessage>(`${ROOMS}/${roomId}/messages/${messageId}`, {
+    method: 'DELETE',
+    authenticated: true,
+  });
+}
+
+/** Removes any message from the caller's own view only. */
+export function hideChatMessage(roomId: string, messageId: string): Promise<unknown> {
+  return post(`${roomId}/messages/${messageId}/hide`, {});
+}
+
+/** Changes the text of the caller's own message, for 15 minutes after it was sent. */
+export function editChatRoomText(roomId: string, messageId: string, text: string): Promise<BackendChatMessage> {
+  return apiRequest<BackendChatMessage>(`${ROOMS}/${roomId}/messages/${messageId}`, {
+    method: 'PATCH',
     authenticated: true,
     body: { text },
   });
@@ -141,9 +244,11 @@ export async function sendChatRoomMedia(
   type: ChatMediaType,
   file: { uri: string; name?: string; mimeType?: string },
   durationSeconds?: number,
+  replyToMessageId?: string,
 ): Promise<BackendChatMessage> {
   const formData = new FormData();
   formData.append('type', type);
+  if (replyToMessageId) formData.append('replyToMessageId', replyToMessageId);
   if (durationSeconds) formData.append('durationSeconds', String(durationSeconds));
   const name = file.name || `upload_${Date.now()}`;
   const mimeType =
@@ -231,8 +336,41 @@ export function pickRoomForJob(rooms: BackendChatRoom[], jobId: string): Backend
   return forJob.find((room) => !room.assignment.endedAt && room.status === 'ACTIVE') ?? forJob[0];
 }
 
+/** What the API writes in the chat when the work status changes, with the wording for each side. */
+const WORK_NOTES = {
+  'The technician is on the way.': 'onTheWay',
+  'The technician has arrived.': 'arrived',
+  'The technician started working.': 'started',
+  'The technician resumed the work.': 'resumed',
+  'The technician put the work on hold.': 'onHold',
+  'The technician marked the job as finished.': 'finished',
+  'The client confirmed the job is done.': 'confirmed',
+} as const;
+const ON_HOLD_BECAUSE = 'The technician put the work on hold: ';
+
+/**
+ * A note the API wrote, in the reader's language and from their side: the
+ * technician reads "Started working", the client "The technician started working".
+ * Notes it does not know are shown as they came.
+ */
+export function chatNoteText(text: string, side: 'CUSTOMER' | 'TECHNICIAN'): string {
+  const notes = side === 'TECHNICIAN' ? tr().chat.workNotesTechnician : tr().chat.workNotesClient;
+  if (text.startsWith(ON_HOLD_BECAUSE)) return notes.onHoldBecause(text.slice(ON_HOLD_BECAUSE.length));
+  const known = WORK_NOTES[text as keyof typeof WORK_NOTES];
+  return known ? notes[known] : text;
+}
+
+/** The answered message in a few words. */
+export function describeReply(reply: ChatReplyPreview): string {
+  if (reply.isHidden) return tr().chat.previewDeleted;
+  return describeChatMessage({ ...reply, isTombstone: false, isBlocked: false });
+}
+
 /** Short human-readable preview for a message, used in lists and notifications. */
-export function describeChatMessage(message: BackendChatMessage): string {
+export function describeChatMessage(
+  message: Pick<BackendChatMessage, 'type' | 'text' | 'fileName' | 'isTombstone' | 'isBlocked'>,
+  side: 'CUSTOMER' | 'TECHNICIAN' = 'CUSTOMER',
+): string {
   const text = tr().chat;
   if (message.isTombstone) return text.previewDeleted;
   if (message.isBlocked) return text.previewRemoved;
@@ -245,6 +383,13 @@ export function describeChatMessage(message: BackendChatMessage): string {
       return text.voiceNote;
     case 'FILE':
       return message.fileName ? `${text.document} · ${message.fileName}` : text.document;
+    // The first line of their text is the place's or the person's name.
+    case 'LOCATION':
+      return text.location;
+    case 'CONTACT':
+      return `${text.contact} · ${message.text?.split('\n')[0] ?? ''}`;
+    case 'SYSTEM':
+      return message.text?.trim() ? chatNoteText(message.text.trim(), side) : text.message;
     default:
       return message.text?.trim() || text.message;
   }

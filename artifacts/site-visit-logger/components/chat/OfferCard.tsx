@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { Button } from '@/components/ui/Button';
 import { useLanguage } from '@/context/LanguageContext';
+import { MessageTicks } from '@/components/chat/MessageTicks';
+import type { ReceiptState } from '@/lib/chat-rooms-api';
 import type { PriceOfferItem, PriceOfferStatus } from '@/lib/conversations-api';
 
 type Props = {
@@ -25,6 +27,8 @@ type Props = {
   onCounter: () => void;
   onDecline: () => void;
   time: string;
+  /** Our own offer: whether the other side has seen it. */
+  receipt?: ReceiptState;
 };
 
 type ChatTexts = ReturnType<typeof useLanguage>['t']['chat'];
@@ -62,6 +66,7 @@ export function OfferCard({
   onCounter,
   onDecline,
   time,
+  receipt,
 }: Props) {
   const colors = useColors();
   const { t } = useLanguage();
@@ -114,6 +119,7 @@ export function OfferCard({
 
       <View style={styles.metaRow}>
         <Text style={[styles.meta, { color: colors.mutedForeground }]}>{time}</Text>
+        {receipt ? <MessageTicks state={receipt} color={colors.mutedForeground} /> : null}
         {expiry ? <Text style={[styles.meta, { color: colors.mutedForeground }]}>· {expiry}</Text> : null}
         {offer.status === 'PENDING' && isMine ? (
           <Text style={[styles.meta, { color: colors.mutedForeground }]}>· {t.chat.waitingForResponse}</Text>
