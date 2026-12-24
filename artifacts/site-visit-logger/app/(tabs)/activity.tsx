@@ -25,6 +25,7 @@ import { useLanguage } from '@/context/LanguageContext';
 import { useTabScreenPadding } from '@/hooks/useTabScreenPadding';
 import { lastActive, newestJobFirst, summarizeClientJob } from '@/lib/job-summary';
 import { openClientJob } from '@/lib/checkout-nav';
+import { markJobSeen, useJobUpdates } from '@/hooks/useJobUpdates';
 
 type Tab = 'Ongoing' | 'History';
 
@@ -84,17 +85,21 @@ function ClientJobs() {
   const { ongoing, history } = useMemo(() => {
     const rows = jobs.map((job) => ({ job, summary: summarizeClientJob(job) }));
     return {
-      // Jobs waiting on the client first, then the most recently active.
+      // The job that moved last comes first; ones waiting on the client are marked on the card.
       ongoing: rows
         .filter((row) => row.summary.ongoing)
-        .sort((a, b) => Number(b.summary.yourTurn) - Number(a.summary.yourTurn) || newestFirst(a.job, b.job)),
+        .sort((a, b) => newestFirst(a.job, b.job)),
       history: rows.filter((row) => !row.summary.ongoing).sort((a, b) => newestFirst(a.job, b.job)),
     };
     // The summaries are worded in the current language.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobs, language]);
 
-  const open = (job: Job) => openClientJob(router, job);
+  const isUpdated = useJobUpdates(account?.id, jobs);
+  const open = (job: Job) => {
+    markJobSeen(job.id);
+    openClientJob(router, job);
+  };
 
   const rows = tab === 'Ongoing' ? ongoing : history;
   const waitingOnYou = ongoing.filter((row) => row.summary.yourTurn).length;
@@ -144,6 +149,7 @@ function ClientJobs() {
                 person={job.technician ? { name: job.technician.name, avatarUrl: job.technician.avatarUrl } : null}
                 location={job.locationLabel}
                 at={lastActive(job)}
+                updated={isUpdated(job)}
                 onPress={() => open(job)}
                 disputeBadge={
                   dispute ? (

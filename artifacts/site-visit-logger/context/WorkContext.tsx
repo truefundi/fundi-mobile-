@@ -670,6 +670,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
     if (account?.role !== 'TECHNICIAN') return;
     const release = acquireEventsSocket();
     const offOffer = onAppEvent('job:offer', () => void refreshJobs());
+    const offUpdated = onAppEvent('job:updated', () => void refreshJobs());
     const offNotification = onAppEvent('notification:new', () => void refreshJobs());
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') void refreshJobs();
@@ -679,6 +680,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       offOffer();
+      offUpdated();
       offNotification();
       clearInterval(timer);
       sub.remove();

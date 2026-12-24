@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useMemo, useRef, useState } from 'react';
-import { Animated, LayoutAnimation, PanResponder, Platform, Pressable, StyleSheet, Text, UIManager, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { LayoutAnimation, Platform, Pressable, StyleSheet, Text, UIManager, View } from 'react-native';
 import type { Job } from '@/constants/jobs';
+import { SwipeToDismiss } from '@/components/ui/SwipeToDismiss';
 import { useLanguage } from '@/context/LanguageContext';
 import { useColors } from '@/hooks/useColors';
 import type { JobSummary } from '@/lib/job-summary';
@@ -22,131 +23,18 @@ type Props = {
   items: DeckItem[];
   onOpen: (job: Job) => void;
   /** Removes cards from Home (the requests themselves stay). */
-  onDismiss: (items: DeckItem[]) => void;
+  onDismiss: (jobs: Job[]) => void;
+  /** What the pile holds: requests waiting on the client, or ones moving along without them. */
+  kind?: 'needsYou' | 'inProgress';
 };
 
-const NATIVE = Platform.OS !== 'web';
-/** A swipe past this share of the card's width removes it. */
-const DISMISS_SHARE = 0.35;
-/** A quick flick removes it even when shorter. */
-const FLICK = 0.6;
-const SLIDE_MS = 220;
-
-/** Collapses the gap a removed card leaves, smoothly. */
-function animateLayout() {
-  LayoutAnimation.configureNext(LayoutAnimation.create(220, 'easeInEaseOut', 'opacity'));
-}
-
 /**
- * A card that slides away sideways. The swipe only starts on a clearly
- * horizontal drag, so the page still scrolls and a tap still opens the card.
- */
-function SwipeToDismiss({
-  children,
-  onDismiss,
-  leaving,
-  label,
-  testID,
-}: {
-  /** Given a check for "this was a drag", so the card is not also opened as a tap. */
-  children: (wasDragged: () => boolean) => React.ReactNode;
-  onDismiss: () => void;
-  /** Set by "Clear all": slide out without a swipe. */
-  leaving?: boolean;
-  label: string;
-  testID?: string;
-}) {
-  const colors = useColors();
-  const x = useRef(new Animated.Value(0)).current;
-  const width = useRef(0);
-  const gone = useRef(false);
-  // A drag must not also open the card: browsers send a click when it ends.
-  const lastDrag = useRef(0);
-  const wasDragged = () => Date.now() - lastDrag.current < 400;
-
-  const slideOut = (direction: 1 | -1) => {
-    if (gone.current) return;
-    gone.current = true;
-    Animated.timing(x, {
-      toValue: direction * (width.current || 400),
-      duration: SLIDE_MS,
-      useNativeDriver: NATIVE,
-    }).start(() => {
-      animateLayout();
-      onDismiss();
-    });
-  };
-
-  React.useEffect(() => {
-    if (leaving) slideOut(1);
-    // Only a new "Clear all" starts it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [leaving]);
-
-  const pan = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-        onPanResponderMove: (_e, g) => {
-          lastDrag.current = Date.now();
-          x.setValue(g.dx);
-        },
-        onPanResponderRelease: (_e, g) => {
-          lastDrag.current = Date.now();
-          const far = Math.abs(g.dx) > (width.current || 300) * DISMISS_SHARE;
-          const flicked = Math.abs(g.vx) > FLICK && Math.abs(g.dx) > 30;
-          if (far || flicked) slideOut(g.dx > 0 ? 1 : -1);
-          else Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE, bounciness: 6 }).start();
-        },
-        onPanResponderTerminate: () => Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE }).start(),
-        onPanResponderTerminationRequest: () => false,
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-
-  const opacity = x.interpolate({ inputRange: [-300, 0, 300], outputRange: [0.2, 1, 0.2], extrapolate: 'clamp' });
-  const hintOpacity = x.interpolate({ inputRange: [-60, -15, 0, 15, 60], outputRange: [1, 0, 0, 0, 1], extrapolate: 'clamp' });
-
-  return (
-    <View
-      onLayout={(e) => {
-        width.current = e.nativeEvent.layout.width;
-      }}
-      accessible={false}
-      testID={testID}
-    >
-      {/* What a swipe does, shown behind the card as it moves. */}
-      <Animated.View
-        pointerEvents="none"
-        style={[styles.swipeHint, { backgroundColor: colors.destructive + '1F', borderColor: colors.destructive, opacity: hintOpacity }]}
-      >
-        <Ionicons name="trash-outline" size={18} color={colors.destructive} />
-        <Text style={[styles.swipeHintText, { color: colors.destructive }]}>{label}</Text>
-        <View style={{ flex: 1 }} />
-        <Text style={[styles.swipeHintText, { color: colors.destructive }]}>{label}</Text>
-        <Ionicons name="trash-outline" size={18} color={colors.destructive} />
-      </Animated.View>
-      <Animated.View
-        style={{ transform: [{ translateX: x }], opacity }}
-        accessibilityActions={[{ name: 'dismiss', label }]}
-        onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === 'dismiss') slideOut(1);
-        }}
-        {...pan.panHandlers}
-      >
-        {children(wasDragged)}
-      </Animated.View>
-    </View>
-  );
-}
-
-/**
- * Requests waiting on the client, as a pile of cards: the newest in front, the
+ * Requests waiting on the client (or in progress), as a pile of cards: the newest in front, the
  * rest peeking out behind it, and a count on top. Tapping the header fans the
  * pile out into a list (and back).
  */
-export function ActionDeck({ items, onOpen, onDismiss }: Props) {
+export function ActionDeck({ items, onOpen, onDismiss, kind = 'needsYou' }: Props) {
+  const id = kind === 'needsYou' ? 'home-deck' : 'home-progress';
   const colors = useColors();
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
@@ -162,13 +50,13 @@ export function ActionDeck({ items, onOpen, onDismiss }: Props) {
   };
   const removeOne = (item: DeckItem) => {
     if (!clearing) {
-      onDismiss([item]);
+      onDismiss([item.job]);
       return;
     }
     // During "Clear all", remove them together once the last has slid away.
     cleared.current += 1;
     if (cleared.current >= items.length) {
-      onDismiss(items);
+      onDismiss(items.map((item) => item.job));
       setClearing(false);
       setOpen(false);
     }
@@ -187,13 +75,13 @@ export function ActionDeck({ items, onOpen, onDismiss }: Props) {
       onDismiss={() => removeOne(item)}
       leaving={clearing}
       label={t.home.removeCard}
-      testID={`home-deck-swipe-${index}`}
+      testID={`${id}-swipe-${index}`}
     >
     {(wasDragged) => (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={t.home.deckCardA11y(index + 1, total, item.job.service, item.summary.label, item.summary.hint)}
-      testID={`home-deck-card-${index}`}
+      testID={`${id}-card-${index}`}
       onPress={() => {
         if (!wasDragged()) onOpen(item.job);
       }}
@@ -203,7 +91,7 @@ export function ActionDeck({ items, onOpen, onDismiss }: Props) {
       ]}
     >
       {total > 1 ? (
-        <View style={[styles.corner, { backgroundColor: colors.primary }]} testID={`home-deck-position-${index}`}>
+        <View style={[styles.corner, { backgroundColor: colors.primary }]} testID={`${id}-position-${index}`}>
           <Text style={[styles.cornerText, { color: colors.primaryForeground }]}>
             {index + 1}/{total}
           </Text>
@@ -230,22 +118,22 @@ export function ActionDeck({ items, onOpen, onDismiss }: Props) {
   );
 
   return (
-    <View testID="home-action-deck">
+    <View testID={kind === 'needsYou' ? 'home-action-deck' : 'home-progress-deck'}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${t.home.requestsNeedYou(total)}. ${open ? t.home.stackThem : t.home.showAll}`}
+        accessibilityLabel={`${kind === 'needsYou' ? t.home.requestsNeedYou(total) : t.home.requestsInProgress(total)}. ${open ? t.home.stackThem : t.home.showAll}`}
         disabled={total === 1}
         onPress={toggle}
         hitSlop={6}
         style={styles.header}
-        testID="home-deck-toggle"
+        testID={`${id}-toggle`}
       >
         <View style={[styles.countBadge, { backgroundColor: colors.primary }]}>
           <Text style={[styles.countText, { color: colors.primaryForeground }]}>{total}</Text>
         </View>
         <Text style={[styles.headerText, { color: colors.foreground }]}>
-          {t.home.needsYou(total)}
+          {kind === 'needsYou' ? t.home.needsYou(total) : t.home.inProgressTitle}
         </Text>
         {total > 1 ? (
           <View style={styles.headerAction}>
@@ -264,7 +152,7 @@ export function ActionDeck({ items, onOpen, onDismiss }: Props) {
               onPress={clearAll}
               hitSlop={8}
               style={styles.clearAll}
-              testID="home-deck-clear-all"
+              testID={`${id}-clear-all`}
             >
               <Ionicons name="close-circle-outline" size={15} color={colors.destructive} />
               <Text style={[styles.clearAllText, { color: colors.destructive }]}>{t.home.clearAll}</Text>
@@ -282,7 +170,7 @@ export function ActionDeck({ items, onOpen, onDismiss }: Props) {
               onPress={toggle}
               accessibilityRole="button"
               accessibilityLabel={t.home.showAllRequests(total)}
-              testID={`home-deck-peek-${depth}`}
+              testID={`${id}-peek-${depth}`}
               style={[
                 styles.peek,
                 {
@@ -316,20 +204,6 @@ const styles = StyleSheet.create({
   list: { gap: 10 },
   clearAll: { alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: -2 },
   clearAllText: { fontFamily: 'Inter_700Bold', fontSize: 13 },
-  swipeHint: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1.5,
-    borderRadius: 14,
-    paddingHorizontal: 16,
-  },
-  swipeHintText: { fontFamily: 'Inter_700Bold', fontSize: 13 },
   peek: {
     position: 'absolute',
     borderWidth: 1.5,
