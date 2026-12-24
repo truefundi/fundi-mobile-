@@ -5,7 +5,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -15,6 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { isOpenInStack, openPaidChat } from '@/lib/checkout-nav';
 import { Ionicons } from '@expo/vector-icons';
+import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
+import { FOOTER_HEIGHT, KeyboardDoneRow, KeyboardFooter, KeyboardSpace } from '@/components/ui/Keyboard';
 import { useColors } from '@/hooks/useColors';
 import { usePaymentQuote } from '@/hooks/usePaymentQuote';
 import { usePaymentMethods } from '@/hooks/usePaymentMethods';
@@ -616,7 +617,8 @@ export default function CheckoutPaymentScreen() {
         <View style={{ width: 34 }} />
       </View>
 
-      <ScrollView
+      <KeyboardAwareScrollViewCompat
+        footerHeight={FOOTER_HEIGHT}
         contentContainerStyle={[
           styles.content,
           { paddingBottom: insets.bottom + 110 },
@@ -731,10 +733,11 @@ export default function CheckoutPaymentScreen() {
           amount={bookingAmount}
           disabled={claimOpen}
         />
-      </ScrollView>
+      </KeyboardAwareScrollViewCompat>
 
       {/* Sticky bottom CTA: hidden while a reported payment is being checked. */}
       {claimOpen ? null : (
+        <KeyboardFooter safeBottom={insets.bottom}>
         <View
           style={[
             styles.bottomBar,
@@ -781,10 +784,12 @@ export default function CheckoutPaymentScreen() {
             />
           ) : null}
         </View>
+        </KeyboardFooter>
       )}
 
       {/* Phone Verification OTP Modal */}
-      <Modal visible={showOtpModal} transparent animationType="slide">
+      <Modal visible={showOtpModal} transparent animationType="slide" statusBarTranslucent navigationBarTranslucent>
+        <KeyboardSpace>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalBox, { backgroundColor: colors.card, borderColor: colors.border, width: '90%', maxWidth: 400 }]}>
             <View style={[styles.successIconCircle, { backgroundColor: colors.primary + '18' }]}>
@@ -891,6 +896,8 @@ export default function CheckoutPaymentScreen() {
             </View>
           </View>
         </View>
+        <KeyboardDoneRow />
+        </KeyboardSpace>
       </Modal>
 
       {/* Payment Processing Modal */}

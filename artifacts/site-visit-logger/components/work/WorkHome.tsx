@@ -193,7 +193,7 @@ function WorkApproved() {
   );
 }
 
-function WorkRejectedHome() {
+function WorkRejectedHome({ onScrollTop }: { onScrollTop?: () => void }) {
   const colors = useColors();
   const { t } = useLanguage();
   const { profile } = useWork();
@@ -234,25 +234,25 @@ function WorkRejectedHome() {
           <Text style={[styles.body, styles.retry, { color: colors.primary }]}>{t.work.changeOtherDetails}</Text>
         </Pressable>
       ) : null}
-      {showForm ? <WorkApplication /> : null}
+      {showForm ? <WorkApplication onScrollTop={onScrollTop} /> : null}
     </View>
   );
 }
 
 /** Technician verification is server-owned; mock same-device jobs are not shown in working mode. */
-export function WorkHome(_props: { query?: string }) {
+export function WorkHome({ onScrollTop }: { query?: string; onScrollTop?: () => void }) {
   const { status, submissionFailed } = useWork();
 
   // A rejected application always shows why, with the form to apply again below it.
-  if (isWorkRejected(status)) return <WorkRejectedHome />;
+  if (isWorkRejected(status)) return <WorkRejectedHome onScrollTop={onScrollTop} />;
 
-  if (submissionFailed) return <WorkApplication />;
+  if (submissionFailed) return <WorkApplication onScrollTop={onScrollTop} />;
   
   if (isWorkPending(status)) return <WorkPending />;
   
   if (isWorkVerified(status)) return <WorkApproved />;
   
-  return <WorkApplication />;
+  return <WorkApplication onScrollTop={onScrollTop} />;
 }
 
 const styles = StyleSheet.create({

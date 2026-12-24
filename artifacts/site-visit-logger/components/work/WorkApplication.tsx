@@ -8,12 +8,10 @@ import {
   Alert,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   type TextInputInstance,
-  type ScrollViewInstance,
   View,
 } from 'react-native';
 import { isWorkRejected } from '@/constants/work';
@@ -106,8 +104,11 @@ async function capture(): Promise<FileData | null> {
   });
 }
 
-/** The application form, opened where the technician left it. */
-export function WorkApplication() {
+/**
+ * The application form, opened where the technician left it. It is laid out in the
+ * page's own scroll view, which keeps the box being typed in above the keypad.
+ */
+export function WorkApplication({ onScrollTop }: { onScrollTop?: () => void }) {
   const colors = useColors();
   const { account } = useAuth();
   const accountId = account?.id ?? '';
@@ -126,10 +127,12 @@ export function WorkApplication() {
   }, [accountId]);
 
   if (loaded?.accountId !== accountId) return <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />;
-  return <ApplicationForm key={accountId} accountId={accountId} draft={loaded.draft} />;
+  return <ApplicationForm key={accountId} accountId={accountId} draft={loaded.draft} onScrollTop={onScrollTop} />;
 }
 
-function ApplicationForm({ accountId, draft }: { accountId: string; draft: ApplicationDraft | null }) {
+type ApplicationFormProps = { accountId: string; draft: ApplicationDraft | null; onScrollTop?: () => void };
+
+function ApplicationForm({ accountId, draft, onScrollTop }: ApplicationFormProps) {
   const colors = useColors();
   const { t } = useLanguage();
   const { isDark } = useTheme();
@@ -161,7 +164,6 @@ function ApplicationForm({ accountId, draft }: { accountId: string; draft: Appli
 
   // ── Step Navigation ───────────────────────────────────────────────────────
   const [currentStep, fillCurrentStep] = useState<1 | 2>(draft?.step ?? 1);
-  const scrollRef = useRef<ScrollViewInstance>(null);
 
   // ── Step 1: Personal Details, Location & Trades ───────────────────────────
   const [fullName, fillFullName] = useState(draft?.fullName ?? account?.name ?? '');
@@ -559,14 +561,14 @@ function ApplicationForm({ accountId, draft }: { accountId: string; draft: Appli
 
     if (Object.keys(errors).length > 0) {
       setStep1Errors(errors);
-      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      onScrollTop?.();
       return;
     }
 
     setStep1Errors({});
     setGeneralError('');
     setCurrentStep(2);
-    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    onScrollTop?.();
 
   };
 
@@ -711,12 +713,7 @@ function ApplicationForm({ accountId, draft }: { accountId: string; draft: Appli
   return (
     <>
     {fileSource.dialog}
-    <ScrollView
-      ref={scrollRef}
-      contentContainerStyle={[styles.container, { backgroundColor: colors.background }]}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       {/* ── Top Header & 2-Step Progress Indicator ──────────────────────── */}
       <View style={styles.headerBlock}>
         <Text style={[styles.mainTitle, { color: colors.foreground }]}>{t.work.technicianApplication}</Text>
@@ -1696,7 +1693,7 @@ function ApplicationForm({ accountId, draft }: { accountId: string; draft: Appli
             accessibilityRole="button"
             onPress={() => {
               setCurrentStep(1);
-              scrollRef.current?.scrollTo({ y: 0, animated: true });
+              onScrollTop?.();
             }}
             style={[styles.secondaryBackBtn, { borderColor: colors.border }]}
           >
@@ -1707,7 +1704,7 @@ function ApplicationForm({ accountId, draft }: { accountId: string; draft: Appli
           </Pressable>
         </View>
       )}
-    </ScrollView>
+    </View>
     </>
   );
 }

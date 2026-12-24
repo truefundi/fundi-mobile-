@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, BackHandler, Image, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
+import { FOOTER_HEIGHT, KeyboardFooter } from '@/components/ui/Keyboard';
 import { BackButton } from '@/components/ui/BackButton';
 import { Button } from '@/components/ui/Button';
 import { ActionDialog, type DialogRequest } from '@/components/ui/ActionDialog';
@@ -32,6 +33,7 @@ import {
   MAX_VIDEO_SIZE_LABEL,
 } from '@/constants/uploads';
 import { normalizeLocationSelection, canOpenMapNavigation, openMapNavigation } from '@/lib/location';
+import { CameraPermissionError, pickMedia, type MediaSource } from '@/lib/media-source';
 import { persistRequestMedia } from '@/lib/requestMedia';
 import { LocationPicker, type LocationSelection } from '@/components/ui/LocationPicker';
 import { useLanguage } from '@/context/LanguageContext';
@@ -218,15 +220,11 @@ export default function RequestScreen() {
     return () => subscription.remove();
   });
 
-  type PhotoSource = 'camera' | 'library' | 'files';
-
   /**
-   * Picks photos from the camera, the gallery or the files app. The gallery and the
-   * files app need no permission (Android 13+ uses the system photo picker, and the
-   * app declares no media permission there, so asking for one was always refused).
+   * Adds photos from the camera, the gallery or the files app.
    */
   const handleAddPhoto = async (
-    source: PhotoSource,
+    source: MediaSource,
     currentPhotos: FileData[],
     setPhotoList: React.Dispatch<React.SetStateAction<FileData[]>>,
     setErr: (msg: string) => void,
@@ -238,34 +236,7 @@ export default function RequestScreen() {
       return;
     }
     try {
-      let picked: FileData[] = [];
-      if (source === 'files') {
-        const result = await DocumentPicker.getDocumentAsync({ type: 'image/*', multiple: true, copyToCacheDirectory: true });
-        picked = result.canceled
-          ? []
-          : result.assets.map((asset) => ({ uri: asset.uri, name: asset.name, size: asset.size ?? undefined, mimeType: asset.mimeType ?? undefined }));
-      } else {
-        if (source === 'camera' && Platform.OS !== 'web') {
-          const permission = await ImagePicker.requestCameraPermissionsAsync();
-          if (!permission.granted) {
-            setErr(tx.cameraPermission);
-            return;
-          }
-        }
-        const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.78 };
-        const result =
-          source === 'camera'
-            ? await ImagePicker.launchCameraAsync(options)
-            : await ImagePicker.launchImageLibraryAsync({ ...options, allowsMultipleSelection: true, selectionLimit: room });
-        picked = result.canceled
-          ? []
-          : result.assets.map((asset) => ({
-              uri: asset.uri,
-              name: asset.fileName ?? undefined,
-              size: asset.fileSize ?? undefined,
-              mimeType: asset.mimeType ?? undefined,
-            }));
-      }
+      const picked = await pickMedia(source, { multiple: true, selectionLimit: room });
       if (picked.length === 0) return;
 
       const newPhotos: FileData[] = [];
@@ -286,6 +257,10 @@ export default function RequestScreen() {
       setPhotoList((current) => [...current, ...newPhotos].slice(0, MAX_PHOTOS));
       if (newPhotos.length) await vibrate();
     } catch (error) {
+      if (error instanceof CameraPermissionError) {
+        setErr(tx.cameraPermission);
+        return;
+      }
       console.warn('Could not add a photo:', error);
       setErr(tx.photoOpenFailed);
     }
@@ -297,16 +272,16 @@ export default function RequestScreen() {
     setPhotoList: React.Dispatch<React.SetStateAction<FileData[]>>,
     setErr: (msg: string) => void,
   ) => {
-    const pick = (source: PhotoSource) => () => {
+    const pick = (source: MediaSource) => () => {
       setPhotoSourceDialog(null);
       void handleAddPhoto(source, currentPhotos, setPhotoList, setErr);
     };
     setPhotoSourceDialog({
       title: tx.addPhoto,
       actions: [
-        { label: tx.takePhoto, id: 'photo-camera', onPress: pick('camera') },
-        { label: tx.chooseFromGallery, id: 'photo-gallery', onPress: pick('library') },
-        { label: tx.chooseFromFiles, id: 'photo-files', onPress: pick('files') },
+        { label: tx.takePhoto, id: 'photo-camera', afterClose: true, onPress: pick('camera') },
+        { label: tx.chooseFromGallery, id: 'photo-gallery', afterClose: true, onPress: pick('library') },
+        { label: tx.chooseFromFiles, id: 'photo-files', afterClose: true, onPress: pick('files') },
         { label: t.common.cancel, style: 'cancel' },
       ],
     });
@@ -314,7 +289,7 @@ export default function RequestScreen() {
 
   /** Records a video, or picks one from the gallery or the files app (as for photos). */
   const handleAddVideo = async (
-    source: PhotoSource,
+    source: MediaSource,
     setVid: React.Dispatch<React.SetStateAction<FileData | null>>,
     setVidErr: (msg: string) => void,
   ) => {
@@ -337,7 +312,7 @@ export default function RequestScreen() {
             return;
           }
         }
-        // The gallery needs no permission (see handleAddPhoto). Recording stops at the limit.
+        // The gallery needs no permission (see pickMedia). Recording stops at the limit.
         const result =
           source === 'camera'
             ? await ImagePicker.launchCameraAsync({
@@ -387,16 +362,16 @@ export default function RequestScreen() {
     setVid: React.Dispatch<React.SetStateAction<FileData | null>>,
     setVidErr: (msg: string) => void,
   ) => {
-    const pick = (source: PhotoSource) => () => {
+    const pick = (source: MediaSource) => () => {
       setPhotoSourceDialog(null);
       void handleAddVideo(source, setVid, setVidErr);
     };
     setPhotoSourceDialog({
       title: tx.addVideo(MAX_VIDEO_MINUTES),
       actions: [
-        { label: tx.recordVideo, id: 'video-camera', onPress: pick('camera') },
-        { label: tx.chooseFromGallery, id: 'video-gallery', onPress: pick('library') },
-        { label: tx.chooseFromFiles, id: 'video-files', onPress: pick('files') },
+        { label: tx.recordVideo, id: 'video-camera', afterClose: true, onPress: pick('camera') },
+        { label: tx.chooseFromGallery, id: 'video-gallery', afterClose: true, onPress: pick('library') },
+        { label: tx.chooseFromFiles, id: 'video-files', afterClose: true, onPress: pick('files') },
         { label: t.common.cancel, style: 'cancel' },
       ],
     });
@@ -636,7 +611,11 @@ export default function RequestScreen() {
         />
       </View>
 
-      <KeyboardAwareScrollViewCompat contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <KeyboardAwareScrollViewCompat
+        footerHeight={FOOTER_HEIGHT}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
         {step === 1 && (
           <View style={styles.stepStack}>
             <PageHeading
@@ -1027,6 +1006,7 @@ export default function RequestScreen() {
         )}
       </KeyboardAwareScrollViewCompat>
 
+      <KeyboardFooter safeBottom={insets.bottom}>
       <View
         style={[
           styles.footer,
@@ -1052,6 +1032,7 @@ export default function RequestScreen() {
           textColor={isEmergency ? '#ffffff' : undefined}
         />
       </View>
+      </KeyboardFooter>
 
       <ActionDialog request={photoSourceDialog} onClose={() => setPhotoSourceDialog(null)} />
 
