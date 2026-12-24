@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { AppState } from 'react-native';
 import { useAuth } from '@/context/AuthContext';
 import { tr } from '@/i18n';
 import { useChatSocketStatus } from '@/hooks/useChatSocketStatus';
 import {
   listChatRoomMessages,
+  forViewer,
   listChatRooms,
+  markChatRoomDelivered,
   type BackendChatMessage,
   type BackendChatRoom,
 } from '@/lib/chat-rooms-api';
 import { joinChatRoom, onChatEvent, type ChatSocketStatus } from '@/lib/chat-socket';
+import { isChatOpen } from '@/lib/open-chat';
 
 /** Messages fetched per room to derive the preview and unread badge. */
 const PREVIEW_PAGE_SIZE = 50;
@@ -32,6 +35,7 @@ export function isIncomingUnread(message: BackendChatMessage, viewerId?: string)
       message.senderId &&
       message.senderId !== viewerId &&
       !message.readByViewer &&
+      !message.readBy.some((receipt) => receipt.userId === viewerId) &&
       !message.isTombstone &&
       !message.isBlocked,
   );
@@ -62,8 +66,11 @@ function sortSummaries(list: ChatRoomSummary[]): ChatRoomSummary[] {
  * Loads the signed-in member's job chat rooms with last-message previews and
  * unread counts, keeps them live over the chat socket, and falls back to
  * periodic REST refreshes while the socket is down.
+ *
+ * Runs once for the whole app, in `ChatRoomsProvider`: the Chats list, the
+ * count on the tab and the new-message notice all read the same rooms.
  */
-export function useChatRooms() {
+export function useChatRoomsState() {
   const { account } = useAuth();
   const viewerId = account?.id;
   const socketStatus: ChatSocketStatus = useChatSocketStatus(Boolean(account));
@@ -74,9 +81,20 @@ export function useChatRooms() {
   const requestSeq = useRef(0);
   const hasLoaded = useRef(false);
 
+  /** Tells the sender that a message reached this phone; once per message. */
+  const acknowledged = useRef(new Map<string, string>());
+  const acknowledge = useCallback((roomId: string, messageId: string) => {
+    if (acknowledged.current.get(roomId) === messageId) return;
+    acknowledged.current.set(roomId, messageId);
+    markChatRoomDelivered(roomId, messageId).catch(() => {
+      // The next load tries again.
+      if (acknowledged.current.get(roomId) === messageId) acknowledged.current.delete(roomId);
+    });
+  }, []);
+
   const load = useCallback(
     async (mode: 'initial' | 'refresh' | 'silent' = 'silent') => {
-      if (!account) {
+      if (!viewerId) {
         setSummaries([]);
         setIsLoading(false);
         return;
@@ -102,6 +120,12 @@ export function useChatRooms() {
         );
         setError(null);
         hasLoaded.current = true;
+        rooms.forEach((room, index) => {
+          const page = pages[index];
+          if (page.status !== 'fulfilled') return;
+          const newest = page.value.items.find((m) => m.senderId && m.senderId !== viewerId);
+          if (newest?.deliveredAt === null) acknowledge(room.id, newest.id);
+        });
       } catch (err) {
         if (seq !== requestSeq.current) return;
         setError(err instanceof Error ? err.message : tr().chat.unableToLoadChats);
@@ -112,15 +136,22 @@ export function useChatRooms() {
         }
       }
     },
-    [account, viewerId],
+    [viewerId, acknowledge],
   );
 
-  // Refresh whenever the tab gains focus so read receipts from the room screen are reflected.
-  useFocusEffect(
-    useCallback(() => {
-      void load(hasLoaded.current ? 'silent' : 'initial');
-    }, [load]),
-  );
+  // Load on sign-in, start over for another account, and catch up when the app comes back.
+  useEffect(() => {
+    hasLoaded.current = false;
+    requestSeq.current += 1;
+    setSummaries([]);
+    setError(null);
+    void load('initial');
+    if (!viewerId) return;
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void load('silent');
+    });
+    return () => appState.remove();
+  }, [viewerId, load]);
 
   // Catch up after a reconnect, and poll while realtime delivery is unavailable.
   const previousStatus = useRef(socketStatus);
@@ -129,10 +160,10 @@ export function useChatRooms() {
       void load('silent');
     }
     previousStatus.current = socketStatus;
-    if (socketStatus === 'connected' || !account) return;
+    if (socketStatus === 'connected' || !viewerId) return;
     const timer = setInterval(() => void load('silent'), OFFLINE_POLL_MS);
     return () => clearInterval(timer);
-  }, [socketStatus, account, load]);
+  }, [socketStatus, viewerId, load]);
 
   // Subscribe to every visible room so new messages update previews in real time.
   const roomIds = useMemo(() => summaries.map((s) => s.room.id).sort().join(','), [summaries]);
@@ -149,7 +180,11 @@ export function useChatRooms() {
       reloadTimer = setTimeout(() => void load('silent'), 400);
     };
 
-    const offNew = onChatEvent('chat:message:new', (message: BackendChatMessage) => {
+    const offNew = onChatEvent('chat:message:new', (live: BackendChatMessage) => {
+      const message = forViewer(live, viewerId);
+      if (message.senderId && message.senderId !== viewerId && message.deliveredAt === null) {
+        acknowledge(message.roomId, message.id);
+      }
       setSummaries((current) => {
         const index = current.findIndex((s) => s.room.id === message.roomId);
         if (index < 0) {
@@ -163,22 +198,50 @@ export function useChatRooms() {
           ...existing,
           lastMessage: message,
           activityAt: message.createdAt,
-          unreadCount: existing.unreadCount + (isIncomingUnread(message, viewerId) ? 1 : 0),
+          // A message landing in the chat on screen is read at once.
+          unreadCount:
+            existing.unreadCount +
+            (isIncomingUnread(message, viewerId) && !isChatOpen(existing.room) ? 1 : 0),
         };
         return sortSummaries(next);
       });
     });
-    const replace = (message: BackendChatMessage) =>
+    const replace = (live: BackendChatMessage) =>
       setSummaries((current) =>
         current.map((s) =>
-          s.lastMessage?.id === message.id ? { ...s, lastMessage: message } : s,
+          s.lastMessage?.id === live.id ? { ...s, lastMessage: forViewer(live, viewerId) } : s,
         ),
       );
+    const offDelivered = onChatEvent(
+      'chat:message:delivered',
+      (receipt: { roomId?: string; userId?: string; deliveredAt?: string }) => {
+        if (!receipt?.userId || receipt.userId === viewerId) return;
+        setSummaries((current) =>
+          current.map((s) => {
+            const last = s.lastMessage;
+            if (s.room.id !== receipt.roomId || !last || last.senderId !== viewerId || last.deliveredAt) return s;
+            return { ...s, lastMessage: { ...last, deliveredAt: receipt.deliveredAt } };
+          }),
+        );
+      },
+    );
     const offUpdated = onChatEvent('chat:message:updated', replace);
     const offDeleted = onChatEvent('chat:message:deleted', replace);
     const offModerated = onChatEvent('chat:message:moderated', replace);
-    const offRead = onChatEvent('chat:message:read', (receipt: { userId: string }) => {
-      if (receipt?.userId === viewerId) reloadSoon();
+    const offRead = onChatEvent('chat:message:read', (receipt: { userId: string; messageId?: string; readAt?: string }) => {
+      if (!receipt?.userId) return;
+      if (receipt.userId === viewerId) {
+        reloadSoon();
+        return;
+      }
+      // The other side saw our last message: its tick changes in the list.
+      setSummaries((current) =>
+        current.map((s) => {
+          const last = s.lastMessage;
+          if (!last || last.id !== receipt.messageId || last.senderId !== viewerId || last.readByOtherSide) return s;
+          return { ...s, lastMessage: { ...last, readByOtherSide: true } };
+        }),
+      );
     });
     const offRoom = onChatEvent('chat:room:updated', reloadSoon);
     const offJob = onChatEvent('chat:job:updated', reloadSoon);
@@ -189,25 +252,39 @@ export function useChatRooms() {
       offUpdated();
       offDeleted();
       offModerated();
+      offDelivered();
       offRead();
       offRoom();
       offJob();
       offMember();
     };
-  }, [load, viewerId]);
+  }, [load, viewerId, acknowledge]);
 
   const totalUnread = useMemo(
     () => summaries.reduce((sum, s) => sum + s.unreadCount, 0),
     [summaries],
   );
 
+  /** The chat was read on this device: its count goes at once, without waiting for the server. */
+  const markRoomSeen = useCallback((roomId: string) => {
+    setSummaries((current) =>
+      current.map((s) => (s.room.id === roomId && s.unreadCount ? { ...s, unreadCount: 0, unreadCapped: false } : s)),
+    );
+  }, []);
+
+  const refresh = useCallback(() => load('refresh'), [load]);
+  const refreshQuietly = useCallback(() => load('silent'), [load]);
+
   return {
     summaries,
     totalUnread,
+    unreadCapped: summaries.some((s) => s.unreadCapped),
+    markRoomSeen,
+    refreshQuietly,
     isLoading,
     isRefreshing,
     error,
     socketStatus,
-    refresh: () => load('refresh'),
+    refresh,
   };
 }

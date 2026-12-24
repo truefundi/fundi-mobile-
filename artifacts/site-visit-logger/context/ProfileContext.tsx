@@ -33,7 +33,10 @@ type ProfileContextValue = {
   updateProfile: (changes: ProfileChanges) => Promise<void>;
   savedPlaces: SavedPlace[];
   savePlaces: (places: SavedPlace[]) => Promise<void>;
+  /** Saves a new place and makes it the current location. */
   addSavedPlace: (place: Omit<SavedPlace, 'id'>) => Promise<void>;
+  /** Makes a saved place the current location: shown on Home, and where new requests start. */
+  selectPlace: (id: string) => Promise<void>;
   updateSavedPlace: (id: string, patch: Partial<SavedPlace>) => Promise<void>;
   removeSavedPlace: (id: string) => Promise<void>;
   preferences: Preferences;
@@ -112,7 +115,16 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      await write((current) => ({ ...current, name, location, photoUri: persistedPhotoUri }));
+      await write((current) => ({
+        ...current,
+        name,
+        location,
+        photoUri: persistedPhotoUri,
+        // An area typed by hand replaces the selected place.
+        ...(location !== (current.location ?? '')
+          ? { preferences: { ...current.preferences, defaultPlaceId: undefined } }
+          : {}),
+      }));
     },
     [write, local.photoUri, account?.avatarUrl],
   );
@@ -134,25 +146,49 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         ...place,
         id: 'place-' + Date.now(),
       };
-      await savePlaces([...(local.savedPlaces ?? []), newPlace]);
+      // One write: two in a row would each start from the same old profile.
+      await write((current) => ({
+        ...current,
+        savedPlaces: [...(current.savedPlaces ?? []), newPlace],
+        location: newPlace.address,
+        preferences: { ...current.preferences, defaultPlaceId: newPlace.id },
+      }));
     },
-    [local.savedPlaces, savePlaces],
+    [write],
+  );
+
+  const selectPlace = useCallback(
+    async (id: string) =>
+      write((current) => {
+        const place = current.savedPlaces?.find((row) => row.id === id);
+        if (!place) return current;
+        return { ...current, location: place.address, preferences: { ...current.preferences, defaultPlaceId: id } };
+      }),
+    [write],
   );
 
   const updateSavedPlace = useCallback(
     async (id: string, patch: Partial<SavedPlace>) => {
-      const updated = (local.savedPlaces ?? []).map((p) => (p.id === id ? { ...p, ...patch } : p));
-      await savePlaces(updated);
+      await write((current) => ({
+        ...current,
+        savedPlaces: (current.savedPlaces ?? []).map((p) => (p.id === id ? { ...p, ...patch } : p)),
+        ...(id === current.preferences?.defaultPlaceId && patch.address ? { location: patch.address } : {}),
+      }));
     },
-    [local.savedPlaces, savePlaces],
+    [write],
   );
 
   const removeSavedPlace = useCallback(
     async (id: string) => {
-      const filtered = (local.savedPlaces ?? []).filter((p) => p.id !== id);
-      await savePlaces(filtered);
+      await write((current) => ({
+        ...current,
+        savedPlaces: (current.savedPlaces ?? []).filter((p) => p.id !== id),
+        ...(id === current.preferences?.defaultPlaceId
+          ? { location: undefined, preferences: { ...current.preferences, defaultPlaceId: undefined } }
+          : {}),
+      }));
     },
-    [local.savedPlaces, savePlaces],
+    [write],
   );
 
   const updatePreferences = useCallback(
@@ -180,12 +216,13 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       savedPlaces: local.savedPlaces ?? [],
       savePlaces,
       addSavedPlace,
+      selectPlace,
       updateSavedPlace,
       removeSavedPlace,
       preferences,
       updatePreferences,
     }),
-    [account, local, effectivePhotoUri, preferences, savePlaces, addSavedPlace, updateSavedPlace, removeSavedPlace, updatePreferences, updateProfile],
+    [account, local, effectivePhotoUri, preferences, savePlaces, addSavedPlace, selectPlace, updateSavedPlace, removeSavedPlace, updatePreferences, updateProfile],
   );
 
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>;

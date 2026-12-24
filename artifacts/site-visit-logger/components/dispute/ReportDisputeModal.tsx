@@ -5,13 +5,13 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  ScrollView,
   TextInput,
   Image,
   ActivityIndicator,
   Alert,
 } from 'react-native';
 import { Feather, Ionicons } from '@expo/vector-icons';
+import { KeyboardDoneRow, KeyboardSpace, SheetScroll } from '@/components/ui/Keyboard';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import { useDisputes, type DisputePartyRole, type DisputeRecord } from '@/context/DisputeContext';
@@ -179,8 +179,8 @@ export function ReportDisputeModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <KeyboardSpace style={styles.overlay}>
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {/* Header */}
           <View style={[styles.header, { borderBottomColor: colors.border }]}>
@@ -202,7 +202,7 @@ export function ReportDisputeModal({
             </Pressable>
           </View>
 
-          <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
+          <SheetScroll style={styles.body} showsVerticalScrollIndicator={false}>
             {/* If other party already submitted */}
             {otherStatement ? (
               <View
@@ -375,7 +375,7 @@ export function ReportDisputeModal({
                 {d.adminNote}
               </Text>
             </View>
-          </ScrollView>
+          </SheetScroll>
 
           {/* Action buttons */}
           <View style={[styles.footer, { borderTopColor: colors.border }]}>
@@ -418,7 +418,8 @@ export function ReportDisputeModal({
             </Pressable>
           </View>
         </View>
-      </View>
+        <KeyboardDoneRow />
+      </KeyboardSpace>
       {photoSource.dialog}
     </Modal>
   );
@@ -434,7 +435,8 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderWidth: 1,
-    maxHeight: '90%',
+    maxHeight: '92%',
+    flexShrink: 1,
   },
   header: {
     flexDirection: 'row',
@@ -534,6 +536,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 12,
     minHeight: 90,
+    maxHeight: 140,
     fontSize: 13,
     textAlignVertical: 'top',
     marginBottom: 16,

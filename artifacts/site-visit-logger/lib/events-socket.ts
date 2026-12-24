@@ -70,6 +70,13 @@ export function acquireEventsSocket(): () => void {
   };
 }
 
+/** Connects again with the current token: the server only identifies a user when they connect. */
+export function reconnectEventsSocket() {
+  if (!socket || !users) return;
+  socket.disconnect();
+  socket.connect();
+}
+
 export function onAppEvent(event: string, listener: Listener): () => void {
   const set = listeners.get(event) ?? new Set<Listener>();
   set.add(listener);

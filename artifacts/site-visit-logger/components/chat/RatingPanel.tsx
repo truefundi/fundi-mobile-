@@ -2,11 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -14,6 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from '@/components/ui/Button';
+import { KeyboardDoneRow, KeyboardSpace, SheetScroll } from '@/components/ui/Keyboard';
 import { useColors } from '@/hooks/useColors';
 import { notify, vibrate } from '@/lib/haptics';
 import type { JobRatingState, RatingInput, RatingItem } from '@/lib/ratings-api';
@@ -249,8 +248,8 @@ export function RatingSheet({
   if (!mounted) return null;
 
   return (
-    <Modal visible transparent animationType="none" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.flex1} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <KeyboardSpace style={styles.sheetSpace}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, { opacity: progress }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={t.chat.closeRating} />
         </Animated.View>
@@ -280,7 +279,7 @@ export function RatingSheet({
             </Pressable>
           </View>
 
-          <ScrollView style={styles.sheetBody} contentContainerStyle={{ paddingBottom: 6 }} keyboardShouldPersistTaps="handled">
+          <SheetScroll style={styles.sheetBody} contentContainerStyle={{ paddingBottom: 6 }}>
             <View style={[styles.overall, { backgroundColor: colors.background, borderColor: colors.border }]}>
               <StarRow value={average} size={38} onChange={existing ? undefined : setAll} label={t.chat.overall} testID="rating-overall" />
               <Text style={[styles.overallLabel, { color: average ? colors.foreground : colors.mutedForeground }]}>
@@ -325,7 +324,7 @@ export function RatingSheet({
               style={[styles.comment, { backgroundColor: colors.background, borderColor: colors.border, color: colors.foreground }]}
               testID="rating-comment-input"
             />
-          </ScrollView>
+          </SheetScroll>
 
           {error ? <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
           <Button
@@ -336,7 +335,8 @@ export function RatingSheet({
             testID="rating-submit-button"
           />
         </Animated.View>
-      </KeyboardAvoidingView>
+        <KeyboardDoneRow />
+      </KeyboardSpace>
     </Modal>
   );
 }
@@ -354,12 +354,11 @@ const styles = StyleSheet.create({
   barScore: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
   submittedLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
   backdrop: { backgroundColor: 'rgba(0,0,0,0.5)' },
+  // Not absolutely placed: it has to move up and shrink when the keypad opens.
+  sheetSpace: { justifyContent: 'flex-end' },
   sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    maxHeight: '88%',
+    maxHeight: '92%',
+    flexShrink: 1,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderWidth: 1,
@@ -379,6 +378,8 @@ const styles = StyleSheet.create({
   itemName: { fontFamily: 'Inter_500Medium', fontSize: 14, flex: 1 },
   comment: {
     minHeight: 84,
+    // A long note scrolls inside its own box, so all of it stays reachable.
+    maxHeight: 130,
     borderWidth: 1,
     borderRadius: 12,
     padding: 12,

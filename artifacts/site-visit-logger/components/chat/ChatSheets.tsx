@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { KeyboardDoneRow, KeyboardSpace, SheetScroll } from '@/components/ui/Keyboard';
 import { useColors } from '@/hooks/useColors';
 import { Button } from '@/components/ui/Button';
 import { useLanguage } from '@/context/LanguageContext';
@@ -20,8 +21,9 @@ function Sheet({
   const colors = useColors();
   const { t } = useLanguage();
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent>
+      <KeyboardSpace>
+      <View style={styles.overlay}>
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.topRow}>
             <Text style={[styles.title, { color: colors.foreground }]}>{title}</Text>
@@ -29,9 +31,11 @@ function Sheet({
               <Ionicons name="close" size={22} color={colors.mutedForeground} />
             </Pressable>
           </View>
-          {children}
+          <SheetScroll showsVerticalScrollIndicator={false}>{children}</SheetScroll>
         </View>
-      </KeyboardAvoidingView>
+      </View>
+      <KeyboardDoneRow />
+      </KeyboardSpace>
     </Modal>
   );
 }
@@ -212,7 +216,7 @@ export function ReasonSheet({
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 20 },
-  card: { borderWidth: 1, borderRadius: 18, padding: 18 },
+  card: { flexShrink: 1, borderWidth: 1, borderRadius: 18, padding: 18 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   title: { fontFamily: 'Inter_700Bold', fontSize: 17 },
   hint: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18, marginBottom: 10 },

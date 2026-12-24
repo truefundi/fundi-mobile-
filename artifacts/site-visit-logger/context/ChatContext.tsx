@@ -8,9 +8,12 @@
  *
  * All state is fetched from the backend; nothing is persisted locally.
  */
-import React, { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
+import { AppState } from 'react-native';
 import { tr } from '@/i18n';
+import { onChatEvent } from '@/lib/chat-socket';
+import { onAppEvent } from '@/lib/events-socket';
 import { useFundi } from '@/context/FundiContext';
 import type { BookingFee, RequestLifecycleStatus, RequestType } from '@/constants/jobs';
 import type { Coordinates } from '@/lib/location';
@@ -20,6 +23,7 @@ import {
   declineJobRequestInConversation,
   declinePriceOffer as apiDeclinePriceOffer,
   listConversations,
+  markConversationRead,
   openJobConversation,
   sendConversationMessage,
   sendPriceOffer as apiSendPriceOffer,
@@ -94,7 +98,10 @@ export type ChatThread = {
   lastMessage: string;
   lastMessageTime: string;
   agreedPrice?: number;
+  /** Price offers from the other side not seen yet. */
   unreadCount?: number;
+  /** When the other side last looked at the negotiation. */
+  otherReadAt?: string;
   messages: ChatMessage[];
   cancelledByRole?: 'client' | 'technician';
   cancelledByName?: string;
@@ -180,6 +187,8 @@ export function mapBackendConversationToThread(
     lastMessage: lastMsg?.text || (conv.status === 'PENDING' ? text.waitingForTechnicianToAccept : text.conversationActive),
     lastMessageTime: conv.lastMessageAt || conv.startedAt,
     agreedPrice: conv.agreedAmount ?? undefined,
+    unreadCount: conv.unreadCount ?? 0,
+    otherReadAt: (isTechnician ? conv.customerReadAt : conv.technicianReadAt) ?? undefined,
     messages: mappedMessages,
     cancelledByRole: conv.status === 'DECLINED' ? 'technician' : undefined,
   };
@@ -189,6 +198,8 @@ type ChatContextValue = {
   /** Negotiation threads from `/conversations`, newest activity first. */
   threads: ChatThread[];
   isLoading: boolean;
+  /** The threads were loaded at least once for this account. */
+  isReady: boolean;
   error: string | null;
   activeThreadId: string | null;
   setActiveThreadId: (id: string | null) => void;
@@ -230,6 +241,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isReady, setIsReady] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const accountId = account?.id;
   const fallbackRole = account?.role;
@@ -260,6 +272,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       const conversations = await listConversations();
       setThreads(sortThreads(conversations.map((c) => mapBackendConversationToThread(c, role(c)))));
       setError(null);
+      setIsReady(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : tr().chat.unableToLoadNegotiations);
     } finally {
@@ -270,9 +283,40 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setThreads([]);
     setError(null);
+    setIsReady(false);
     if (account) void refreshConversations();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account?.id]);
+
+  // A price offer shows up at once, like any message: it is announced on the
+  // account's channel and in the job's chat. Coming back to the app catches up.
+  const refreshRef = useRef(refreshConversations);
+  useEffect(() => {
+    refreshRef.current = refreshConversations;
+  });
+  useEffect(() => {
+    if (!accountId) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refreshSoon = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void refreshRef.current(), 300);
+    };
+    const offs = [
+      onAppEvent('notification:new', (notice: { type?: string }) => {
+        if (notice?.type?.startsWith('OFFER_')) refreshSoon();
+      }),
+      onChatEvent('chat:conversation:updated', refreshSoon),
+      onChatEvent('chat:conversation:read', refreshSoon),
+    ];
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshSoon();
+    });
+    return () => {
+      clearTimeout(timer);
+      offs.forEach((off) => off());
+      appState.remove();
+    };
+  }, [accountId]);
 
   const findThreadForJob = useCallback(
     (jobId: string) =>
@@ -303,6 +347,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         ? current.map((t) => (t.id === threadId ? { ...t, unreadCount: 0 } : t))
         : current,
     );
+    await markConversationRead(threadId);
   }, []);
 
   const updateRequestStatus = useCallback(
@@ -373,6 +418,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     () => ({
       threads,
       isLoading,
+      isReady,
       error,
       activeThreadId,
       setActiveThreadId,
@@ -391,6 +437,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [
       threads,
       isLoading,
+      isReady,
       error,
       activeThreadId,
       refreshConversations,

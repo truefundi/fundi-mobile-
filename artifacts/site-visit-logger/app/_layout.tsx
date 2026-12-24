@@ -3,6 +3,7 @@ import { Animated, Easing, Image, Platform, StyleSheet, View } from 'react-nativ
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
+import { KeyboardDoneBar } from '@/components/ui/Keyboard';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import {
@@ -22,6 +23,8 @@ import { ProfileProvider } from '@/context/ProfileContext';
 import { WorkProvider } from '@/context/WorkContext';
 import { configureApi, checkApiHealth } from '@/lib/api';
 import { ChatProvider } from '@/context/ChatContext';
+import { ChatRoomsProvider } from '@/context/ChatRoomsContext';
+import { NewMessageNotice } from '@/components/chat/NewMessageNotice';
 import { NotificationProvider } from '@/context/NotificationContext';
 import { AdsProvider } from '@/context/AdsContext';
 import { DisputeProvider } from '@/context/DisputeContext';
@@ -148,6 +151,8 @@ function RootLayoutNav() {
         <Stack.Screen name="chatbot" options={{ headerShown: false }} />
       </Stack.Protected>
     </Stack>
+      {account ? <NewMessageNotice /> : null}
+      <KeyboardDoneBar />
     </View>
   );
 }
@@ -207,11 +212,13 @@ export default function RootLayout() {
                     <ChatProvider>
                       <AdsProvider>
                         <DisputeProvider>
-                          <GestureHandlerRootView style={{ flex: 1 }}>
-                            <KeyboardProvider>
-                              <RootLayoutNav />
-                            </KeyboardProvider>
-                          </GestureHandlerRootView>
+                          <ChatRoomsProvider>
+                            <GestureHandlerRootView style={{ flex: 1 }}>
+                              <KeyboardProvider>
+                                <RootLayoutNav />
+                              </KeyboardProvider>
+                            </GestureHandlerRootView>
+                          </ChatRoomsProvider>
                         </DisputeProvider>
                       </AdsProvider>
                     </ChatProvider>

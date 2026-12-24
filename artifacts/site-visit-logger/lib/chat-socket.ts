@@ -28,7 +28,18 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retryAttempt = 0;
 let appStateSub: { remove: () => void } | null = null;
 const statusListeners = new Set<(status: ChatSocketStatus) => void>();
-const joinedRooms = new Map<string, number>();
+type RoomState = {
+  /** Screens showing this room. */
+  users: number;
+  /** The server confirmed the join: its events really arrive. */
+  live: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+  listeners: Set<(live: boolean) => void>;
+};
+const joinedRooms = new Map<string, RoomState>();
+/** How long the server gets to confirm a join before it is asked again. */
+const JOIN_TIMEOUT_MS = 1_500;
+const JOIN_RETRY_MAX_MS = 15_000;
 const eventListeners = new Map<string, Set<Listener>>();
 
 function setStatus(next: ChatSocketStatus) {
@@ -65,8 +76,31 @@ function scheduleRetry() {
   }, delay);
 }
 
-function joinOnSocket(roomId: string) {
-  socket?.emit('chat:join', { roomId });
+function setRoomLive(room: RoomState, live: boolean) {
+  if (room.live === live) return;
+  room.live = live;
+  room.listeners.forEach((listener) => listener(live));
+}
+
+/**
+ * Asks to join until the server confirms. It identifies the user only after the
+ * connection opens and refuses a join that arrives sooner, without answering it.
+ */
+function joinOnSocket(roomId: string, attempt = 0) {
+  const room = joinedRooms.get(roomId);
+  if (!room || !socket?.connected) return;
+  if (room.timer) clearTimeout(room.timer);
+  const asked = socket;
+  room.timer = setTimeout(
+    () => joinOnSocket(roomId, attempt + 1),
+    Math.min(JOIN_TIMEOUT_MS * 2 ** attempt, JOIN_RETRY_MAX_MS),
+  );
+  asked.emit('chat:join', { roomId }, (reply?: { joined?: boolean }) => {
+    if (!reply?.joined || joinedRooms.get(roomId) !== room || !asked.connected) return;
+    if (room.timer) clearTimeout(room.timer);
+    room.timer = null;
+    setRoomLive(room, true);
+  });
 }
 
 function handleAppState(next: AppStateStatus) {
@@ -104,10 +138,15 @@ function ensureSocket(): Socket | null {
     clearRetry();
     retryAttempt = 0;
     setStatus('connected');
-    joinedRooms.forEach((_count, roomId) => joinOnSocket(roomId));
+    joinedRooms.forEach((_room, roomId) => joinOnSocket(roomId));
   });
   socket.on('disconnect', (reason) => {
     setStatus(users ? 'disconnected' : 'idle');
+    joinedRooms.forEach((room) => {
+      if (room.timer) clearTimeout(room.timer);
+      room.timer = null;
+      setRoomLive(room, false);
+    });
     // The server drops unauthenticated sockets; the client will not retry those on its own.
     if (reason === 'io server disconnect') scheduleRetry();
   });
@@ -151,20 +190,31 @@ export function acquireChatSocket(): () => void {
   };
 }
 
-/** Joins a room's broadcast channel; re-joined automatically after reconnects. */
-export function joinChatRoom(roomId: string): () => void {
-  const count = joinedRooms.get(roomId) ?? 0;
-  joinedRooms.set(roomId, count + 1);
-  if (count === 0 && socket?.connected) joinOnSocket(roomId);
+/**
+ * Joins a room's broadcast channel; re-joined automatically after reconnects.
+ * `onLive` reports whether the room's events are really arriving.
+ */
+export function joinChatRoom(roomId: string, onLive?: (live: boolean) => void): () => void {
+  let room = joinedRooms.get(roomId);
+  if (!room) {
+    room = { users: 0, live: false, timer: null, listeners: new Set() };
+    joinedRooms.set(roomId, room);
+  }
+  const joined = room;
+  joined.users += 1;
+  if (onLive) {
+    joined.listeners.add(onLive);
+    if (joined.live) onLive(true);
+  }
+  if (joined.users === 1) joinOnSocket(roomId);
   let left = false;
   return () => {
     if (left) return;
     left = true;
-    const remaining = (joinedRooms.get(roomId) ?? 1) - 1;
-    if (remaining > 0) {
-      joinedRooms.set(roomId, remaining);
-      return;
-    }
+    if (onLive) joined.listeners.delete(onLive);
+    joined.users -= 1;
+    if (joined.users > 0) return;
+    if (joined.timer) clearTimeout(joined.timer);
     joinedRooms.delete(roomId);
     if (socket?.connected) socket.emit('chat:leave', { roomId });
   };

@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Feather } from '@expo/vector-icons';
-import * as DocumentPicker from 'expo-document-picker';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
@@ -10,6 +9,7 @@ import { useWork } from '@/context/WorkContext';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/context/LanguageContext';
 import { useCategories } from '@/lib/categories-api';
+import { pickMedia } from '@/lib/media-source';
 import {
   addMyService,
   CERTIFICATE_TYPES,
@@ -102,10 +102,12 @@ export default function AddServiceScreen() {
 
   const pickCertificate = async () => {
     setFileError(null);
-    const result = await DocumentPicker.getDocumentAsync({ type: ['image/*', 'application/pdf'], copyToCacheDirectory: true });
-    if (result.canceled || !result.assets?.[0]) return;
-    const asset = result.assets[0];
-    const file = { uri: asset.uri, name: asset.name, size: asset.size, mimeType: asset.mimeType };
+    const [picked] = await pickMedia('files', { allowPdf: true }).catch(() => {
+      setFileError(t.work.openFileFailed);
+      return [];
+    });
+    if (!picked) return;
+    const file = { ...picked, name: picked.name ?? 'certificate' };
     const issue = certificateIssue(file);
     if (issue) {
       setFileError(issue);

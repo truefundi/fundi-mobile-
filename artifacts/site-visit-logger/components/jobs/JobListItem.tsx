@@ -17,6 +17,8 @@ type Props = {
   /** When the job was last active. */
   at?: string;
   onPress: () => void;
+  /** Changed step since the user last opened it. */
+  updated?: boolean;
   /** Extra controls under the card (e.g. accept/decline a new request). */
   footer?: ReactNode;
   /** Dispute status badge or indicator. */
@@ -62,7 +64,7 @@ export function shortDate(iso?: string) {
  * it stands in plain words, a four-step progress bar matching the chat
  * tracker, and who it is with. Tapping opens the job.
  */
-export function JobListItem({ service, summary, person, location, at, onPress, footer, disputeBadge, testID }: Props) {
+export function JobListItem({ service, summary, person, location, at, onPress, updated, footer, disputeBadge, testID }: Props) {
   const colors = useColors();
   const { t } = useLanguage();
   const tint = toneColor(colors, summary.tone);
@@ -70,14 +72,14 @@ export function JobListItem({ service, summary, person, location, at, onPress, f
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${service}. ${summary.label}. ${summary.hint}`}
+      accessibilityLabel={`${service}. ${updated ? `${t.job.list.updated}. ` : ''}${summary.label}. ${summary.hint}`}
       onPress={onPress}
       testID={testID}
       style={({ pressed }) => [
         styles.card,
         {
-          backgroundColor: colors.card,
-          borderColor: summary.yourTurn ? colors.primary + '66' : colors.border,
+          backgroundColor: updated ? colors.secondary : colors.card,
+          borderColor: updated ? colors.primary : summary.yourTurn ? colors.primary + '66' : colors.border,
           opacity: pressed ? 0.85 : 1,
         },
       ]}
@@ -95,6 +97,11 @@ export function JobListItem({ service, summary, person, location, at, onPress, f
             <Text style={[styles.service, { color: colors.foreground }]} numberOfLines={1}>
               {service}
             </Text>
+            {updated ? (
+              <View style={[styles.turnPill, { backgroundColor: colors.success }]} testID={testID ? `${testID}-updated` : undefined}>
+                <Text style={[styles.turnText, { color: '#ffffff' }]}>{t.job.list.updated}</Text>
+              </View>
+            ) : null}
             <Text style={[styles.time, { color: colors.mutedForeground }]}>{shortDate(at)}</Text>
           </View>
           <View style={styles.statusLine}>

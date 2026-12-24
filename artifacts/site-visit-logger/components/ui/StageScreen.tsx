@@ -1,10 +1,12 @@
 import React, { type ReactNode } from 'react';
 import { useRouter } from 'expo-router';
-import { Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BackButton } from '@/components/ui/BackButton';
 import { PageHeading } from '@/components/ui/PageHeading';
 import { FloatingActionGroup, type FloatingActionGroupProps } from '@/components/ui/FloatingActionGroup';
+import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
+import { FOOTER_HEIGHT, KeyboardFooter } from '@/components/ui/Keyboard';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
 
@@ -50,18 +52,19 @@ export function StageScreen({
       <View style={[styles.topBar, { paddingTop: safeTop + 8, paddingHorizontal: gutter }]}>
         {hideBack ? <View style={styles.backSpacer} /> : <BackButton onPress={goBack} testID="stage-back-button" />}
       </View>
-      <ScrollView
+      <KeyboardAwareScrollViewCompat
+        footerHeight={footer ? FOOTER_HEIGHT : 0}
         contentContainerStyle={[
           styles.content,
           { paddingHorizontal: gutter, paddingBottom: footer ? 24 : safeBottom + 28 },
         ]}
-        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <PageHeading eyebrow={eyebrow} title={title} subtitle={subtitle} />
         <View style={styles.body}>{children}</View>
-      </ScrollView>
+      </KeyboardAwareScrollViewCompat>
       {footer ? (
+        <KeyboardFooter safeBottom={safeBottom}>
         <View
           style={[
             styles.footer,
@@ -70,6 +73,7 @@ export function StageScreen({
         >
           {footer}
         </View>
+        </KeyboardFooter>
       ) : null}
 
       {floatingActions ? (

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { apiRequest, ApiRequestError } from '@/lib/api';
+import { apiRequest, ApiRequestError, setSessionRenewal } from '@/lib/api';
+import { reconnectEventsSocket } from '@/lib/events-socket';
 import { tr } from '@/i18n';
 import { clearTokens, getAccessToken, getRefreshToken, storeTokens } from '@/lib/auth-session';
 
@@ -192,7 +193,26 @@ export async function resendOtp(phoneNumber: string): Promise<OtpRequestResponse
  * Exchanges a valid refresh token for a new access and refresh token pair.
  * Calls backend POST /api/v1/auth/refresh.
  */
-export async function refreshTokens(): Promise<AuthTokensResponse> {
+export function refreshTokens(): Promise<AuthTokensResponse> {
+  // One at a time: a refresh token works once, so two callers must share the answer.
+  refreshing ??= exchangeRefreshToken().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+let refreshing: Promise<AuthTokensResponse> | null = null;
+
+setSessionRenewal(async (usedToken) => {
+  // Already renewed by another request while this one was on its way.
+  const current = await getAccessToken();
+  if (current !== usedToken) return Boolean(current);
+  return refreshTokens().then(
+    () => true,
+    () => false,
+  );
+});
+
+async function exchangeRefreshToken(): Promise<AuthTokensResponse> {
   const refreshToken = await getRefreshToken();
   if (!refreshToken) {
     throw new Error(tr().common.noRefreshToken);
@@ -206,6 +226,7 @@ export async function refreshTokens(): Promise<AuthTokensResponse> {
   if (response.accessToken && response.refreshToken) {
     await storeTokens(response.accessToken, response.refreshToken);
     await setCachedUser(response.user);
+    reconnectEventsSocket();
   }
 
   return response;

@@ -26,7 +26,7 @@ export default function SettingsScreen() {
   const { theme, setTheme } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const router = useRouter();
-  const { profile: account, savedPlaces, preferences, updatePreferences } = useProfile();
+  const { profile: account, savedPlaces, preferences, updatePreferences, selectPlace } = useProfile();
   const [error, setError] = useState('');
 
   if (!account) return null;
@@ -80,7 +80,7 @@ export default function SettingsScreen() {
                   accessibilityLabel={`${place.label}, ${place.address}`}
                   testID={`settings-default-${place.id}`}
                   // Tapping the chosen place again clears it, so there is no separate "none" option.
-                  onPress={() => set({ defaultPlaceId: selected ? undefined : place.id })}
+                  onPress={() => (selected ? set({ defaultPlaceId: undefined }) : void selectPlace(place.id).catch(() => undefined))}
                   style={({ pressed }) => [
                     styles.placeRow,
                     index < savedPlaces.length - 1 ? { borderBottomColor: colors.border, borderBottomWidth: 1 } : null,

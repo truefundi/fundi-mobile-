@@ -267,6 +267,26 @@ export function summarizeTechnicianJob(job: Job, isRequest: boolean): JobSummary
   };
 }
 
+/**
+ * Where a job stands, as a value to compare: it differs after every status
+ * update, including ones that keep the same place on the tracker (on the way,
+ * then arrived), and does not depend on the language.
+ */
+export function jobStep(job: Job): string {
+  return [
+    job.status,
+    job.workStatus,
+    job.cooperationStatus,
+    job.agreedPrice,
+    job.bookingFee?.status,
+    job.paymentReported ? 'reported' : '',
+    job.routedTechnician?.id,
+    job.routedTechnician?.pending ? 'asked' : '',
+  ]
+    .map((part) => part ?? '')
+    .join('|');
+}
+
 /** When a job last moved: finished, changed status, or was made. */
 export const lastActive = (job: Job) => job.completedAt ?? job.statusSince ?? job.createdAt;
 

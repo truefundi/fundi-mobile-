@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   FlatList,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   StyleSheet,
@@ -13,6 +12,7 @@ import { useRouter } from 'expo-router';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BackButton } from '@/components/ui/BackButton';
+import { KeyboardSpace } from '@/components/ui/Keyboard';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/context/LanguageContext';
 import { vibrate } from '@/lib/haptics';
@@ -97,7 +97,7 @@ export default function ChatbotScreen() {
   };
 
   return (
-    <View style={[styles.screen, { backgroundColor: colors.background }]}>
+    <KeyboardSpace style={{ backgroundColor: colors.background }}>
       {/* Header */}
       <View
         style={[
@@ -228,10 +228,6 @@ export default function ChatbotScreen() {
       />
 
       {/* Input row */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
-      >
         <View
           style={[
             styles.inputBar,
@@ -271,15 +267,11 @@ export default function ChatbotScreen() {
             />
           </Pressable>
         </View>
-      </KeyboardAvoidingView>
-    </View>
+    </KeyboardSpace>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-  },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
