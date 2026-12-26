@@ -4,6 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import { SUPPORTED_COUNTRIES, type Country } from '@/constants/countries';
 import { CountryFlag } from '@/components/ui/CountryFlag';
 import { useLanguage } from '@/context/LanguageContext';
+import { KeyboardDoneRow, KeyboardSpace } from '@/components/ui/Keyboard';
 import { useColors } from '@/hooks/useColors';
 
 type CountryPickerModalProps = {
@@ -25,8 +26,8 @@ export function CountryPickerModal({ visible, onClose, onSelect, selectedCountry
   );
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
-      <View style={styles.overlay}>
+    <Modal visible={visible} animationType="slide" transparent statusBarTranslucent navigationBarTranslucent>
+      <KeyboardSpace style={styles.overlay}>
         <View style={[styles.container, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.header}>
             <Text style={[styles.title, { color: colors.foreground }]}>{t.common.selectCountry}</Text>
@@ -47,6 +48,7 @@ export function CountryPickerModal({ visible, onClose, onSelect, selectedCountry
             data={filteredCountries}
             keyExtractor={(item) => item.code}
             contentContainerStyle={styles.listContainer}
+            keyboardShouldPersistTaps="handled"
             renderItem={({ item }) => {
               const isSelected = item.code === selectedCountry.code;
               return (
@@ -70,7 +72,8 @@ export function CountryPickerModal({ visible, onClose, onSelect, selectedCountry
             }}
           />
         </View>
-      </View>
+        <KeyboardDoneRow />
+      </KeyboardSpace>
     </Modal>
   );
 }

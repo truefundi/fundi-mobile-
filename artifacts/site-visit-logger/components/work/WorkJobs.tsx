@@ -16,13 +16,11 @@ import { DisputeDetailsModal } from '@/components/dispute/DisputeDetailsModal';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/context/LanguageContext';
 import { localeTag } from '@/i18n';
-import { summarizeTechnicianJob } from '@/lib/job-summary';
+import { lastActive, newestJobFirst, summarizeTechnicianJob } from '@/lib/job-summary';
+import { markJobSeen, useJobUpdates } from '@/hooks/useJobUpdates';
 import { fetchMyTechnicianRatingSummary, type TechnicianRatingSummary } from '@/lib/ratings-api';
 
 type Tab = 'Ongoing' | 'History';
-
-const lastActive = (job: Job) => job.completedAt ?? job.statusSince ?? job.createdAt;
-const newestFirst = (a: Job, b: Job) => new Date(lastActive(b)).getTime() - new Date(lastActive(a)).getTime();
 
 /**
  * The technician's jobs in the same layout as a client's services: new
@@ -72,16 +70,21 @@ export function WorkJobs() {
     const requests = offers.map((job) => ({ job, isRequest: true, summary: summarizeTechnicianJob(job, true) }));
     const active = mine
       .map((job) => ({ job, isRequest: false, summary: summarizeTechnicianJob(job, false) }))
-      .sort((a, b) => Number(b.summary.yourTurn) - Number(a.summary.yourTurn) || newestFirst(a.job, b.job));
+      .sort((a, b) => newestJobFirst(a.job, b.job));
     return {
       ongoing: [...requests, ...active],
       history: [...done, ...cancelled]
-        .sort(newestFirst)
+        .sort(newestJobFirst)
         .map((job) => ({ job, isRequest: false, summary: summarizeTechnicianJob(job, false) })),
     };
   }, [offers, mine, done, cancelled]);
 
-  const openChat = (jobId: string) => router.push({ pathname: '/chat/[id]', params: { id: jobId } });
+  const listed = useMemo(() => [...mine, ...done, ...cancelled], [mine, done, cancelled]);
+  const isUpdated = useJobUpdates(account?.id, listed);
+  const openChat = (jobId: string) => {
+    markJobSeen(jobId);
+    router.push({ pathname: '/chat/[id]', params: { id: jobId } });
+  };
 
   const accept = async (job: Job) => {
     setBusyId(job.id);
@@ -168,6 +171,7 @@ export function WorkJobs() {
                   person={job.clientName ? { name: job.clientName } : null}
                   location={job.locationLabel}
                   at={lastActive(job)}
+                  updated={!isRequest && isUpdated(job)}
                   onPress={() => openChat(job.id)}
                   testID={`work-job-${job.id}`}
                   disputeBadge={

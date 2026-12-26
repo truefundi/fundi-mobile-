@@ -1,22 +1,23 @@
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   useWindowDimensions,
   View,
 } from 'react-native';
+import type { KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
+import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { isClosed } from '@/constants/jobs';
 import type { Service } from '@/constants/services';
 import { ActiveFilterChips, ServiceFilterSheet, ServiceSearchBar } from '@/components/search/ServiceSearch';
 import { useServiceSearch } from '@/hooks/useServiceSearch';
 import { AppHeader } from '@/components/ui/AppHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { StatusBadge } from '@/components/ui/StatusBadge';
+import { SwipeToDismiss } from '@/components/ui/SwipeToDismiss';
 import { WorkHome } from '@/components/work/WorkHome';
 import { useColors } from '@/hooks/useColors';
 import { useResponsive } from '@/hooks/useResponsive';
@@ -34,7 +35,7 @@ import { useAds } from '@/context/AdsContext';
 import { AdsCarousel } from '@/components/home/AdsCarousel';
 import { ActionDeck } from '@/components/home/ActionDeck';
 import { useDismissedCards } from '@/hooks/useDismissedCards';
-import { newestJobFirst, summarizeClientJob } from '@/lib/job-summary';
+import { jobStep, newestJobFirst, summarizeClientJob } from '@/lib/job-summary';
 import { openClientJob } from '@/lib/checkout-nav';
 import { SkeletonBanner } from '@/components/ui/Skeleton';
 
@@ -88,26 +89,31 @@ export default function HomeScreen({
   // Approved, but the account is still in hiring mode: offer the switch to working.
   const canStartWorking = mode === 'hiring' && isWorkVerified(status) && account?.role !== 'TECHNICIAN';
   const [switchError, setSwitchError] = useState<string | null>(null);
+  // The "still working" card comes back when any of those jobs moves.
+  const openWorkStep = mine.map((job) => `${job.id}:${jobStep(job)}`).sort().join(',');
   // Only a verified worker has full technician access; for unapproved users Home is the application/review flow.
+  const scrollRef = useRef<KeyboardAwareScrollViewRef>(null);
   const unapprovedWorker = mode === 'working' && !isWorkVerified(status);
   const searchingJobs = mode === 'working' && isWorkVerified(status);
   const [jobQuery, setJobQuery] = useState('');
   const search = useServiceSearch();
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const { activeJob, needsYou, recent } = useMemo(() => {
+  const { activeJob, needsYou, inProgress, recent } = useMemo(() => {
     const ongoing = jobs
       .map((job) => ({ job, summary: summarizeClientJob(job) }))
       .filter((row) => row.summary.ongoing)
       .sort((a, b) => newestJobFirst(a.job, b.job));
-    // A request whose card was cleared from Home does not come back as "Job in progress".
+    const shown = ongoing.filter((row) => !deckCards.isDismissed(row.job));
     const open = jobs.filter(
-      (job) => !isClosed(job.status) && !deckCards.isDismissed(job, summarizeClientJob(job)),
+      (job) => !isClosed(job.status) && !deckCards.isDismissed(job),
     );
     return {
       activeJob: open[0],
       // Requests waiting on the client, newest first: the deck on Home.
-      needsYou: ongoing.filter((row) => row.summary.yourTurn && !deckCards.isDismissed(row.job, row.summary)),
+      needsYou: shown.filter((row) => row.summary.yourTurn),
+      // The ones moving along without them.
+      inProgress: shown.filter((row) => !row.summary.yourTurn),
       recent: jobs.filter((job) => job.status === 'COMPLETED').slice(0, 3),
     };
   }, [jobs, deckCards.isDismissed]);
@@ -142,7 +148,8 @@ export default function HomeScreen({
     return (
       <View style={[styles.screen, { backgroundColor: colors.background }]}>
         <AppHeader />
-        <ScrollView
+        <KeyboardAwareScrollViewCompat
+          ref={scrollRef}
           contentContainerStyle={[
             styles.safeArea,
             { paddingHorizontal: gutter, paddingTop: 12, paddingBottom: bottomPadding },
@@ -150,8 +157,8 @@ export default function HomeScreen({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <WorkHome query="" />
-        </ScrollView>
+          <WorkHome query="" onScrollTop={() => scrollRef.current?.scrollTo({ y: 0, animated: true })} />
+        </KeyboardAwareScrollViewCompat>
       </View>
     );
   }
@@ -160,7 +167,7 @@ export default function HomeScreen({
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <AppHeader />
 
-      <ScrollView
+      <KeyboardAwareScrollViewCompat
         contentContainerStyle={[styles.safeArea, { paddingHorizontal: gutter, paddingBottom: bottomPadding }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -216,12 +223,19 @@ export default function HomeScreen({
           <WorkHome query={jobQuery} />
         ) : (
           <>
-            {mine.length > 0 ? (
+            {mine.length > 0 && !deckCards.isCardDismissed('open-work', openWorkStep) ? (
+              <SwipeToDismiss
+                key={openWorkStep}
+                label={t.home.removeCard}
+                onDismiss={() => deckCards.dismissCard('open-work', openWorkStep)}
+              >
+              {(wasDragged) => (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t.home.backToJobsA11y}
                 testID="home-open-work-button"
                 onPress={() => {
+                  if (wasDragged()) return;
                   setSwitchError(null);
                   setMode('working').catch((error: unknown) =>
                     setSwitchError(error instanceof Error ? error.message : t.home.couldNotSwitchToWorking),
@@ -244,13 +258,22 @@ export default function HomeScreen({
                   <Ionicons name="chevron-forward" size={16} color={colors.primary} />
                 </View>
               </Pressable>
+              )}
+              </SwipeToDismiss>
             ) : null}
-            {canStartWorking ? (
+            {canStartWorking && !deckCards.isCardDismissed('application', status) ? (
+              <SwipeToDismiss
+                key={status}
+                label={t.home.removeCard}
+                onDismiss={() => deckCards.dismissCard('application', status)}
+              >
+              {(wasDragged) => (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t.home.startWorkingA11y}
                 testID="home-start-working-button"
                 onPress={() => {
+                  if (wasDragged()) return;
                   setSwitchError(null);
                   setMode('working').catch((error: unknown) =>
                     setSwitchError(error instanceof Error ? error.message : t.home.couldNotSwitchToWorking),
@@ -270,30 +293,16 @@ export default function HomeScreen({
                   <Ionicons name="chevron-forward" size={16} color={colors.primary} />
                 </View>
               </Pressable>
+              )}
+              </SwipeToDismiss>
             ) : null}
-            {needsYou.length ? (
-              <ActionDeck items={needsYou} onOpen={(job) => openClientJob(router, job)} onDismiss={deckCards.dismiss} />
-            ) : activeJob ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t.home.openJobA11y(activeJob.service)}
-                testID="home-active-job-button"
-                onPress={() => openClientJob(router, activeJob)}
-                style={({ pressed }) => [styles.activeCard, { backgroundColor: colors.card, borderColor: colors.primary, opacity: pressed ? 0.8 : 1 }]}
-              >
-                <View style={styles.activeCopy}>
-                  <Text style={[styles.activeKicker, { color: colors.primary }]}>{t.home.jobInProgressKicker}</Text>
-                  <Text style={[styles.activeTitle, { color: colors.foreground }]} numberOfLines={1}>{activeJob.service}</Text>
-                  <View style={styles.activeBadgeRow}>
-                    <StatusBadge status={activeJob.status} />
-                  </View>
-                </View>
-                <View style={[styles.activeOpen, { backgroundColor: colors.secondary }]}>
-                  <Text style={[styles.activeOpenText, { color: colors.primary }]}>{t.home.open}</Text>
-                  <Ionicons name="chevron-forward" size={16} color={colors.primary} />
-                </View>
-              </Pressable>
-            ) : null}
+            <ActionDeck items={needsYou} onOpen={(job) => openClientJob(router, job)} onDismiss={deckCards.dismissJobs} />
+            <ActionDeck
+              kind="inProgress"
+              items={inProgress}
+              onOpen={(job) => openClientJob(router, job)}
+              onDismiss={deckCards.dismissJobs}
+            />
 
               {isSearching ? null : (
                 <>
@@ -387,7 +396,7 @@ export default function HomeScreen({
             )}
           </>
         )}
-      </ScrollView>
+      </KeyboardAwareScrollViewCompat>
 
       <ServiceFilterSheet
         visible={filtersOpen}
@@ -479,7 +488,6 @@ const styles = StyleSheet.create({
   approvedHint: { fontFamily: 'Inter_500Medium', fontSize: 13, marginTop: 4 },
   activeKicker: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 1.3 },
   activeTitle: { fontFamily: 'Inter_700Bold', fontSize: 16, marginTop: 5 },
-  activeBadgeRow: { marginTop: 8 },
   activeOpen: { flexDirection: 'row', alignItems: 'center', gap: 2, borderRadius: 16, paddingLeft: 12, paddingRight: 8, paddingVertical: 7 },
   activeOpenText: { fontFamily: 'Inter_700Bold', fontSize: 13 },
 });

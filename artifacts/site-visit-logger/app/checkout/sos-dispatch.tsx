@@ -17,6 +17,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { openPaidChat } from '@/lib/checkout-nav';
 import { Feather, Ionicons } from '@expo/vector-icons';
+import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
+import { FOOTER_HEIGHT, KeyboardDoneRow, KeyboardFooter, KeyboardSpace } from '@/components/ui/Keyboard';
 import { useColors } from '@/hooks/useColors';
 import { usePaymentQuote } from '@/hooks/usePaymentQuote';
 import { usePaymentMethods } from '@/hooks/usePaymentMethods';
@@ -657,7 +659,8 @@ export default function SosDispatchScreen() {
             <View style={{ width: 40 }} />
           </View>
 
-          <ScrollView
+          <KeyboardAwareScrollViewCompat
+            footerHeight={FOOTER_HEIGHT}
             contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 100 }]}
             showsVerticalScrollIndicator={false}
           >
@@ -765,10 +768,11 @@ export default function SosDispatchScreen() {
                 tone="danger"
               />
             </SectionCard>
-          </ScrollView>
+          </KeyboardAwareScrollViewCompat>
 
           {/* Sticky bottom CTA: hidden while a reported payment is being checked. */}
           {claimOpen ? null : (
+            <KeyboardFooter safeBottom={insets.bottom}>
             <View
               style={[
                 styles.bottomBar,
@@ -808,12 +812,14 @@ export default function SosDispatchScreen() {
                 />
               ) : null}
             </View>
+            </KeyboardFooter>
           )}
         </>
       )}
 
       {/* Phone Verification OTP Modal */}
-      <Modal visible={showOtpModal} transparent animationType="slide">
+      <Modal visible={showOtpModal} transparent animationType="slide" statusBarTranslucent navigationBarTranslucent>
+        <KeyboardSpace>
         <View style={styles.modalOverlay}>
           <View style={[styles.modalCard, { backgroundColor: colors.card, width: '90%', maxWidth: 400 }]}>
             <View style={[styles.modalIconRing, { backgroundColor: colors.primary }]}>
@@ -880,6 +886,8 @@ export default function SosDispatchScreen() {
             </View>
           </View>
         </View>
+        <KeyboardDoneRow />
+        </KeyboardSpace>
       </Modal>
 
       {/* =========================================================================

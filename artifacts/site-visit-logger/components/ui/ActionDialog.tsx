@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { useLanguage } from '@/context/LanguageContext';
+import { useAfterClose } from '@/hooks/useAfterClose';
 import { useColors } from '@/hooks/useColors';
 
 export type DialogAction = {
@@ -11,6 +12,11 @@ export type DialogAction = {
   /** 'cancel' closes the dialog only; 'destructive' paints the action red. */
   style?: 'default' | 'cancel' | 'destructive';
   onPress?: () => void;
+  /**
+   * For an action that opens a system screen (camera, gallery, files). iOS cannot
+   * show one while this dialog is still closing: it disappears with the dialog.
+   */
+  afterClose?: boolean;
 };
 
 export type DialogRequest = {
@@ -37,11 +43,22 @@ export function ActionDialog({ request, onClose }: Props) {
   if (request) lastRequest.current = request;
   const shown = request ?? lastRequest.current;
   const actions = shown?.actions.length ? shown.actions : [{ label: t.common.ok, id: 'ok', style: 'cancel' as const }];
+
+  const { closeThen, onDismiss } = useAfterClose(onClose);
+  const press = (action: DialogAction) => {
+    if (action.afterClose && action.onPress) {
+      closeThen(action.onPress);
+      return;
+    }
+    onClose();
+    action.onPress?.();
+  };
+
   // Primary actions first, the cancel action last.
   const ordered = [...actions.filter((a) => a.style !== 'cancel'), ...actions.filter((a) => a.style === 'cancel')];
 
   return (
-    <Modal visible={Boolean(request)} transparent animationType="fade" onRequestClose={onClose}>
+    <Modal visible={Boolean(request)} transparent animationType="fade" onRequestClose={onClose} onDismiss={onDismiss}>
       <View style={styles.backdrop}>
         <Pressable accessibilityRole="button" accessibilityLabel={t.common.dismiss} onPress={onClose} style={StyleSheet.absoluteFill} />
         <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]} testID="action-dialog">
@@ -62,10 +79,7 @@ export function ActionDialog({ request, onClose }: Props) {
                     ? { backgroundColor: colors.destructive, borderColor: colors.destructive }
                     : undefined
                 }
-                onPress={() => {
-                  onClose();
-                  action.onPress?.();
-                }}
+                onPress={() => press(action)}
               />
             ))}
           </View>
