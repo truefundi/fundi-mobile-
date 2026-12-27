@@ -20,6 +20,8 @@ import {
   type BackendConversation,
 } from '@/lib/conversations-api';
 import { cancelCustomerJob, fetchCustomerJob, fetchTechnicianJob, type BackendJob } from '@/lib/jobs-api';
+import { onChatEvent } from '@/lib/chat-socket';
+import { onAppEvent } from '@/lib/events-socket';
 import { tr } from '@/i18n';
 
 /** How often the job and negotiation are refreshed while the screen is open. */
@@ -135,6 +137,24 @@ export function useJobWorkspace(params: {
     }, POLL_MS);
     return () => clearInterval(timer);
   }, [active, refresh]);
+
+  // A status change shows at once instead of at the next poll.
+  useEffect(
+    () =>
+      onAppEvent('job:updated', (payload: { jobId?: string }) => {
+        if (jobId && payload?.jobId === jobId) void refresh();
+      }),
+    [jobId, refresh],
+  );
+
+  // A price offer, or the other side seeing one, shows at once too.
+  useEffect(() => {
+    const forJob = (payload: { jobId?: string }) => {
+      if (jobId && payload?.jobId === jobId) void refresh();
+    };
+    const offs = [onChatEvent('chat:conversation:updated', forJob), onChatEvent('chat:conversation:read', forJob)];
+    return () => offs.forEach((off) => off());
+  }, [jobId, refresh]);
 
   /** Runs a mutation with a busy flag, then resyncs job + negotiation (and the chat list). */
   const run = useCallback(

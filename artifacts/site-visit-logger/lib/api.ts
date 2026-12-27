@@ -33,7 +33,30 @@ export function configureApi(): void {
   configured = true;
 }
 
-export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+/** Renews the session; resolves to false when it could not. Set by lib/auth-api. */
+let renewSession: ((usedToken: string | null) => Promise<boolean>) | null = null;
+export function setSessionRenewal(renew: (usedToken: string | null) => Promise<boolean>) {
+  renewSession = renew;
+}
+
+/** Runs a signed-in request; if its token has expired, renews the session and runs it once more. */
+async function withRenewal<T>(request: () => Promise<T>): Promise<T> {
+  const usedToken = await getAccessToken();
+  try {
+    return await request();
+  } catch (error) {
+    if (!usedToken || !(error instanceof ApiRequestError) || error.status !== 401) throw error;
+    if (!(await renewSession?.(usedToken))) throw error;
+    return request();
+  }
+}
+
+export function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const request = () => requestOnce<T>(path, options);
+  return options.authenticated ? withRenewal(request) : request();
+}
+
+async function requestOnce<T>(path: string, options: ApiRequestOptions): Promise<T> {
   configureApi();
   const baseUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
   if (!baseUrl) throw new Error('Set EXPO_PUBLIC_API_URL before making an API request.');
@@ -75,7 +98,11 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
 }
 
 /** Uploads multipart form data without setting Content-Type manually. */
-export async function apiUpload<T>(path: string, body: FormData, method = 'POST'): Promise<T> {
+export function apiUpload<T>(path: string, body: FormData, method = 'POST'): Promise<T> {
+  return withRenewal(() => uploadOnce<T>(path, body, method));
+}
+
+async function uploadOnce<T>(path: string, body: FormData, method: string): Promise<T> {
   configureApi();
   const baseUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/+$/, '');
   if (!baseUrl) throw new Error('Set EXPO_PUBLIC_API_URL before making an API request.');

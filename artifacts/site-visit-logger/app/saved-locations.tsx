@@ -19,7 +19,8 @@ export default function SavedLocationsScreen() {
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { savedPlaces, addSavedPlace, updateSavedPlace, removeSavedPlace } = useProfile();
+  const { savedPlaces, addSavedPlace, selectPlace, updateSavedPlace, removeSavedPlace, preferences } = useProfile();
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   const [isCapturing, setIsCapturing] = useState(false);
   const [editingPlace, setEditingPlace] = useState<SavedPlace | null>(null);
@@ -45,7 +46,8 @@ export default function SavedLocationsScreen() {
       
       let streetAddress = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
       if (Platform.OS !== 'web') {
-        const [place] = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
+        // Without a street name the coordinates still make a usable location.
+        const [place] = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng }).catch(() => []);
         if (place) {
           streetAddress = [place.street, place.district, place.city].filter(Boolean).join(', ') || streetAddress;
         }
@@ -75,8 +77,9 @@ export default function SavedLocationsScreen() {
       return;
     }
     setError('');
+    const isNew = Boolean(editingPlace?.id.startsWith('new-'));
     try {
-      if (editingPlace?.id.startsWith('new-')) {
+      if (editingPlace && isNew) {
         await addSavedPlace({
           label: labelInput.trim(),
           address: addressInput.trim(),
@@ -101,6 +104,20 @@ export default function SavedLocationsScreen() {
       }
       setEditingPlace(null);
       notify('success');
+      // A new place becomes the current location: go back to see it there.
+      if (isNew) leave();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : t.home.couldNotSaveLocation);
+    }
+  };
+
+  /** Uses a saved place as the current location. */
+  const choosePlace = async (id: string) => {
+    setError('');
+    try {
+      await selectPlace(id);
+      notify('success');
+      leave();
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : t.home.couldNotSaveLocation);
     }
@@ -118,7 +135,7 @@ export default function SavedLocationsScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <View style={[styles.topBar, { paddingTop: Platform.OS === 'web' ? 12 : insets.top + 8 }]}>
-        <BackButton onPress={() => router.back()} />
+        <BackButton onPress={leave} />
         <Text style={[styles.titleTop, { color: colors.foreground }]}>{t.savedLocations}</Text>
         <View style={{ width: 34 }} />
       </View>
@@ -135,6 +152,7 @@ export default function SavedLocationsScreen() {
           icon="navigate"
           loading={isCapturing}
           onPress={captureCurrentLocation}
+          testID="capture-current-location"
           style={styles.captureBtn}
         />
 
@@ -167,7 +185,7 @@ export default function SavedLocationsScreen() {
 
             <View style={styles.editorActions}>
               <Button label={t.home.cancel} variant="outline" size="small" onPress={() => setEditingPlace(null)} style={{ flex: 1 }} />
-              <Button label={t.home.saveLocation} size="small" onPress={savePlace} style={{ flex: 1 }} />
+              <Button label={t.home.saveLocation} size="small" onPress={savePlace} testID="save-location" style={{ flex: 1 }} />
             </View>
           </View>
         )}
@@ -175,13 +193,31 @@ export default function SavedLocationsScreen() {
         <View style={styles.listContainer}>
           {savedPlaces
             .filter((place) => editingPlace?.id !== place.id)
-            .map((place) => (
-              <View key={place.id} style={[styles.placeItem, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Ionicons name={PLACE_ICON[place.kind] || 'location-outline'} size={20} color={colors.primary} />
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={[styles.placeLabel, { color: colors.foreground }]}>{place.label}</Text>
-                  <Text style={[styles.placeAddress, { color: colors.mutedForeground }]} numberOfLines={2}>{place.address}</Text>
-                </View>
+            .map((place) => {
+              const selected = place.id === preferences.defaultPlaceId;
+              return (
+              <View key={place.id} style={[styles.placeItem, { backgroundColor: colors.card, borderColor: selected ? colors.primary : colors.border }]}>
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected }}
+                  accessibilityLabel={t.home.useLocationA11y(place.label, place.address)}
+                  testID={`saved-place-${place.id}`}
+                  onPress={() => void choosePlace(place.id)}
+                  style={({ pressed }) => [styles.placeSelect, { opacity: pressed ? 0.6 : 1 }]}
+                >
+                  <Ionicons
+                    name={selected ? 'checkmark-circle' : PLACE_ICON[place.kind] || 'location-outline'}
+                    size={20}
+                    color={colors.primary}
+                  />
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <Text style={[styles.placeLabel, { color: colors.foreground }]}>{place.label}</Text>
+                    <Text style={[styles.placeAddress, { color: colors.mutedForeground }]} numberOfLines={2}>{place.address}</Text>
+                    <Text style={[styles.placeAddress, styles.placeState, { color: colors.primary }]}>
+                      {selected ? t.home.locationInUse : t.home.tapToUseLocation}
+                    </Text>
+                  </View>
+                </Pressable>
                 <Pressable
                   onPress={() => {
                     setEditingPlace(place);
@@ -199,7 +235,8 @@ export default function SavedLocationsScreen() {
                   <Feather name="trash-2" size={16} color={colors.destructive} />
                 </Pressable>
               </View>
-            ))}
+              );
+            })}
         </View>
       </KeyboardAwareScrollViewCompat>
     </View>
@@ -220,6 +257,8 @@ const styles = StyleSheet.create({
   editorActions: { flexDirection: 'row', gap: 10, marginTop: 8 },
   listContainer: { marginTop: 20, gap: 12 },
   placeItem: { flexDirection: 'row', alignItems: 'center', padding: 14, borderWidth: 1, borderRadius: 12 },
+  placeSelect: { flex: 1, flexDirection: 'row', alignItems: 'center' },
+  placeState: { fontFamily: 'Inter_600SemiBold' },
   placeLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 14 },
   placeAddress: { fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 2 },
   actionIconBtn: { padding: 8, marginLeft: 4 },

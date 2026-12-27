@@ -4,7 +4,6 @@ import {
   BackHandler,
   FlatList,
   Image,
-  KeyboardAvoidingView,
   Linking,
   Modal,
   Platform,
@@ -12,14 +11,14 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  type TextInputInstance,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { previousIsBookingStep } from '@/lib/checkout-nav';
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import * as DocumentPicker from 'expo-document-picker';
-import * as ImagePicker from 'expo-image-picker';
+import * as Clipboard from 'expo-clipboard';
 import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
@@ -30,7 +29,23 @@ import { useWork } from '@/context/WorkContext';
 import { useChatRoom, type ChatTimelineMessage } from '@/hooks/useChatRoom';
 import { useJobWorkspace } from '@/hooks/useJobWorkspace';
 import { onChatEvent } from '@/lib/chat-socket';
-import { CHAT_TEXT_MAX_LENGTH, type BackendChatRoom } from '@/lib/chat-rooms-api';
+import {
+  CHAT_TEXT_MAX_LENGTH,
+  chatNoteText,
+  describeChatMessage,
+  receiptOf,
+  type BackendChatRoom,
+  type ChatContactPayload,
+  type ChatLocationPayload,
+} from '@/lib/chat-rooms-api';
+import { googleMapsUrl } from '@/lib/location';
+import { pickContact } from '@/lib/pick-contact';
+import { useProfile } from '@/context/ProfileContext';
+import { AttachSheet, type AttachKind } from '@/components/chat/AttachSheet';
+import { MessageMenu, type MessageMenuAction } from '@/components/chat/MessageMenu';
+import { ContactCard, LocationCard, QuotedMessage, ReactionChips, VideoCard } from '@/components/chat/MessageParts';
+import { MessageTicks } from '@/components/chat/MessageTicks';
+import { ShareLocationSheet } from '@/components/chat/ShareLocationSheet';
 import type { ConversationMessageItem, PriceOfferItem } from '@/lib/conversations-api';
 import { deriveLifecycle, offersRemaining, type LifecycleAction } from '@/lib/job-lifecycle';
 import { getServiceIcon } from '@/lib/categories-api';
@@ -50,16 +65,26 @@ import { RequestCard, buildRequestSummary } from '@/components/chat/RequestCard'
 import { IncomingRequestIntro, buildOfferSummary, formatCountdown, useSecondsLeft } from '@/components/chat/IncomingRequestView';
 import { formatWait, useSecondsUntil } from '@/hooks/useCountdown';
 import { ActionDialog, type DialogRequest } from '@/components/ui/ActionDialog';
-import { useMediaSourceDialog } from '@/components/ui/MediaSourceDialog';
-import { CameraPermissionError, pickMedia, type MediaSource } from '@/lib/media-source';
+import { markJobSeen } from '@/hooks/useJobUpdates';
+import { CameraPermissionError, pickChatMedia, type ChatPick } from '@/lib/media-source';
 import { RatingBar, RatingSheet } from '@/components/chat/RatingPanel';
 import { fetchJobRating, submitJobRating, type JobRatingState } from '@/lib/ratings-api';
 import { retryJobDispatch, type TechnicianOfferItem } from '@/lib/jobs-api';
 import { useRequestMediaUri } from '@/hooks/useRequestMediaUri';
 import { SkeletonChat } from '@/components/ui/Skeleton';
-import { VoiceNotePlayer, VoiceRecorderBar } from '@/components/chat/VoiceNotes';
+import {
+  MicrophoneButton,
+  VoiceNotePlayer,
+  VoiceRecorderBar,
+  type RecordingMode,
+  type VoiceRecorderHandle,
+} from '@/components/chat/VoiceNotes';
+import { vibrate } from '@/lib/haptics';
+import { KeyboardSpace } from '@/components/ui/Keyboard';
+import { SwipeToReply } from '@/components/chat/SwipeToReply';
+import { setOpenChat } from '@/lib/open-chat';
 
-type DialogButton = { text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void };
+type DialogButton = { text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void; afterClose?: boolean };
 
 /**
  * Unified job chat: messages (`/chat/rooms` + the `/chat` socket) and the
@@ -145,10 +170,10 @@ function actionLabelFor(action: LifecycleAction, workStatus: string, text: ChatT
   return workStatus === 'ON_HOLD' ? text.resumeWork : workStepLabel[action.next];
 }
 
-function ChatPhoto({ uri, onPress }: { uri: string; onPress: (uri: string) => void }) {
+function ChatPhoto({ uri, onPress, onLongPress }: { uri: string; onPress: (uri: string) => void; onLongPress: () => void }) {
   const resolvedUri = useRequestMediaUri(uri);
   return (
-    <Pressable onPress={() => resolvedUri && onPress(resolvedUri)} disabled={!resolvedUri}>
+    <Pressable onPress={() => resolvedUri && onPress(resolvedUri)} onLongPress={onLongPress} delayLongPress={350} disabled={!resolvedUri}>
       {resolvedUri ? (
         <Image source={{ uri: resolvedUri }} style={styles.chatPhoto} resizeMode="cover" />
       ) : (
@@ -168,7 +193,8 @@ export default function JobChatScreen() {
   const router = useRouter();
   const { account } = useAuth();
   const { getJob, proposeTechnicianToJob } = useFundi();
-  const { threads } = useChat();
+  const { threads, markThreadAsRead } = useChat();
+  const { profile } = useProfile();
   const { technicianOffers, acceptOffer: acceptTechnicianOffer, rejectOffer, refreshJobs, actingAsTechnician } = useWork();
   const { id: routeId, requestId, firstMessage, technicianId: technicianParam, proposalError, rate, fromCheckout } = useLocalSearchParams<{
     id?: string;
@@ -206,6 +232,19 @@ export default function JobChatScreen() {
     room?.jobId ?? jobHint ?? (chat.resolution === 'not-found' && !routeThread ? routeId : undefined);
   if (resolvedJobId && !pinnedJob.current.jobId) pinnedJob.current.jobId = resolvedJobId;
   const jobId = pinnedJob.current.jobId ?? resolvedJobId;
+  // Whatever happened while this chat was open has been seen: no "Updated" mark in the lists.
+  useFocusEffect(
+    useCallback(() => {
+      if (!jobId) return;
+      markJobSeen(jobId);
+      return () => markJobSeen(jobId);
+    }, [jobId]),
+  );
+  // Messages for the chat on screen are not announced or counted.
+  const shownRoomId = chat.room?.id;
+  useFocusEffect(
+    useCallback(() => setOpenChat([routeId, jobId, shownRoomId]), [routeId, jobId, shownRoomId]),
+  );
 
   // A technician opening a request that was routed to them but not answered yet.
   const incomingOffer = useMemo(() => {
@@ -239,6 +278,21 @@ export default function JobChatScreen() {
     asTechnician: isTechnician,
   });
   const { job, conversation } = workspace;
+
+  // Offers on screen are seen: no longer counted here, and the other side sees it.
+  const conversationId = conversation?.id;
+  const hasUnseenOffers = Boolean(conversation?.unreadCount);
+  const newestEntryId = conversation?.messages[conversation.messages.length - 1]?.id;
+  useFocusEffect(
+    useCallback(() => {
+      if (!conversationId || !hasUnseenOffers) return;
+      markThreadAsRead(conversationId).catch(() => undefined);
+      // A newer offer has to be marked again.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [conversationId, hasUnseenOffers, newestEntryId, markThreadAsRead]),
+  );
+  /** When the other side last looked at the offers. */
+  const offersSeenAt = Date.parse((isTechnician ? conversation?.customerReadAt : conversation?.technicianReadAt) ?? '');
 
   // Client: after either side pulls out before a price is agreed, the job is open
   // again with nobody assigned. The old chat room stays as read-only history, but
@@ -364,7 +418,7 @@ export default function JobChatScreen() {
     setDialog({
       title,
       message,
-      actions: (buttons ?? [{ text: tr().chat.ok, style: 'cancel' }]).map((b) => ({ label: b.text, style: b.style, onPress: b.onPress })),
+      actions: (buttons ?? [{ text: tr().chat.ok, style: 'cancel' }]).map((b) => ({ label: b.text, style: b.style, onPress: b.onPress, afterClose: b.afterClose })),
     });
   }, []);
 
@@ -425,6 +479,8 @@ export default function JobChatScreen() {
       localJob?.technician?.photoUri ||
       undefined
     : undefined;
+  /** Their picture on voice notes; a client's comes with the negotiation. */
+  const otherPhoto = otherAvatar ?? (isTechnician ? conversation?.customer?.profilePictureUrl : conversation?.technician?.profilePictureUrl);
   /** Technician profile to open from the header (clients only). */
   const technicianProfileId = !isTechnician ? job?.currentTechnician?.id ?? proposedTechnician?.id : undefined;
   const otherPhone = isTechnician
@@ -474,11 +530,92 @@ export default function JobChatScreen() {
   const fail = (title: string) => (err: unknown) =>
     showDialog(title, err instanceof Error ? err.message : t.chat.pleaseTryAgain);
 
+  /** The sent message being corrected; what was being typed comes back afterwards. */
+  const [editing, setEditing] = useState<{ id: string; text: string; draftBefore: string } | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  /** The message being answered. */
+  const [replyingTo, setReplyingTo] = useState<ChatTimelineMessage | null>(null);
+  const inputRef = useRef<TextInputInstance>(null);
+  /** Gives the answered message to what is sent now, and closes the bar. */
+  const takeReply = () => {
+    setReplyingTo(null);
+    return replyingTo ?? undefined;
+  };
+  const startReply = (message: ChatTimelineMessage) => {
+    if (editing) stopEditing();
+    setReplyingTo(message);
+    inputRef.current?.focus();
+  };
+  const startEditing = (message: ChatTimelineMessage) => {
+    setReplyingTo(null);
+    const text = message.text ?? '';
+    setEditing({ id: message.id, text, draftBefore: editing ? editing.draftBefore : draft });
+    setDraft(text);
+  };
+  const stopEditing = () => {
+    setDraft(editing?.draftBefore ?? '');
+    setEditing(null);
+  };
+
+  // Holding a message opens its menu.
+  const [menuFor, setMenuFor] = useState<ChatTimelineMessage | null>(null);
+  const openMenu = (message: ChatTimelineMessage) => {
+    if (message.delivery) return;
+    void vibrate('medium');
+    setMenuFor(message);
+  };
+  /** What copying a message gives; null when it holds nothing to copy. */
+  const copyText = (message: ChatTimelineMessage): string | null => {
+    if (message.isTombstone || message.isBlocked) return null;
+    if (message.type === 'LOCATION') {
+      const place = message.payload as ChatLocationPayload | null | undefined;
+      return place ? [place.name, place.address, googleMapsUrl(place)].filter(Boolean).join('\n') : null;
+    }
+    return ['TEXT', 'CONTACT'].includes(message.type) ? message.text : null;
+  };
+  const confirmDelete = (message: ChatTimelineMessage) => {
+    const remove = (scope: 'everyone' | 'me') => () =>
+      void chat.deleteMessage(message.id, scope).catch(fail(t.chat.deleteFailed));
+    const forEveryone = !message.isTombstone && chat.canDeleteForEveryone(message);
+    showDialog(t.chat.deleteMessageTitle, forEveryone ? undefined : t.chat.deleteForMeText, [
+      ...(forEveryone ? [{ text: t.chat.deleteForEveryone, style: 'destructive' as const, onPress: remove('everyone') }] : []),
+      { text: t.chat.deleteForMe, style: forEveryone ? undefined : ('destructive' as const), onPress: remove('me') },
+      { text: t.chat.cancel, style: 'cancel' as const },
+    ]);
+  };
+  const canReply = (message: ChatTimelineMessage) =>
+    canMessage && !message.delivery && !message.isTombstone && !message.isBlocked;
+  const menuActions = (message: ChatTimelineMessage): MessageMenuAction[] => {
+    const copy = copyText(message);
+    return [
+      ...(canReply(message)
+        ? [{ id: 'reply' as const, label: t.chat.reply, icon: 'arrow-undo-outline' as const, onPress: () => startReply(message) }]
+        : []),
+      ...(copy
+        ? [{ id: 'copy' as const, label: t.chat.copy, icon: 'copy-outline' as const, onPress: () => void Clipboard.setStringAsync(copy).catch(fail(t.chat.couldNotCopy)) }]
+        : []),
+      ...(chat.canEdit(message)
+        ? [{ id: 'edit' as const, label: t.chat.edit, icon: 'pencil-outline' as const, onPress: () => startEditing(message) }]
+        : []),
+      { id: 'delete', label: t.chat.delete, icon: 'trash-outline', onPress: () => confirmDelete(message) },
+    ];
+  };
+
   const handleSend = () => {
     const text = draft.trim();
     if (!canMessage || !text) return;
+    if (editing) {
+      if (savingEdit) return;
+      setSavingEdit(true);
+      chat
+        .editText(editing.id, text)
+        .then(stopEditing, fail(t.chat.editFailed))
+        .finally(() => setSavingEdit(false));
+      return;
+    }
     try {
-      chat.sendText(text);
+      chat.sendText(text, replyingTo ?? undefined);
+      setReplyingTo(null);
       setDraft('');
     } catch (err) {
       fail(t.chat.messageNotSent)(err);
@@ -490,32 +627,59 @@ export default function JobChatScreen() {
     if (canMessage) chat.setTyping(value.trim().length > 0);
   };
 
-  /** A photo from the camera or gallery, or any file; pictures from files still go as images. */
-  const attachFrom = async (source: MediaSource) => {
+  /** A photo, a video, a sound or any other file. */
+  const attachFrom = async (source: ChatPick) => {
     try {
-      const [file] = await pickMedia(source, { quality: 0.8, anyFile: source === 'files' });
+      const file = await pickChatMedia(source);
       if (!file) return;
-      const isImage = file.mimeType?.startsWith('image/') ?? false;
-      chat.sendMedia(isImage ? 'IMAGE' : 'FILE', {
-        uri: file.uri,
-        name: file.name,
-        mimeType: file.mimeType ?? (isImage ? 'image/jpeg' : undefined),
-        sizeBytes: file.size,
-      });
+      chat.sendMedia(
+        file.type,
+        { uri: file.uri, name: file.name, mimeType: file.mimeType, sizeBytes: file.size },
+        file.durationSeconds,
+        takeReply(),
+      );
     } catch (err) {
       if (err instanceof CameraPermissionError) showDialog(t.chat.messageNotSent, t.common.cameraPermission);
       else fail(t.chat.messageNotSent)(err);
     }
   };
-  const attachSource = useMediaSourceDialog();
-
-  // True while a voice note is being recorded; the recorder replaces the message box.
-  const [recordingVoice, setRecordingVoice] = useState(false);
-
-  const handleAttach = () => {
-    if (!canMessage) return;
-    attachSource.choose(isTechnician ? t.chat.shareWithClient : t.chat.shareWithTechnician, (source) => void attachFrom(source));
+  const [attachOpen, setAttachOpen] = useState(false);
+  const [sharingLocation, setSharingLocation] = useState(false);
+  const attach = (kind: AttachKind) => {
+    switch (kind) {
+      case 'camera':
+        // The iPhone camera switches between photo and video by itself.
+        if (Platform.OS === 'ios') {
+          void attachFrom('camera');
+          return;
+        }
+        showDialog(t.chat.attachCamera, undefined, [
+          { text: t.common.takePhoto, onPress: () => void attachFrom('camera-photo') },
+          { text: t.chat.recordVideo, onPress: () => void attachFrom('camera-video') },
+          { text: t.chat.cancel, style: 'cancel' },
+        ]);
+        return;
+      case 'photos':
+        void attachFrom('library');
+        return;
+      case 'files':
+        void attachFrom('files');
+        return;
+      case 'location':
+        setSharingLocation(true);
+        return;
+      case 'contact':
+        pickContact().then(
+          (contact) => contact && chat.sendContact(contact, takeReply()),
+          fail(t.chat.contactNotShared),
+        );
+        return;
+    }
   };
+
+  // Set while a voice note is being recorded; the recorder replaces the message box.
+  const [recordingVoice, setRecordingVoice] = useState<RecordingMode | null>(null);
+  const voiceRecorder = useRef<VoiceRecorderHandle>(null);
 
   const openOfferComposer = () => {
     if (!canNegotiate) return;
@@ -685,10 +849,6 @@ export default function JobChatScreen() {
   const openAttachment = (message: ChatTimelineMessage) => {
     const url = message.downloadUrl;
     if (!url) return;
-    if (message.type === 'IMAGE') {
-      setPreviewUri(url);
-      return;
-    }
     Linking.openURL(url).catch(() => showDialog(t.chat.unableToOpenAttachment, t.chat.tryAgainInMoment));
   };
 
@@ -860,6 +1020,7 @@ export default function JobChatScreen() {
           onCounter={() => setOfferSheet({ mode: 'counter', reference: offer })}
           onDecline={() => denyOffer(offer)}
           time={formatTime(message.createdAt, locale)}
+          receipt={isMine ? (offersSeenAt >= Date.parse(message.createdAt) ? 'seen' : 'sent') : undefined}
         />
       );
     }
@@ -904,7 +1065,7 @@ export default function JobChatScreen() {
   const renderChatItem = (item: ChatTimelineMessage) => {
     if (item.type === 'SYSTEM' || item.senderRole === 'SYSTEM' || item.senderRole === 'ADMIN') {
       return systemBanner(
-        item.senderRole === 'ADMIN' ? t.chat.supportPrefix(item.text ?? '') : item.text ?? t.chat.update,
+        item.senderRole === 'ADMIN' ? t.chat.supportPrefix(item.text ?? '') : item.text ? chatNoteText(item.text, viewerSide) : t.chat.update,
         item.createdAt,
         item.senderRole === 'ADMIN' ? 'shield-checkmark-outline' : 'information-circle-outline',
       );
@@ -920,8 +1081,18 @@ export default function JobChatScreen() {
     ) : item.delivery === 'failed' ? (
       <Ionicons name="alert-circle" size={13} color={colors.destructive} />
     ) : (
-      <Ionicons name={item.readByOtherSide ? 'checkmark-done' : 'checkmark'} size={13} color={metaColor} />
+      <MessageTicks state={receiptOf(item)} color={metaColor} onBubble />
     );
+
+    const hold = () => openMenu(item);
+    const meta = (
+      <>
+        {item.editedAt && !hidden ? <Text style={[styles.bubbleTime, { color: metaColor }]}>{t.chat.edited} · </Text> : null}
+        <Text style={[styles.bubbleTime, { color: metaColor }]}>{formatTime(item.createdAt, locale)}</Text>
+        {deliveryIcon}
+      </>
+    );
+    const isVoice = item.type === 'VOICE_NOTE' && !hidden;
 
     let content: React.ReactNode;
     if (hidden) {
@@ -931,23 +1102,48 @@ export default function JobChatScreen() {
         </Text>
       );
     } else if (imageUri) {
-      content = <ChatPhoto uri={imageUri} onPress={setPreviewUri} />;
+      content = <ChatPhoto uri={imageUri} onPress={setPreviewUri} onLongPress={hold} />;
     } else if (item.type === 'VOICE_NOTE') {
       content = (
         <VoiceNotePlayer
-          uri={item.localUri ?? item.downloadUrl}
+          // Through the API, like photos: the storage's own link may not be reachable from here.
+          uri={item.localUri ?? item.downloadPath ?? item.downloadUrl}
+          mimeType={item.mimeType}
           durationSeconds={item.durationSeconds}
+          waveform={item.waveform}
+          sender={isMe ? { name: profile?.name ?? '', photoUri: profile?.photoUri } : { name: otherName, photoUri: otherPhoto }}
+          footer={meta}
           textColor={textColor}
           metaColor={metaColor}
+          bubbleColor={isMe ? colors.primary : colors.card}
+          onLongPress={hold}
         />
       );
-    } else if (item.type === 'FILE' || item.type === 'VIDEO') {
-      const icon = item.type === 'VIDEO' ? 'video-outline' : 'file-document-outline';
-      const label = item.fileName || (item.type === 'VIDEO' ? t.chat.video : t.chat.document);
+    } else if (item.type === 'VIDEO') {
+      const seconds = item.durationSeconds ? Math.round(item.durationSeconds) : 0;
+      content = (
+        <VideoCard
+          uri={item.localUri ?? item.downloadPath ?? item.downloadUrl}
+          detail={[
+            seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '',
+            formatBytes(item.sizeBytes),
+          ].filter(Boolean).join(' · ')}
+          pending={item.delivery === 'sending'}
+          textColor={textColor}
+          metaColor={metaColor}
+          onLongPress={hold}
+        />
+      );
+    } else if (item.type === 'LOCATION' && item.payload) {
+      content = <LocationCard place={item.payload as ChatLocationPayload} textColor={textColor} metaColor={metaColor} onLongPress={hold} />;
+    } else if (item.type === 'CONTACT' && item.payload) {
+      content = <ContactCard contact={item.payload as ChatContactPayload} textColor={textColor} metaColor={metaColor} onLongPress={hold} />;
+    } else if (item.type === 'FILE') {
+      const label = item.fileName || t.chat.document;
       const detail = formatBytes(item.sizeBytes);
       content = (
-        <Pressable onPress={() => openAttachment(item)} disabled={!item.downloadUrl} style={styles.attachmentRow}>
-          <MaterialCommunityIcons name={icon as any} size={22} color={textColor} />
+        <Pressable onPress={() => openAttachment(item)} onLongPress={hold} delayLongPress={350} disabled={!item.downloadUrl} style={styles.attachmentRow}>
+          <MaterialCommunityIcons name="file-document-outline" size={22} color={textColor} />
           <View style={{ flexShrink: 1 }}>
             <Text numberOfLines={1} style={[styles.attachmentName, { color: textColor }]}>{label}</Text>
             {detail ? <Text style={[styles.attachmentDetail, { color: metaColor }]}>{detail}</Text> : null}
@@ -959,27 +1155,39 @@ export default function JobChatScreen() {
     }
 
     return (
+      <SwipeToReply enabled={canReply(item)} onReply={() => startReply(item)}>
       <View style={[styles.msgWrapper, isMe ? styles.msgRight : styles.msgLeft]}>
         <Pressable
-          disabled={item.delivery !== 'failed'}
-          onPress={() => handleFailedPress(item)}
+          disabled={item.delivery === 'sending'}
+          onPress={() => item.delivery === 'failed' && handleFailedPress(item)}
+          onLongPress={hold}
+          delayLongPress={350}
+          testID={`message-${item.id}`}
           style={[
             styles.chatBubble,
             isMe ? styles.bubbleMe : [styles.bubbleOther, { borderColor: colors.border }],
             { backgroundColor: isMe ? colors.primary : colors.card, opacity: item.delivery === 'sending' ? 0.7 : 1 },
           ]}
         >
+          {item.replyTo && !hidden ? (
+            <QuotedMessage
+              reply={item.replyTo}
+              name={item.replyTo.senderId === account?.id ? t.chat.you : otherName}
+              textColor={textColor}
+            />
+          ) : null}
           {content}
-          <View style={styles.bubbleMeta}>
-            {item.editedAt && !hidden ? <Text style={[styles.bubbleTime, { color: metaColor }]}>{t.chat.edited} · </Text> : null}
-            <Text style={[styles.bubbleTime, { color: metaColor }]}>{formatTime(item.createdAt, locale)}</Text>
-            {deliveryIcon}
-          </View>
+          {isVoice ? null : <View style={styles.bubbleMeta}>{meta}</View>}
         </Pressable>
+        {item.reactions?.length ? <ReactionChips reactions={item.reactions} onPress={hold} /> : null}
         {item.delivery === 'failed' ? (
           <Text style={[styles.failedText, { color: colors.destructive }]}>{t.chat.notSentTapRetry}</Text>
         ) : null}
+        {item.delivery === 'failed' && item.deliveryError ? (
+          <Text style={[styles.failedText, { color: colors.mutedForeground }]}>{item.deliveryError}</Text>
+        ) : null}
       </View>
+      </SwipeToReply>
     );
   };
 
@@ -1116,10 +1324,19 @@ export default function JobChatScreen() {
           ? workspace.busy === `work-${lifecycle.action.next}`
           : workspace.busy === 'complete';
   // Clients must pay before acting on the negotiation.
+  // Once the technician sets off, the header says where the work stands.
+  const liveWorkStatus = lifecycle.isTerminal
+    ? null
+    : ({
+        HEADING_TO_LOCATION: t.chat.headingToLocation,
+        ARRIVED: t.chat.arrived,
+        IN_PROGRESS: t.chat.inProgress,
+        ON_HOLD: t.chat.onHold,
+      } as Partial<Record<string, string>>)[lifecycle.workStatus] ?? null;
   const stepperActionAllowed = !(feeBlocksClient && lifecycle.action && lifecycle.action.kind !== 'confirm-completion');
 
   return (
-    <KeyboardAvoidingView style={[styles.screen, { backgroundColor: colors.background }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardSpace style={{ backgroundColor: colors.background }}>
       {/* Header */}
       <View style={[styles.topBar, { paddingTop: Platform.OS === 'web' ? 14 : insets.top + 8, borderBottomColor: colors.border, backgroundColor: colors.card }]}>
         <BackButton onPress={goBack} />
@@ -1137,23 +1354,24 @@ export default function JobChatScreen() {
           <ProfileAvatar uri={otherAvatar} name={otherName} size={38} style={styles.headerAvatarWrap} testID="chat-header-avatar" />
           <View style={styles.headerInfo}>
           <Text numberOfLines={1} style={[styles.headerName, { color: colors.foreground }]}>{otherName}</Text>
-          <View style={styles.headerSubRow}>
+            {/* The service and the status each get their own line, cut short when too long. */}
             {summary?.service ? (
               <View style={[styles.headerServicePill, { backgroundColor: colors.secondary }]}>
                 <MaterialCommunityIcons name={getServiceIcon(summary.service) as any} size={11} color={colors.primary} />
                 <Text numberOfLines={1} style={[styles.headerServiceText, { color: colors.primary }]}>{summary.service}</Text>
               </View>
             ) : null}
-            <Text numberOfLines={1} style={[styles.headerJobStatus, { color: chat.otherTyping ? colors.primary : colors.mutedForeground }]}>
+            <Text numberOfLines={1} ellipsizeMode="tail" testID="chat-header-status" style={[styles.headerJobStatus, { color: chat.otherTyping ? colors.primary : colors.mutedForeground }]}>
               {chat.otherTyping
                 ? t.chat.typing
+                : liveWorkStatus
+                  ? liveWorkStatus
                 : lifecycle.isPriceAgreed && lifecycle.agreedAmount
                   ? t.chat.amountAgreed(`${lifecycle.currency} ${lifecycle.agreedAmount.toLocaleString()}`)
                   : awaitingTechnician
                     ? requestDelivered ? t.chat.requestSentAwaitingReply : t.chat.notAssignedYet
                     : isTechnician ? t.chat.client : t.chat.yourTechnician}
             </Text>
-          </View>
           </View>
         </Pressable>
         <View style={styles.headerActionsRow}>
@@ -1281,6 +1499,8 @@ export default function JobChatScreen() {
         onEndReached={() => void chat.loadOlder()}
         onEndReachedThreshold={0.2}
         keyboardShouldPersistTaps="handled"
+        // Scrolling the chat puts the keypad away.
+        keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       />
 
@@ -1362,19 +1582,61 @@ export default function JobChatScreen() {
         </View>
       ) : (
       /* Composer */
+      <>
+      {editing ? (
+        <View style={[styles.editBar, { backgroundColor: colors.card, borderTopColor: colors.border }]} testID="chat-edit-bar">
+          <Ionicons name="pencil" size={15} color={colors.primary} />
+          <View style={styles.flex1}>
+            <Text style={[styles.editTitle, { color: colors.primary }]}>{t.chat.editingMessage}</Text>
+            <Text numberOfLines={1} style={[styles.editText, { color: colors.mutedForeground }]}>{editing.text}</Text>
+          </View>
+          <Pressable
+            onPress={stopEditing}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={t.chat.cancelEditing}
+            testID="chat-edit-cancel"
+          >
+            <Ionicons name="close" size={20} color={colors.mutedForeground} />
+          </Pressable>
+        </View>
+      ) : null}
+      {replyingTo ? (
+        <View style={[styles.editBar, { backgroundColor: colors.card, borderTopColor: colors.border }]} testID="chat-reply-bar">
+          <Ionicons name="arrow-undo" size={15} color={colors.primary} />
+          <View style={styles.flex1}>
+            <Text numberOfLines={1} style={[styles.editTitle, { color: colors.primary }]}>
+              {t.chat.replyingTo(replyingTo.senderId === account?.id ? t.chat.yourself : otherName)}
+            </Text>
+            <Text numberOfLines={1} style={[styles.editText, { color: colors.mutedForeground }]}>{describeChatMessage(replyingTo)}</Text>
+          </View>
+          <Pressable
+            onPress={() => setReplyingTo(null)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={t.chat.cancelReply}
+            testID="chat-reply-cancel"
+          >
+            <Ionicons name="close" size={20} color={colors.mutedForeground} />
+          </Pressable>
+        </View>
+      ) : null}
       <View
         style={[
           styles.inputBar,
+          (editing || replyingTo) && styles.inputBarEditing,
           { backgroundColor: colors.card, borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 12) },
         ]}
       >
         {recordingVoice ? (
           <VoiceRecorderBar
-            onCancel={() => setRecordingVoice(false)}
+            ref={voiceRecorder}
+            mode={recordingVoice}
+            onCancel={() => setRecordingVoice(null)}
             onError={(message) => showDialog(t.chat.voiceNote, message)}
             onSend={(file, seconds) => {
-              setRecordingVoice(false);
-              chat.sendMedia('VOICE_NOTE', file, seconds);
+              setRecordingVoice(null);
+              chat.sendMedia('VOICE_NOTE', file, seconds, takeReply());
             }}
           />
         ) : (
@@ -1390,14 +1652,16 @@ export default function JobChatScreen() {
         </Pressable>
         <Pressable
           disabled={!canMessage}
-          onPress={handleAttach}
-          accessibilityLabel={t.chat.attachPhotoOrDocument}
+          onPress={() => setAttachOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={t.chat.attach}
           testID="chat-attach-button"
           style={[styles.actionIconBtn, { backgroundColor: canMessage ? colors.primary + '18' : colors.muted, opacity: canMessage ? 1 : 0.6 }]}
         >
-          <Feather name="paperclip" size={18} color={canMessage ? colors.primary : colors.mutedForeground} />
+          <Feather name="plus" size={22} color={canMessage ? colors.primary : colors.mutedForeground} />
         </Pressable>
         <TextInput
+          ref={inputRef}
           editable={canMessage}
           value={draft}
           onChangeText={handleChangeDraft}
@@ -1426,31 +1690,29 @@ export default function JobChatScreen() {
           ]}
           testID="chat-message-input"
         />
-        {draft.trim() ? (
+        </>
+        )}
+        {(draft.trim() || editing) && !recordingVoice ? (
         <Pressable
-          disabled={!canMessage}
+          disabled={!canMessage || savingEdit || !draft.trim()}
           onPress={handleSend}
-          accessibilityLabel={t.chat.sendMessage}
+          accessibilityLabel={editing ? t.chat.saveEdit : t.chat.sendMessage}
           testID="chat-send-button"
           style={[styles.sendBtn, { backgroundColor: canMessage ? colors.primary : colors.muted }]}
         >
-          <Ionicons name="send" size={18} color={canMessage ? colors.primaryForeground : colors.mutedForeground} />
+          <Ionicons name={editing ? 'checkmark' : 'send'} size={editing ? 22 : 18} color={canMessage ? colors.primaryForeground : colors.mutedForeground} />
         </Pressable>
         ) : (
         /* With nothing typed, the send button is the microphone. */
-        <Pressable
+        <MicrophoneButton
           disabled={!canMessage}
-          onPress={() => setRecordingVoice(true)}
-          accessibilityLabel={t.chat.recordVoiceNote}
-          testID="chat-voice-button"
-          style={[styles.sendBtn, { backgroundColor: canMessage ? colors.primary : colors.muted }]}
-        >
-          <Ionicons name="mic" size={19} color={canMessage ? colors.primaryForeground : colors.mutedForeground} />
-        </Pressable>
-        )}
-        </>
+          mode={recordingVoice}
+          onMode={setRecordingVoice}
+          recorder={voiceRecorder}
+        />
         )}
       </View>
+      </>
       )}
 
       <OfferSheet
@@ -1480,7 +1742,28 @@ export default function JobChatScreen() {
         }}
       />
       <ActionDialog request={dialog} onClose={() => setDialog(null)} />
-      {attachSource.dialog}
+      <AttachSheet visible={attachOpen} onClose={() => setAttachOpen(false)} onChoose={attach} />
+      {sharingLocation ? (
+        <ShareLocationSheet
+          onClose={() => setSharingLocation(false)}
+          onSend={(place) => chat.sendLocation(place, takeReply())}
+        />
+      ) : null}
+      {menuFor ? (
+        <MessageMenu
+          mine={menuFor.senderId === account?.id}
+          preview={menuFor.type === 'TEXT' ? copyText(menuFor) ?? describeChatMessage(menuFor) : describeChatMessage(menuFor)}
+          time={formatTime(menuFor.createdAt, locale)}
+          reaction={menuFor.reactions?.find((r) => r.userId === account?.id)?.emoji}
+          onReact={
+            canMessage && !menuFor.isTombstone && !menuFor.isBlocked
+              ? (emoji) => void chat.react(menuFor.id, emoji).catch(fail(t.chat.reactionFailed))
+              : undefined
+          }
+          actions={menuActions(menuFor)}
+          onClose={() => setMenuFor(null)}
+        />
+      ) : null}
       {canRate ? (
         <RatingSheet
           visible={Boolean(ratingSheet)}
@@ -1548,7 +1831,7 @@ export default function JobChatScreen() {
           }}
         />
       ) : null}
-    </KeyboardAvoidingView>
+    </KeyboardSpace>
   );
 }
 
@@ -1565,10 +1848,9 @@ const styles = StyleSheet.create({
   dispatchActions: { flexDirection: 'row', gap: 8, marginTop: 10 },
   headerInfo: { flex: 1, justifyContent: 'center', minWidth: 0 },
   headerName: { fontFamily: 'Inter_600SemiBold', fontSize: 15 },
-  headerSubRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
-  headerServicePill: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6, maxWidth: 120 },
-  headerServiceText: { fontFamily: 'Inter_600SemiBold', fontSize: 10.5 },
-  headerJobStatus: { fontFamily: 'Inter_400Regular', fontSize: 12, flexShrink: 1 },
+  headerServicePill: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6, alignSelf: 'flex-start', maxWidth: '100%', marginTop: 2 },
+  headerServiceText: { fontFamily: 'Inter_600SemiBold', fontSize: 10.5, flexShrink: 1 },
+  headerJobStatus: { fontFamily: 'Inter_400Regular', fontSize: 12, marginTop: 2 },
   headerActionsRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 8 },
   headerIconBtn: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   connectionBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
@@ -1610,6 +1892,10 @@ const styles = StyleSheet.create({
   lockedIconCircle: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   lockedBannerTitle: { fontFamily: 'Inter_600SemiBold', fontSize: 13, lineHeight: 18 },
   // Buttons and the one-line box share one height; as the text grows the buttons stay on its last line.
+  editBar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 10, borderTopWidth: 1 },
+  editTitle: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
+  editText: { fontFamily: 'Inter_400Regular', fontSize: 13 },
+  inputBarEditing: { borderTopWidth: 0 },
   inputBar: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 12, paddingTop: 10, borderTopWidth: 1, gap: 8 },
   actionIconBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   textInput: {

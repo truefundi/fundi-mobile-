@@ -1,10 +1,8 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -20,6 +18,7 @@ import { PageHeading } from '@/components/ui/PageHeading';
 import { OTP_LENGTH } from '@/constants/auth';
 import { useAuth } from '@/context/AuthContext';
 import { useFundi } from '@/context/FundiContext';
+import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { useColors } from '@/hooks/useColors';
 import { useCountdown } from '@/hooks/useCountdown';
 import { cleanAndNormalizePhone } from '@/lib/auth-api';
@@ -237,9 +236,8 @@ export default function VerifyPhoneScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
+    <View
       style={[styles.container, { backgroundColor: colors.background }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       {/* Top Header */}
       <View
@@ -256,7 +254,7 @@ export default function VerifyPhoneScreen() {
         <View style={{ width: 34 }} />
       </View>
 
-      <ScrollView
+      <KeyboardAwareScrollViewCompat
         contentContainerStyle={[
           styles.content,
           { paddingBottom: insets.bottom + 40 },
@@ -478,8 +476,8 @@ export default function VerifyPhoneScreen() {
             </Text>
           </View>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardAwareScrollViewCompat>
+    </View>
   );
 }
 

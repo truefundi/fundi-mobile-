@@ -17,9 +17,9 @@ export function useMediaSourceDialog() {
         title,
         message,
         actions: [
-          { label: t.common.takePhoto, id: 'source-camera', onPress: () => onSource('camera') },
-          { label: t.common.chooseFromGallery, id: 'source-gallery', onPress: () => onSource('library') },
-          { label: t.common.chooseFromFiles, id: 'source-files', onPress: () => onSource('files') },
+          { label: t.common.takePhoto, id: 'source-camera', afterClose: true, onPress: () => onSource('camera') },
+          { label: t.common.chooseFromGallery, id: 'source-gallery', afterClose: true, onPress: () => onSource('library') },
+          { label: t.common.chooseFromFiles, id: 'source-files', afterClose: true, onPress: () => onSource('files') },
           { label: t.common.cancel, style: 'cancel' },
         ],
       });

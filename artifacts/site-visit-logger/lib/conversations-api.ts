@@ -79,6 +79,12 @@ export interface BackendConversation {
   startedAt: string;
   lastMessageAt: string;
   closedAt: string | null;
+  // Missing from servers that have not been updated yet.
+  /** When each side last looked at the negotiation. */
+  customerReadAt?: string | null;
+  technicianReadAt?: string | null;
+  /** Offers from the other side the caller has not seen. */
+  unreadCount?: number;
   request: ConversationRequest;
   customer: ConversationParty;
   technician: ConversationParty | null;
@@ -128,6 +134,11 @@ export async function getConversation(conversationId: string): Promise<BackendCo
   return apiRequest<BackendConversation>(`/api/v1/conversations/${conversationId}`, {
     authenticated: true,
   });
+}
+
+/** The caller has seen the offers. */
+export async function markConversationRead(conversationId: string): Promise<unknown> {
+  return apiRequest(`/api/v1/conversations/${conversationId}/read`, { method: 'POST', authenticated: true });
 }
 
 export async function acceptJobRequestInConversation(conversationId: string): Promise<BackendConversation> {

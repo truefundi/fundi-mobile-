@@ -1,4 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState } from 'react-native';
+import { acquireEventsSocket, onAppEvent } from '@/lib/events-socket';
 import React, { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { jobsKey, LEGACY_JOBS_KEY } from '@/constants/storage';
 import {
@@ -327,6 +329,26 @@ export function FundiProvider({ children }: { children: ReactNode }) {
     }
   }, [account, storageKey]);
 
+  // Requests move on without the client: a technician accepts, sets off, arrives.
+  // Follow those updates wherever the client is in the app.
+  const signedInId = account?.id;
+  useEffect(() => {
+    if (!signedInId) return;
+    const release = acquireEventsSocket();
+    const offs = [
+      onAppEvent('job:updated', () => void refreshJobs()),
+      onAppEvent('notification:new', () => void refreshJobs()),
+    ];
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void refreshJobs();
+    });
+    return () => {
+      offs.forEach((off) => off());
+      sub.remove();
+      release();
+    };
+  }, [signedInId, refreshJobs]);
+
   const deleteUnacceptedRequest = useCallback(
     async (id: string) => {
       const job = jobsRef.current.find((item) => item.id === id);
@@ -540,7 +562,7 @@ export function FundiProvider({ children }: { children: ReactNode }) {
     (requestId: string, reported: boolean) => {
       const current = jobsRef.current.find((job) => job.id === requestId);
       if (!current || Boolean(current.paymentReported) === reported) return;
-      update(requestId, (job) => ({ ...job, paymentReported: reported }));
+      update(requestId, (job) => ({ ...job, paymentReported: reported, statusSince: new Date().toISOString() }));
     },
     [update],
   );

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -8,13 +8,13 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { useLanguage } from '@/context/LanguageContext';
 import { localeTag } from '@/i18n';
 import { useTabScreenPadding } from '@/hooks/useTabScreenPadding';
-import { useChat } from '@/context/ChatContext';
+import { useChat, type ChatThread, type ServiceOffer } from '@/context/ChatContext';
 import { useFundi } from '@/context/FundiContext';
 import { useAuth } from '@/context/AuthContext';
 import { useWork } from '@/context/WorkContext';
@@ -22,8 +22,10 @@ import { AppHeader } from '@/components/ui/AppHeader';
 import { PageHeading } from '@/components/ui/PageHeading';
 import { ProfileAvatar, computeParticipantInitials } from '@/components/ui/ProfileAvatar';
 import { getServiceIcon } from '@/lib/categories-api';
-import { describeChatMessage, pickRoomForJob } from '@/lib/chat-rooms-api';
-import { useChatRooms, type ChatRoomSummary } from '@/hooks/useChatRooms';
+import { MessageTicks } from '@/components/chat/MessageTicks';
+import { describeChatMessage, pickRoomForJob, receiptOf, type ReceiptState } from '@/lib/chat-rooms-api';
+import { unreadLabel, useChatRooms } from '@/context/ChatRoomsContext';
+import type { ChatRoomSummary } from '@/hooks/useChatRooms';
 import { useDisputes } from '@/context/DisputeContext';
 import { SkeletonRows } from '@/components/ui/Skeleton';
 
@@ -55,8 +57,14 @@ type RowModel = {
   timeLabel: string;
   unreadLabel: string | null;
   statusTag?: { label: string; tone: 'muted' | 'warning' | 'sos' };
+  /** Our own last message: whether the other side has seen it. */
+  receipt?: ReceiptState;
+  /** Where the job stands, for the filters. */
+  stage: 'active' | 'completed' | 'closed';
   onPress: () => void;
 };
+
+type ChatFilter = 'all' | 'unread' | RowModel['stage'];
 
 
 export default function ChatTabScreen() {
@@ -70,6 +78,13 @@ export default function ChatTabScreen() {
   const { threads, refreshConversations, error: negotiationError } = useChat();
   const { getDisputeForJob } = useDisputes();
   const rooms = useChatRooms();
+  const { refreshQuietly } = rooms;
+  useFocusEffect(
+    useCallback(() => {
+      void refreshQuietly();
+    }, [refreshQuietly]),
+  );
+  const [filter, setFilter] = useState<ChatFilter>('all');
   const { technicianOffers, refreshJobs, actingAsTechnician } = useWork();
   // The list follows the mode: a technician who is hiring sees the client side.
   const isTechnician = actingAsTechnician;
@@ -120,6 +135,17 @@ export default function ChatTabScreen() {
     const negotiationFor = (jobId: string) =>
       threads.find((t) => t.jobId === jobId && !t.isEnded) ?? threads.find((t) => t.jobId === jobId);
 
+    const latestOffer = (thread?: ChatThread) =>
+      [...(thread?.messages ?? [])].reverse().find((m) => m.priceOffer)?.priceOffer;
+    const offerLine = (thread: ChatThread, offer: ServiceOffer): Pick<RowModel, 'snippet' | 'receipt'> => {
+      const line = text.offerSnippet(`${offer.currency} ${offer.amount.toLocaleString()}`);
+      if (offer.senderRole === thread.otherParticipantRole) return { snippet: line };
+      return {
+        snippet: text.youPrefix(line),
+        receipt: time(thread.otherReadAt) >= time(offer.createdAt) ? 'seen' : 'sent',
+      };
+    };
+
     // 1. Chat rooms, grouped by job: the current room speaks for the job.
     const roomsByJob = new Map<string, ChatRoomSummary[]>();
     for (const summary of rooms.summaries) {
@@ -150,15 +176,27 @@ export default function ChatTabScreen() {
         ? job?.technician?.avatarUrl || job?.technician?.photoUri || undefined
         : undefined;
       let snippet: string;
+      let receipt: RowModel['receipt'];
       if (needsTechnician) {
         snippet = text.technicianLeftSnippet;
       } else if (lastMessage) {
         const mine = lastMessage.senderId === account?.id;
-        snippet = mine ? text.youPrefix(describeChatMessage(lastMessage)) : describeChatMessage(lastMessage);
+        const preview = describeChatMessage(lastMessage, roomAsTechnician ? 'TECHNICIAN' : 'CUSTOMER');
+        snippet = mine ? text.youPrefix(preview) : preview;
+        if (mine && !lastMessage.isTombstone && !lastMessage.isBlocked) {
+          receipt = receiptOf(lastMessage);
+        }
       } else {
         snippet = room.job.description ? text.jobPrefix(room.job.description) : text.sayHello;
       }
       const negotiation = negotiationFor(jobId);
+      // A price offer newer than the last message is the last message.
+      const newestOffer = needsTechnician ? undefined : latestOffer(negotiation);
+      if (newestOffer && time(newestOffer.createdAt) > time(lastMessage?.createdAt)) {
+        const line = offerLine(negotiation!, newestOffer);
+        snippet = line.snippet;
+        receipt = line.receipt;
+      }
       const pendingOffer = negotiation?.messages.find((m) => m.priceOffer?.status === 'PENDING')?.priceOffer;
       const negotiationTag: RowModel['statusTag'] = negotiation?.agreedPrice
         ? { label: text.agreedTag(`RWF ${negotiation.agreedPrice.toLocaleString()}`), tone: 'muted' }
@@ -175,7 +213,7 @@ export default function ChatTabScreen() {
         (room.assignment.endedAt ? { label: text.reassigned, tone: 'warning' as const } : undefined) ??
         (job?.type === 'SOS' ? { label: text.sosPriority, tone: 'sos' as const } : undefined) ??
         negotiationTag;
-      const unread = summaries.reduce((sum, x) => sum + x.unreadCount, 0);
+      const unread = summaries.reduce((sum, x) => sum + x.unreadCount, negotiation?.unreadCount ?? 0);
       const capped = summaries.some((x) => x.unreadCapped);
       const at = Math.max(...summaries.map((x) => time(x.activityAt)), time(negotiation?.lastMessageTime));
       add(jobId, {
@@ -184,8 +222,18 @@ export default function ChatTabScreen() {
         serviceName: room.job.service ?? undefined,
         snippet: truncate(snippet),
         timeLabel: chatTime(new Date(at).toISOString()),
-        unreadLabel: unread > 0 ? (capped || unread > 99 ? '99+' : String(unread)) : null,
+        unreadLabel: unreadLabel(unread, capped),
         statusTag,
+        receipt,
+        stage:
+          room.status === 'COMPLETED' || room.job.status === 'COMPLETED'
+            ? 'completed'
+            : !needsTechnician &&
+                (room.status === 'DISABLED' ||
+                  Boolean(room.assignment.endedAt) ||
+                  ['CANCELLED', 'EXPIRED'].includes(room.job.status))
+              ? 'closed'
+              : 'active',
         at,
         pinned: false,
       });
@@ -210,6 +258,7 @@ export default function ChatTabScreen() {
             label: minutesLeft ? text.respondWithinMinutes(minutesLeft) : text.awaitingYourReply,
             tone: 'warning',
           },
+          stage: 'active',
           at,
           pinned: true,
         });
@@ -221,11 +270,11 @@ export default function ChatTabScreen() {
       if (!thread.jobId || entries.has(thread.jobId)) continue;
       const negotiation = negotiationFor(thread.jobId) ?? thread;
       const request = negotiation.messages.find((m) => m.serviceRequest)?.serviceRequest;
-      const lastOffer = [...negotiation.messages].reverse().find((m) => m.priceOffer)?.priceOffer;
+      const lastOffer = latestOffer(negotiation);
       let snippet = negotiation.lastMessage;
       if (negotiation.isEnded) snippet = text.requestClosed;
       else if (negotiation.agreedPrice) snippet = text.agreedPriceSnippet(`RWF ${negotiation.agreedPrice.toLocaleString()}`);
-      else if (lastOffer?.status === 'PENDING') snippet = text.offerPendingSnippet(`${lastOffer.currency} ${lastOffer.amount.toLocaleString()}`);
+      else if (lastOffer?.status === 'PENDING') snippet = offerLine(negotiation, lastOffer).snippet;
       const at = time(negotiation.lastMessageTime);
       add(thread.jobId, {
         name: negotiation.otherParticipantName || text.specialist,
@@ -233,8 +282,9 @@ export default function ChatTabScreen() {
         serviceName: request?.serviceName,
         snippet: truncate(snippet || text.negotiationStarted),
         timeLabel: chatTime(new Date(at).toISOString()),
-        unreadLabel: null,
+        unreadLabel: unreadLabel(negotiation.unreadCount ?? 0, false),
         statusTag: negotiation.isEnded ? { label: text.closed, tone: 'muted' } : { label: text.pricing, tone: 'warning' },
+        stage: negotiation.isEnded ? 'closed' : 'active',
         at,
         pinned: false,
       });
@@ -260,6 +310,7 @@ export default function ChatTabScreen() {
           timeLabel: chatTime(new Date(at).toISOString()),
           unreadLabel: null,
           statusTag: delivered ? { label: text.awaitingReply, tone: 'warning' } : { label: text.actionNeeded, tone: 'sos' },
+          stage: 'active',
           at,
           pinned: false,
         });
@@ -270,6 +321,17 @@ export default function ChatTabScreen() {
       .sort((x, y) => Number(y.pinned) - Number(x.pinned) || y.at - x.at || x.key.localeCompare(y.key))
       .map(({ at: _at, pinned: _pinned, ...row }) => row);
   }, [rooms.summaries, threads, technicianOffers, jobs, isTechnician, now, getJob, account?.id, router, t, language]);
+
+  const inFilter = (row: RowModel, value: ChatFilter) =>
+    value === 'all' || (value === 'unread' ? row.unreadLabel !== null : row.stage === value);
+  const shownRows = rows.filter((row) => inFilter(row, filter));
+  const filters: { value: ChatFilter; label: string }[] = [
+    { value: 'all', label: t.chat.filterAll },
+    { value: 'unread', label: t.chat.filterUnread },
+    { value: 'active', label: t.chat.filterActive },
+    { value: 'completed', label: t.chat.filterCompleted },
+    { value: 'closed', label: t.chat.filterClosed },
+  ];
 
   const onRefresh = () => {
     void rooms.refresh();
@@ -305,12 +367,11 @@ export default function ChatTabScreen() {
       <View style={styles.cardContent}>
         <View style={styles.nameRow}>
           <Text style={[styles.previewName, { color: colors.foreground }]} numberOfLines={1}>{row.name}</Text>
-          {row.serviceName ? (
-            <View style={[styles.serviceTag, { backgroundColor: colors.secondary }]}>
-              <Text style={[styles.serviceTagText, { color: colors.primary }]} numberOfLines={1}>{row.serviceName}</Text>
-            </View>
-          ) : null}
         </View>
+        <View style={styles.snippetRow}>
+        {row.receipt ? (
+          <MessageTicks state={row.receipt} color={colors.mutedForeground} testID={`receipt-${row.receipt}-${row.key}`} />
+        ) : null}
         <Text
           numberOfLines={1}
           style={[
@@ -323,16 +384,23 @@ export default function ChatTabScreen() {
         >
           {row.snippet}
         </Text>
-        {row.statusTag ? (
+        </View>
+        {/* Service, then status: the status drops to the next line when both do not fit. */}
+        {row.serviceName || row.statusTag ? (
           <View style={styles.tagRow}>
-            {(() => {
+            {row.serviceName ? (
+              <View style={[styles.serviceTag, { backgroundColor: colors.secondary }]}>
+                <Text style={[styles.serviceTagText, { color: colors.primary }]} numberOfLines={1}>{row.serviceName}</Text>
+              </View>
+            ) : null}
+            {row.statusTag ? (() => {
               const c = tagColors(row.statusTag.tone);
               return (
                 <View style={[styles.statusTag, { backgroundColor: c.bg, borderColor: c.border }]}>
-                  <Text style={[styles.statusTagText, { color: c.fg }]}>{row.statusTag.label}</Text>
+                  <Text style={[styles.statusTagText, { color: c.fg }]} numberOfLines={1}>{row.statusTag.label}</Text>
                 </View>
               );
-            })()}
+            })() : null}
           </View>
         ) : null}
       </View>
@@ -393,7 +461,47 @@ export default function ChatTabScreen() {
           <SkeletonRows count={5} label={t.chat.loadingYourChats} testID="chats-loading" />
         ) : null}
 
-        {rows.length > 0 ? <View style={styles.listWrap}>{rows.map(renderRow)}</View> : null}
+        {rows.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.filterBar}
+            contentContainerStyle={styles.filterRow}
+            accessibilityRole="tablist"
+          >
+            {filters.map(({ value, label }) => {
+              const selected = value === filter;
+              const count = value === 'all' ? 0 : rows.filter((row) => inFilter(row, value)).length;
+              return (
+                <Pressable
+                  key={value}
+                  onPress={() => setFilter(value)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  testID={`chat-filter-${value}`}
+                  style={[
+                    styles.filterChip,
+                    { backgroundColor: selected ? colors.primary : colors.card, borderColor: selected ? colors.primary : colors.border },
+                  ]}
+                >
+                  <Text style={[styles.filterText, { color: selected ? colors.primaryForeground : colors.foreground }]}>
+                    {count ? `${label} ${count}` : label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+        {shownRows.length > 0 ? <View style={styles.listWrap}>{shownRows.map(renderRow)}</View> : null}
+        {rows.length > 0 && !shownRows.length ? (
+          <View style={[styles.emptyContainer, { borderColor: colors.border, backgroundColor: colors.card }]} testID="chat-filter-empty">
+            <Text style={[styles.emptyTitle, { color: colors.foreground }]}>{t.chat.nothingInFilter}</Text>
+            <Text style={[styles.emptySubtitle, { color: colors.mutedForeground }]}>{t.chat.nothingInFilterText}</Text>
+            <Pressable onPress={() => setFilter('all')} style={[styles.retryBtn, { borderColor: colors.primary }]}>
+              <Text style={[styles.retryText, { color: colors.primary }]}>{t.chat.showAllChats}</Text>
+            </Pressable>
+          </View>
+        ) : null}
         {negotiationError && !threads.length ? (
           <Text style={[styles.sectionError, { color: colors.mutedForeground }]}>
             {t.chat.negotiationsUnavailable(negotiationError)}
@@ -462,11 +570,16 @@ const styles = StyleSheet.create({
   cardContent: { flex: 1, marginLeft: 12, justifyContent: 'center' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
   previewName: { fontFamily: 'Inter_600SemiBold', fontSize: 15, flexShrink: 1 },
-  serviceTag: { paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6, flexShrink: 0, maxWidth: 120 },
+  serviceTag: { paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6, maxWidth: '100%' },
   serviceTagText: { fontFamily: 'Inter_600SemiBold', fontSize: 10.5 },
-  previewSnippet: { fontSize: 13, lineHeight: 18 },
-  tagRow: { flexDirection: 'row', marginTop: 4 },
-  statusTag: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1.5 },
+  snippetRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  previewSnippet: { fontSize: 13, lineHeight: 18, flexShrink: 1 },
+  filterBar: { marginTop: 12, marginHorizontal: -20, flexGrow: 0 },
+  filterRow: { gap: 8, paddingHorizontal: 20 },
+  filterChip: { minHeight: 36, borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, justifyContent: 'center' },
+  filterText: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 5 },
+  statusTag: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1.5, maxWidth: '100%' },
   statusTagText: { fontFamily: 'Inter_600SemiBold', fontSize: 10, letterSpacing: 0.4 },
   metaCol: { alignItems: 'flex-end', justifyContent: 'space-between', alignSelf: 'stretch', marginLeft: 10, paddingVertical: 2 },
   previewTime: { fontFamily: 'Inter_400Regular', fontSize: 12 },
