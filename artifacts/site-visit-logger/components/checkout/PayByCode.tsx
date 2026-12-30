@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { PaymentCodeOption } from '@/constants/paymentCodes';
 import { formatBookingFee } from '@/constants/jobs';
+import { MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_LABEL } from '@/constants/uploads';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import type { PaymentClaim, PaymentClaimMethod } from '@/lib/payments-api';
@@ -269,6 +270,10 @@ function PaymentScreenshot({
         setError(tx.screenshotFailed);
         return;
       }
+      if (file.size && file.size > MAX_UPLOAD_SIZE_BYTES) {
+        setError(t.booking.request.photoTooLarge(MAX_UPLOAD_SIZE_LABEL));
+        return;
+      }
       await onChange(file);
     } catch (cause) {
       setError(cause instanceof CameraPermissionError ? t.booking.request.cameraPermission : tx.screenshotFailed);
@@ -359,7 +364,7 @@ export function ClaimStatus({ claim, options, checking, onCheck, onRetry, onCont
           <Text style={[styles.statusTitle, { color: colors.foreground }]}>{tx.rejectedTitle}</Text>
         </View>
         <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
-          {claim.reviewNote?.trim() || tx.rejectedText(method, formatBookingFee(claim.amount), claim.paymentNumber)}
+          {claim.reviewNote?.trim() || tx.rejectedText(method, formatBookingFee(claim.amount), claim.payerName ?? claim.paymentNumber)}
         </Text>
         <Button label={tx.reportAgain} icon="refresh" variant="outline" size="small" onPress={onRetry} testID="claim-retry-button" />
       </View>
@@ -392,7 +397,7 @@ export function ClaimStatus({ claim, options, checking, onCheck, onRetry, onCont
         <Text style={[styles.statusTitle, { color: colors.foreground }]}>{tx.pendingTitle}</Text>
       </View>
       <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
-        {tx.pendingText(formatBookingFee(claim.amount), method, claim.paymentNumber)}
+        {tx.pendingText(formatBookingFee(claim.amount), method, claim.payerName ?? claim.paymentNumber)}
       </Text>
       <Button
         label={checking ? tx.checking : tx.checkNow}
@@ -421,7 +426,7 @@ const styles = StyleSheet.create({
   box: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 8 },
   boxTitle: { fontFamily: 'Inter_600SemiBold', fontSize: 14 },
   codeBox: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 12, padding: 10 },
-  dial: { flex: 1, fontFamily: 'Inter_700Bold', fontSize: 18, letterSpacing: 0.5 },
+  dial: { flex: 1, fontFamily: 'Inter_700Bold', fontSize: 15, letterSpacing: 0.3 },
   copyButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 12, borderRadius: 10 },
   copyText: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
   screenshot: { gap: 8 },

@@ -751,7 +751,7 @@ export default function SosDispatchScreen() {
                 loading={paymentMethods.loading}
                 error={paymentMethods.error}
                 onRetry={paymentMethods.reload}
-                payerName={paymentClaim.claim?.paymentNumber ?? payerName}
+                payerName={paymentClaim.claim?.payerName ?? paymentClaim.claim?.paymentNumber ?? payerName}
                 onPayerNameChange={setPayerName}
                 screenshot={paymentClaim.screenshot}
                 onScreenshotChange={paymentClaim.attachScreenshot}

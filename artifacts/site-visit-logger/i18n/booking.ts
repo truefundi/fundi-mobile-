@@ -447,7 +447,7 @@ const payByCode = {
     screenshotLabel: 'Payment screenshot (optional)',
     addScreenshot: 'Add screenshot',
     removeScreenshot: 'Remove the screenshot',
-    screenshotHint: 'It stays on this phone for now. Keep it in case TapFundi asks for proof.',
+    screenshotHint: 'It helps TapFundi confirm your payment faster.',
     screenshotFailed: 'We could not add that picture. Please try again.',
     rejectedTitle: 'We could not confirm your payment',
     rejectedText: (method: string, amount: string, payer: string) =>
@@ -485,7 +485,7 @@ const payByCode = {
     screenshotLabel: 'Capture du paiement (facultatif)',
     addScreenshot: 'Ajouter une capture',
     removeScreenshot: 'Retirer la capture',
-    screenshotHint: 'Elle reste sur ce téléphone pour le moment. Gardez-la au cas où TapFundi demande une preuve.',
+    screenshotHint: 'Elle aide TapFundi à confirmer votre paiement plus vite.',
     screenshotFailed: "Impossible d'ajouter cette image. Veuillez réessayer.",
     rejectedTitle: "Nous n'avons pas pu confirmer votre paiement",
     rejectedText: (method: string, amount: string, payer: string) =>
@@ -523,7 +523,7 @@ const payByCode = {
     screenshotLabel: 'Ifoto y’ubwishyu (si ngombwa)',
     addScreenshot: 'Ongeraho ifoto',
     removeScreenshot: 'Kuraho ifoto',
-    screenshotHint: 'Iguma kuri iyi telefoni ubu. Yibike TapFundi nishaka gihamya.',
+    screenshotHint: 'Ifasha TapFundi kwemeza ubwishyu bwawe vuba.',
     screenshotFailed: 'Ntitwashoboye kongeraho iyo foto. Ongera ugerageze.',
     rejectedTitle: 'Ntitwashoboye kwemeza ubwishyu bwawe',
     rejectedText: (method: string, amount: string, payer: string) =>

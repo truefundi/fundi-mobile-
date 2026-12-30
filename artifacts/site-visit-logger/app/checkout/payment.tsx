@@ -638,7 +638,7 @@ export default function CheckoutPaymentScreen() {
           <Text style={[styles.amountValue, { color: colors.primaryForeground }]}>
             {formatBookingFee(bookingAmount, bookingCurrency)}
           </Text>
-          <Text style={[styles.amountDesc, { color: colors.secondary }]}>
+          <Text style={[styles.amountDesc, { color: colors.primaryForeground }]}>
             {tx.feeNote}
           </Text>
           <PriceBreakdown quote={quote} onEmphasis testID="payment-breakdown" />
@@ -708,7 +708,7 @@ export default function CheckoutPaymentScreen() {
           loading={paymentMethods.loading}
           error={paymentMethods.error}
           onRetry={paymentMethods.reload}
-          payerName={paymentClaim.claim?.paymentNumber ?? payerName}
+          payerName={paymentClaim.claim?.payerName ?? paymentClaim.claim?.paymentNumber ?? payerName}
           onPayerNameChange={setPayerName}
           screenshot={paymentClaim.screenshot}
           onScreenshotChange={paymentClaim.attachScreenshot}

@@ -15,11 +15,13 @@ type Props = {
   compact?: boolean;
   onPress?: () => void;
   showProfileLink?: boolean;
+  /** Phone and email. Only pass true once the booking fee is paid. */
+  showContacts?: boolean;
   /** The request this card belongs to; booking from the profile then continues it. */
   requestId?: string;
 };
 
-export function TechnicianCard({ technician, caption, compact, onPress, showProfileLink = true, requestId }: Props) {
+export function TechnicianCard({ technician, caption, compact, onPress, showProfileLink = true, showContacts = false, requestId }: Props) {
   const colors = useColors();
   const { t } = useLanguage();
   const router = useRouter();
@@ -100,7 +102,7 @@ export function TechnicianCard({ technician, caption, compact, onPress, showProf
           )}
         </View>
       </View>
-      {(technician.phone || technician.email) && (
+      {showContacts && (technician.phone || technician.email) ? (
         <View style={[styles.contacts, { borderTopColor: colors.border }]}>
           {technician.phone ? (
             <Pressable
@@ -119,7 +121,7 @@ export function TechnicianCard({ technician, caption, compact, onPress, showProf
             </Pressable>
           ) : null}
         </View>
-      )}
+      ) : null}
       {!compact && (
         <View style={[styles.stats, { borderTopColor: colors.border }]}>
           <Stat icon="clock" label={t.common.eta} value={t.common.minutesShort(technician.etaMinutes)} />

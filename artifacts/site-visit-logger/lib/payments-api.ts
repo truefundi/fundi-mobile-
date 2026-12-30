@@ -1,4 +1,6 @@
-import { apiRequest } from '@/lib/api';
+import { apiRequest, apiUpload } from '@/lib/api';
+import { inferUploadMimeType } from '@/constants/uploads';
+import { appendUploadFile } from '@/lib/jobs-api';
 
 export type BookingRequestType = 'NORMAL' | 'SOS';
 
@@ -137,8 +139,9 @@ export interface PaymentClaim {
   requestType: BookingRequestType;
   amount: number;
   paymentMethod: PaymentClaimMethod;
-  /** Who paid: the payer's name (older claims hold a phone number or a reference). */
+  /** A phone number or reference; the payer's name again when only that was given. */
   paymentNumber: string;
+  payerName?: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   reviewNote: string | null;
   reviewedAt: string | null;
@@ -162,19 +165,24 @@ export interface SubmitPaymentClaimInput {
   paymentMethod: PaymentClaimMethod;
   /** The name on the account the customer paid from. */
   payerName: string;
+  /** A saved picture of the payment confirmation. */
+  screenshotUri?: string;
 }
 
-/**
- * The API has no payer name or screenshot field yet and refuses unknown ones, so
- * the name goes in `paymentNumber` (free text, 2 to 120 characters) and the
- * screenshot stays on the phone (see usePaymentClaim). Change both here once it does.
- */
-export async function submitPaymentClaim({ payerName, ...claim }: SubmitPaymentClaimInput): Promise<PaymentClaim> {
-  return apiRequest<PaymentClaim>('/api/v1/payments/claims', {
-    method: 'POST',
-    authenticated: true,
-    body: { ...claim, paymentNumber: payerName },
+export async function submitPaymentClaim({ screenshotUri, ...claim }: SubmitPaymentClaimInput): Promise<PaymentClaim> {
+  const path = '/api/v1/payments/claims';
+  if (!screenshotUri) {
+    return apiRequest<PaymentClaim>(path, { method: 'POST', authenticated: true, body: claim });
+  }
+  const form = new FormData();
+  for (const [field, value] of Object.entries(claim)) form.append(field, String(value));
+  const mimeType = inferUploadMimeType(screenshotUri) ?? 'image/jpeg';
+  await appendUploadFile(form, 'screenshot', {
+    uri: screenshotUri,
+    name: `payment.${mimeType.split('/')[1]?.replace('jpeg', 'jpg') ?? 'jpg'}`,
+    type: mimeType,
   });
+  return apiUpload<PaymentClaim>(path, form);
 }
 
 export async function fetchMyPaymentClaims(): Promise<PaymentClaim[]> {
