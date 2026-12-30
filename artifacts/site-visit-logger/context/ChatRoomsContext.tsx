@@ -1,22 +1,30 @@
 import React, { createContext, type ReactNode, useContext, useMemo } from 'react';
 import { useChat } from '@/context/ChatContext';
 import { useChatRoomsState } from '@/hooks/useChatRooms';
+import { useWork } from '@/context/WorkContext';
+import { waitingOffers } from '@/lib/job-offers';
 import { isChatOpen } from '@/lib/open-chat';
 
-type ChatRoomsValue = ReturnType<typeof useChatRoomsState>;
+type ChatRoomsValue = ReturnType<typeof useChatRoomsState> & {
+  /** Chats with something new; the tab shows this, each row its own message count. */
+  unreadChats: number;
+};
 
 const ChatRoomsContext = createContext<ChatRoomsValue | undefined>(undefined);
 
 /** One live copy of the account's chats for the list, the tab's count and the new-message notice. */
 export function ChatRoomsProvider({ children }: { children: ReactNode }) {
   const rooms = useChatRoomsState();
-  // Price offers count as messages.
   const { threads } = useChat();
-  const offers = threads.reduce(
-    (sum, thread) => sum + (isChatOpen({ id: thread.id, jobId: thread.jobId ?? '' }) ? 0 : thread.unreadCount ?? 0),
-    0,
-  );
-  const state = { ...rooms, totalUnread: rooms.totalUnread + offers };
+  const { technicianOffers } = useWork();
+  // One per job, as in the list: its messages, price offers and an unanswered request are the same chat.
+  const unread = new Set<string>();
+  for (const { room, unreadCount } of rooms.summaries) if (unreadCount) unread.add(room.jobId);
+  for (const { id, jobId, unreadCount } of threads) {
+    if (jobId && unreadCount && !isChatOpen({ id, jobId })) unread.add(jobId);
+  }
+  for (const offer of waitingOffers(technicianOffers)) unread.add(offer.job.id);
+  const state = { ...rooms, unreadChats: unread.size };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const value = useMemo(() => state, Object.values(state));
   return <ChatRoomsContext.Provider value={value}>{children}</ChatRoomsContext.Provider>;

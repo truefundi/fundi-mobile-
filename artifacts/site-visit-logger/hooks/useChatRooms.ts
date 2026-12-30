@@ -10,12 +10,15 @@ import {
   markChatRoomDelivered,
   type BackendChatMessage,
   type BackendChatRoom,
+  type ChatMessagePage,
 } from '@/lib/chat-rooms-api';
 import { joinChatRoom, onChatEvent, type ChatSocketStatus } from '@/lib/chat-socket';
 import { isChatOpen } from '@/lib/open-chat';
 
 /** Messages fetched per room to derive the preview and unread badge. */
 const PREVIEW_PAGE_SIZE = 50;
+/** Unread messages counted per chat before the badge says 99+. */
+const MAX_COUNTED = 100;
 /** REST refresh interval while the realtime socket is unavailable. */
 const OFFLINE_POLL_MS = 30_000;
 
@@ -56,6 +59,22 @@ function summarize(
     unreadCapped: hasMore && unreadCount === (messages?.length ?? 0),
     activityAt: lastMessage?.createdAt ?? room.updatedAt,
   };
+}
+
+/** The newest messages, reading further back while all of them are unread so the count is right. */
+async function loadPreview(roomId: string, viewerId: string): Promise<ChatMessagePage> {
+  const page = await listChatRoomMessages(roomId, PREVIEW_PAGE_SIZE);
+  while (
+    page.nextCursor &&
+    page.items.length < MAX_COUNTED &&
+    page.items.every((message) => isIncomingUnread(message, viewerId))
+  ) {
+    const older = await listChatRoomMessages(roomId, PREVIEW_PAGE_SIZE, page.nextCursor).catch(() => null);
+    if (!older?.items.length) break;
+    page.items = [...page.items, ...older.items];
+    page.nextCursor = older.nextCursor;
+  }
+  return page;
 }
 
 function sortSummaries(list: ChatRoomSummary[]): ChatRoomSummary[] {
@@ -105,7 +124,7 @@ export function useChatRoomsState() {
       try {
         const rooms = await listChatRooms();
         const pages = await Promise.allSettled(
-          rooms.map((room) => listChatRoomMessages(room.id, PREVIEW_PAGE_SIZE)),
+          rooms.map((room) => loadPreview(room.id, viewerId)),
         );
         if (seq !== requestSeq.current) return;
         setSummaries(
@@ -260,11 +279,6 @@ export function useChatRoomsState() {
     };
   }, [load, viewerId, acknowledge]);
 
-  const totalUnread = useMemo(
-    () => summaries.reduce((sum, s) => sum + s.unreadCount, 0),
-    [summaries],
-  );
-
   /** The chat was read on this device: its count goes at once, without waiting for the server. */
   const markRoomSeen = useCallback((roomId: string) => {
     setSummaries((current) =>
@@ -277,8 +291,6 @@ export function useChatRoomsState() {
 
   return {
     summaries,
-    totalUnread,
-    unreadCapped: summaries.some((s) => s.unreadCapped),
     markRoomSeen,
     refreshQuietly,
     isLoading,

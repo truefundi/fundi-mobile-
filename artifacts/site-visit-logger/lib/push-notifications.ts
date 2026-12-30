@@ -5,6 +5,7 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { apiRequest } from '@/lib/api';
+import { isChatOpen } from '@/lib/open-chat';
 import { tr } from '@/i18n';
 
 /**
@@ -15,14 +16,20 @@ import { tr } from '@/i18n';
 
 let registeredToken: string | null = null;
 
-// Show alerts while the app is open too; the in-app lists refresh on their own.
+// While the app is open: nothing for the chat on screen, and only the sound for
+// a request, which the app announces with its own card.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const data = notification.request.content.data as Record<string, unknown> | undefined;
+    const jobId = typeof data?.jobId === 'string' ? data.jobId : null;
+    const onScreen = Boolean(jobId && isChatOpen({ id: jobId, jobId }));
+    return {
+      shouldShowBanner: !onScreen && data?.type !== 'JOB_OFFER',
+      shouldShowList: !onScreen,
+      shouldPlaySound: !onScreen,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 function expoProjectId(): string | undefined {

@@ -13,6 +13,9 @@ import { useColors } from '@/hooks/useColors';
 import { describeChatMessage } from '@/lib/chat-rooms-api';
 import { vibrate } from '@/lib/haptics';
 import { isChatOpen } from '@/lib/open-chat';
+import { useWork } from '@/context/WorkContext';
+import { waitingOffers } from '@/lib/job-offers';
+import type { TechnicianOfferItem } from '@/lib/jobs-api';
 
 const SHOWN_MS = 5_000;
 const NATIVE = Platform.OS !== 'web';
@@ -21,22 +24,21 @@ const HIDDEN_Y = -160;
 type Notice = { messageId: string; jobId: string; name: string; text: string };
 
 /**
- * Announces a message that arrives while another screen is open: a card drops
- * in from the top, opens the chat on tap, and leaves by itself or when pushed
- * up. Works from the shared chat list, so it also catches messages that were
- * picked up by polling while the live connection was down.
+ * Announces what arrives while another screen is open, in cards that drop in
+ * from the top and open the chat on tap. A message leaves by itself; a service
+ * request stays until it is opened, dismissed, answered or runs out. Works from
+ * the shared lists, so it also catches what was picked up by polling while the
+ * live connection was down.
  */
 export function NewMessageNotice() {
-  const colors = useColors();
   const insets = useSafeAreaInsets();
-  const router = useRouter();
   const { t } = useLanguage();
+  const request = useRequestToAnnounce();
   const { account } = useAuth();
   const { summaries, isLoading } = useChatRooms();
   const { threads, isReady } = useChat();
   const viewerId = account?.id;
   const [notice, setNotice] = useState<Notice | null>(null);
-  const y = useRef(new Animated.Value(HIDDEN_Y)).current;
   /** The last message known in each room; null until the first load, which announces nothing. */
   const known = useRef<Map<string, string | undefined> | null>(null);
   const knownFor = useRef(viewerId);
@@ -62,7 +64,6 @@ export function NewMessageNotice() {
     const { room, lastMessage } = fresh;
     const asTechnician = room.members.find((member) => member.userId === viewerId)?.role === 'TECHNICIAN';
     const other = asTechnician ? room.job.customer : room.job.technician;
-    void vibrate('medium');
     setNotice({
       messageId: lastMessage.id,
       jobId: room.jobId,
@@ -97,7 +98,6 @@ export function NewMessageNotice() {
         !isChatOpen({ id: thread.id, jobId: thread.jobId }),
     );
     if (!fresh?.thread.jobId) return;
-    void vibrate('medium');
     setNotice({
       messageId: fresh.id,
       jobId: fresh.thread.jobId,
@@ -106,26 +106,120 @@ export function NewMessageNotice() {
     });
   }, [threads, isReady, viewerId, t]);
 
-  const close = useRef(() => {
-    Animated.timing(y, { toValue: HIDDEN_Y, duration: 180, useNativeDriver: NATIVE }).start(({ finished }) => {
-      if (finished) setNotice(null);
-    });
-  }).current;
-
-  const shownId = notice?.messageId;
-  useEffect(() => {
-    if (!shownId) return;
-    Animated.spring(y, { toValue: 0, useNativeDriver: NATIVE, bounciness: 4 }).start();
-    const timer = setTimeout(close, SHOWN_MS);
-    return () => clearTimeout(timer);
-  }, [shownId, close, y]);
-
   // Its chat was opened another way, for example from the list.
   const pathname = usePathname();
   const announcedJob = notice?.jobId;
   useEffect(() => {
-    if (announcedJob && pathname.endsWith(`/chat/${announcedJob}`)) close();
-  }, [pathname, announcedJob, close]);
+    if (announcedJob && pathname.endsWith(`/chat/${announcedJob}`)) setNotice(null);
+  }, [pathname, announcedJob]);
+
+  if (!notice && !request.offer) return null;
+  return (
+    <View pointerEvents="box-none" style={[styles.wrap, { top: insets.top + 8 }]}>
+      {request.offer ? (
+        <NoticeCard
+          key={request.offer.id}
+          jobId={request.offer.job.id}
+          name={request.offer.customer?.fullName?.trim() || t.chat.newClient}
+          title={t.chat.newRequestFrom(request.offer.customer?.fullName?.trim() || t.chat.newClient)}
+          text={`${request.offer.job.service} · ${request.offer.job.description}`}
+          footer={
+            request.minutesLeft === null ? t.chat.awaitingYourReply : t.chat.respondWithinMinutes(request.minutesLeft)
+          }
+          onClosed={request.dismiss}
+          testID="new-request-notice"
+        />
+      ) : null}
+      {notice ? (
+        <NoticeCard
+          key={notice.messageId}
+          jobId={notice.jobId}
+          name={notice.name}
+          title={notice.name}
+          label={t.chat.newMessageFrom(notice.name)}
+          text={notice.text}
+          shownMs={SHOWN_MS}
+          onClosed={() => setNotice((current) => (current?.messageId === notice.messageId ? null : current))}
+          testID="new-message-notice"
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** The newest unanswered request the technician has not opened or dismissed yet. */
+function useRequestToAnnounce() {
+  const { technicianOffers } = useWork();
+  const pathname = usePathname();
+  const [now, setNow] = useState(() => Date.now());
+  // By offer, so the same request sent again is announced again.
+  const [handled, setHandled] = useState<ReadonlySet<string>>(new Set());
+  const waiting = waitingOffers(technicianOffers, Math.max(now, Date.now()));
+
+  const isOnScreen = (offer: TechnicianOfferItem) => pathname.endsWith(`/chat/${offer.job.id}`);
+  const onScreenId = waiting.find(isOnScreen)?.id;
+  useEffect(() => {
+    if (onScreenId) setHandled((ids) => new Set(ids).add(onScreenId));
+  }, [onScreenId]);
+
+  // Keeps the time left current and takes the card away once the request runs out.
+  const anyWaiting = waiting.length > 0;
+  useEffect(() => {
+    if (!anyWaiting) return;
+    const timer = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(timer);
+  }, [anyWaiting]);
+
+  const offer = waiting
+    .filter((item) => !handled.has(item.id) && !isOnScreen(item))
+    .sort((a, b) => Date.parse(b.offeredAt ?? '') - Date.parse(a.offeredAt ?? ''))[0];
+  const offerId = offer?.id;
+  return {
+    offer,
+    minutesLeft: offer?.expiresAt ? Math.max(1, Math.ceil((Date.parse(offer.expiresAt) - Date.now()) / 60_000)) : null,
+    dismiss: () => {
+      if (offerId) setHandled((ids) => new Set(ids).add(offerId));
+    },
+  };
+}
+
+type NoticeCardProps = {
+  jobId: string;
+  name: string;
+  title: string;
+  /** Read out instead of the title. */
+  label?: string;
+  text: string;
+  footer?: string;
+  /** Leaves by itself after this long; stays when not given. */
+  shownMs?: number;
+  onClosed: () => void;
+  testID: string;
+};
+
+function NoticeCard({ jobId, name, title, label = title, text, footer, shownMs, onClosed, testID }: NoticeCardProps) {
+  const colors = useColors();
+  const router = useRouter();
+  const { t } = useLanguage();
+  const y = useRef(new Animated.Value(HIDDEN_Y)).current;
+  const onClosedRef = useRef(onClosed);
+  useEffect(() => {
+    onClosedRef.current = onClosed;
+  });
+
+  const close = useRef(() => {
+    Animated.timing(y, { toValue: HIDDEN_Y, duration: 180, useNativeDriver: NATIVE }).start(({ finished }) => {
+      if (finished) onClosedRef.current();
+    });
+  }).current;
+
+  useEffect(() => {
+    void vibrate('medium');
+    Animated.spring(y, { toValue: 0, useNativeDriver: NATIVE, bounciness: 4 }).start();
+    if (!shownMs) return;
+    const timer = setTimeout(close, shownMs);
+    return () => clearTimeout(timer);
+  }, [shownMs, close, y]);
 
   const [pan] = useState(() =>
     PanResponder.create({
@@ -138,29 +232,29 @@ export function NewMessageNotice() {
     }),
   );
 
-  if (!notice) return null;
   return (
     <Animated.View
       {...pan.panHandlers}
-      style={[styles.wrap, { top: insets.top + 8, transform: [{ translateY: y }] }]}
+      style={[styles.slot, { transform: [{ translateY: y }] }]}
       accessibilityLiveRegion="polite"
-      testID="new-message-notice"
+      testID={testID}
     >
-      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: footer ? colors.primary : colors.border }]}>
         <Pressable
           style={styles.body}
           accessibilityRole="button"
-          accessibilityLabel={`${t.chat.newMessageFrom(notice.name)}. ${notice.text}`}
-          testID="new-message-open"
+          accessibilityLabel={[label, text, footer].filter(Boolean).join('. ')}
+          testID={`${testID}-open`}
           onPress={() => {
             close();
-            router.push({ pathname: '/chat/[id]', params: { id: notice.jobId } });
+            router.push({ pathname: '/chat/[id]', params: { id: jobId } });
           }}
         >
-          <ProfileAvatar name={notice.name} size={38} />
+          <ProfileAvatar name={name} size={38} />
           <View style={styles.texts}>
-            <Text numberOfLines={1} style={[styles.name, { color: colors.foreground }]}>{notice.name}</Text>
-            <Text numberOfLines={2} style={[styles.text, { color: colors.mutedForeground }]}>{notice.text}</Text>
+            <Text numberOfLines={1} style={[styles.name, { color: colors.foreground }]}>{title}</Text>
+            <Text numberOfLines={2} style={[styles.text, { color: colors.mutedForeground }]}>{text}</Text>
+            {footer ? <Text numberOfLines={1} style={[styles.footer, { color: colors.primary }]}>{footer}</Text> : null}
           </View>
         </Pressable>
         <Pressable onPress={close} hitSlop={8} accessibilityRole="button" accessibilityLabel={t.chat.dismissNotice} style={styles.close}>
@@ -172,7 +266,8 @@ export function NewMessageNotice() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 12, right: 12, zIndex: 50, alignItems: 'center' },
+  wrap: { position: 'absolute', left: 12, right: 12, zIndex: 50, gap: 8 },
+  slot: { width: '100%', alignItems: 'center' },
   card: {
     width: '100%',
     maxWidth: 520,
@@ -187,5 +282,6 @@ const styles = StyleSheet.create({
   texts: { flex: 1 },
   name: { fontFamily: 'Inter_600SemiBold', fontSize: 14 },
   text: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18 },
+  footer: { fontFamily: 'Inter_600SemiBold', fontSize: 12, marginTop: 3 },
   close: { padding: 12 },
 });
