@@ -140,14 +140,10 @@ export default function CheckoutPaymentScreen() {
   const [showTerms, setShowTerms] = useState(false);
   const paymentMethods = usePaymentMethods();
   const [payMethod, setPayMethod] = useState<PaymentClaimMethod>('');
-  const isMobileMoneyMethod = payMethod === 'MTN' || payMethod === 'AIRTEL';
   const [phoneNumber, setPhoneNumber] = useState(
     cleanAndNormalizePhone(params.verifiedPhone || account?.phone || ''),
   );
-  const [paymentReference, setPaymentReference] = useState(
-    cleanAndNormalizePhone(params.verifiedPhone || account?.phone || ''),
-  );
-  const previousPayMethod = useRef(payMethod);
+  const [payerName, setPayerName] = useState(account?.name ?? '');
   // Lists show "Confirming payment" while a reported payment waits for Fundi.
   const { setPaymentReported } = useFundi();
   const claimStatus = paymentClaim.claim?.status;
@@ -161,13 +157,11 @@ export default function CheckoutPaymentScreen() {
     );
   }, [paymentMethods.methods]);
 
+  // The account can still be loading when checkout opens.
   useEffect(() => {
-    if (previousPayMethod.current === payMethod) return;
-    previousPayMethod.current = payMethod;
-    setPaymentReference(
-      isMobileMoneyMethod ? phoneNumber || account?.phone || '' : '',
-    );
-  }, [account?.phone, isMobileMoneyMethod, payMethod, phoneNumber]);
+    if (account?.name) setPayerName((current) => current || account.name);
+    if (account?.phone) setPhoneNumber((current) => current || cleanAndNormalizePhone(account.phone));
+  }, [account?.name, account?.phone]);
 
   useEffect(() => {
     const requestId = params.requestId || job?.id;
@@ -269,7 +263,7 @@ export default function CheckoutPaymentScreen() {
       }
       if (!phoneNumber.trim()) {
         setIsProcessing(false);
-        setPaymentError(tx.phoneNeededFirstBooking);
+        setPaymentError(tx.accountPhoneNeeded);
         return;
       }
 
@@ -460,21 +454,13 @@ export default function CheckoutPaymentScreen() {
   /** "I have paid": report the payment so an admin can match it. */
   const handleReportPaid = async () => {
     setPaymentError(null);
-    const payer = paymentReference.trim();
+    const payer = payerName.trim();
     if (!paymentMethods.methods.some((method) => method.method === payMethod)) {
       setPaymentError(tx.noMethod);
       return;
     }
     if (payer.length < 2) {
-      setPaymentError(
-        isMobileMoneyMethod
-          ? tx.enterPhoneOrReference
-          : tx.enterReference,
-      );
-      return;
-    }
-    if (!phoneNumber.trim()) {
-      setPaymentError(tx.phoneNeededSend);
+      setPaymentError(tx.enterPayerName);
       return;
     }
     if (!account?.phone?.trim()) {
@@ -491,7 +477,7 @@ export default function CheckoutPaymentScreen() {
         requestType: job?.type === 'SOS' ? 'SOS' : 'NORMAL',
         amount: bookingAmount,
         paymentMethod: payMethod,
-        paymentNumber: payer,
+        payerName: payer,
       });
       // Refused, perhaps because the method was just switched off: show what is on offer now.
       if (!sent) void paymentMethods.reload();
@@ -722,14 +708,10 @@ export default function CheckoutPaymentScreen() {
           loading={paymentMethods.loading}
           error={paymentMethods.error}
           onRetry={paymentMethods.reload}
-          payerNumber={paymentReference}
-          onPayerNumberChange={(value) => {
-            setPaymentReference(value);
-            if (isMobileMoneyMethod) {
-              setPhoneNumber(cleanAndNormalizePhone(value));
-              setDevelopmentOtp(undefined);
-            }
-          }}
+          payerName={paymentClaim.claim?.paymentNumber ?? payerName}
+          onPayerNameChange={setPayerName}
+          screenshot={paymentClaim.screenshot}
+          onScreenshotChange={paymentClaim.attachScreenshot}
           amount={bookingAmount}
           disabled={claimOpen}
         />

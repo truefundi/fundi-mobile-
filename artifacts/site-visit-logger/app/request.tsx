@@ -116,6 +116,12 @@ export default function RequestScreen() {
   const { categories } = useCategories();
   const activeCategories = categories.length > 0 ? categories : SERVICES;
 
+  // Opened from a service card, the service is already chosen. The picker is only for
+  // requests that name none: "Emergency Service", or a general request.
+  const needsServicePicker =
+    !categoryIdParam && (isEmergency || !activeCategories.some((item) => item.label === serviceParam));
+  const problemStep = needsServicePicker ? 2 : 1;
+
   const [service, setService] = useState(
     isEmergency
       ? (serviceParam || 'Emergency Service')
@@ -495,7 +501,12 @@ export default function RequestScreen() {
 
   const saveEditor = () => {
     if (editing === 'service') {
-      setService(draftService);
+      if (draftService !== service) {
+        setService(draftService);
+        // The id decides which trade gets the request, so it must follow the name.
+        setCategoryId(activeCategories.find((item) => item.label === draftService)?.id);
+        setServiceError('');
+      }
     } else if (editing === 'problem') {
       const issue = problemIssue(draftProblem);
       if (issue) return setDraftError(issue);
@@ -619,8 +630,8 @@ export default function RequestScreen() {
         {step === 1 && (
           <View style={styles.stepStack}>
             <PageHeading
-              eyebrow={isEmergency ? tx.emergencyEyebrow : service}
-              title={isEmergency ? tx.urgentTitle : tx.requestTitle}
+              eyebrow={isEmergency ? tx.emergencyEyebrow : tx.requestTitle}
+              title={isEmergency ? tx.urgentTitle : service}
               subtitle={
                 isEmergency
                   ? tx.urgentSubtitle
@@ -628,62 +639,69 @@ export default function RequestScreen() {
               }
             />
 
-            {/* Step 1 Card: Service Type */}
-            <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
-              <View style={styles.sectionCardHead}>
-                <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
-                  <Text style={styles.stepCircleText}>1</Text>
+            {/* Service, only when the request was opened without one */}
+            {needsServicePicker ? (
+              <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+                <View style={styles.sectionCardHead}>
+                  <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
+                    <Text style={styles.stepCircleText}>1</Text>
+                  </View>
+                  <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
+                    {tx.serviceType} <Text style={{ color: colors.destructive }}>*</Text>
+                  </Text>
                 </View>
-                <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
-                  {tx.serviceType} <Text style={{ color: colors.destructive }}>*</Text>
-                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.serviceScroll}
+                >
+                  {activeCategories.map((s) => {
+                    const selected = service === s.label;
+                    return (
+                      <Pressable
+                        key={s.id || s.slug || s.label}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: selected }}
+                        onPress={() => {
+                          setService(s.label);
+                          setCategoryId(s.id);
+                          setServiceError('');
+                        }}
+                        style={({ pressed }) => [
+                          styles.requestChip,
+                          {
+                            backgroundColor: selected ? accentColor : chipBg,
+                            borderColor: selected ? accentColor : chipBorder,
+                            opacity: pressed ? 0.8 : 1,
+                          },
+                        ]}
+                      >
+                        <Feather
+                          name={selected ? 'check-circle' : 'circle'}
+                          size={14}
+                          color={selected ? colors.primaryForeground : colors.mutedForeground}
+                        />
+                        <Text style={[styles.requestChipText, { color: selected ? colors.primaryForeground : colors.foreground }]}>
+                          {s.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+                {serviceError ? (
+                  <Text style={[styles.serviceError, { color: colors.destructive }]} testID="request-service-error">
+                    {serviceError}
+                  </Text>
+                ) : null}
               </View>
-              <View style={styles.chipWrap}>
-                {activeCategories.map((s) => {
-                  const selected = service === s.label;
-                  return (
-                    <Pressable
-                      key={s.id || s.slug || s.label}
-                      accessibilityRole="radio"
-                      accessibilityState={{ checked: selected }}
-                      onPress={() => {
-                        setService(s.label);
-                        setCategoryId(s.id);
-                        setServiceError('');
-                      }}
-                      style={({ pressed }) => [
-                        styles.requestChip,
-                        {
-                          backgroundColor: selected ? accentColor : chipBg,
-                          borderColor: selected ? accentColor : chipBorder,
-                          opacity: pressed ? 0.8 : 1,
-                        },
-                      ]}
-                    >
-                      <Feather
-                        name={selected ? 'check-circle' : 'circle'}
-                        size={14}
-                        color={selected ? colors.primaryForeground : colors.mutedForeground}
-                      />
-                      <Text style={[styles.requestChipText, { color: selected ? colors.primaryForeground : colors.foreground }]}>
-                        {s.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              {serviceError ? (
-                <Text style={[styles.serviceError, { color: colors.destructive }]} testID="request-service-error">
-                  {serviceError}
-                </Text>
-              ) : null}
-            </View>
+            ) : null}
 
-            {/* Step 2 Card: What is the problem? */}
+            {/* What is the problem? */}
             <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
               <View style={styles.sectionCardHead}>
                 <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
-                  <Text style={styles.stepCircleText}>2</Text>
+                  <Text style={styles.stepCircleText}>{problemStep}</Text>
                 </View>
                 <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
                   {tx.whatProblem} <Text style={{ color: colors.destructive }}>*</Text>
@@ -763,11 +781,11 @@ export default function RequestScreen() {
               {errorView(problemError, 'problem-error')}
             </View>
 
-            {/* Step 3 Card: Location */}
+            {/* Location */}
             <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
               <View style={styles.sectionCardHead}>
                 <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
-                  <Text style={styles.stepCircleText}>3</Text>
+                  <Text style={styles.stepCircleText}>{problemStep + 1}</Text>
                 </View>
                 <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
                   {tx.whereHelp} <Text style={{ color: colors.destructive }}>*</Text>

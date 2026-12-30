@@ -101,12 +101,10 @@ export default function SosDispatchScreen() {
   const [now, setNow] = useState(() => Date.now());
   const paymentMethods = usePaymentMethods();
   const [payMethod, setPayMethod] = useState<PaymentClaimMethod>('');
-  const isMobileMoneyMethod = payMethod === 'MTN' || payMethod === 'AIRTEL';
   const [phoneNumber, setPhoneNumber] = useState(account?.phone ?? '');
-  const [paymentReference, setPaymentReference] = useState(account?.phone ?? '');
+  const [payerName, setPayerName] = useState(account?.name ?? '');
   const [sosError, setSosError] = useState<string | null>(null);
   const paymentClaim = usePaymentClaim(targetRequestId);
-  const previousPayMethod = useRef(payMethod);
   // Lists show "Confirming payment" while a reported payment waits for Fundi.
   const { setPaymentReported } = useFundi();
   const claimStatus = paymentClaim.claim?.status;
@@ -120,13 +118,11 @@ export default function SosDispatchScreen() {
     );
   }, [paymentMethods.methods]);
 
+  // The account can still be loading when checkout opens.
   useEffect(() => {
-    if (previousPayMethod.current === payMethod) return;
-    previousPayMethod.current = payMethod;
-    setPaymentReference(
-      isMobileMoneyMethod ? phoneNumber || account?.phone || '' : '',
-    );
-  }, [account?.phone, isMobileMoneyMethod, payMethod, phoneNumber]);
+    if (account?.name) setPayerName((current) => current || account.name);
+    if (account?.phone) setPhoneNumber((current) => current || account.phone);
+  }, [account?.name, account?.phone]);
 
   useEffect(() => {
     const requestId = targetRequestId;
@@ -411,17 +407,13 @@ export default function SosDispatchScreen() {
   /** "I have paid": report the payment so an admin can match it. */
   const handleReportPaid = async () => {
     setSosError(null);
-    const payer = paymentReference.trim();
+    const payer = payerName.trim();
     if (!paymentMethods.methods.some((method) => method.method === payMethod)) {
       setSosError(pay.noMethod);
       return;
     }
     if (payer.length < 2) {
-      setSosError(
-        isMobileMoneyMethod
-          ? pay.enterPhoneOrReference
-          : pay.enterReference,
-      );
+      setSosError(pay.enterPayerName);
       return;
     }
     if (!phoneNumber.trim()) {
@@ -438,7 +430,7 @@ export default function SosDispatchScreen() {
         requestType: 'SOS',
         amount: dispatchFee,
         paymentMethod: payMethod,
-        paymentNumber: payer,
+        payerName: payer,
       });
       // Refused, perhaps because the method was just switched off: show what is on offer now.
       if (!sent) void paymentMethods.reload();
@@ -759,10 +751,10 @@ export default function SosDispatchScreen() {
                 loading={paymentMethods.loading}
                 error={paymentMethods.error}
                 onRetry={paymentMethods.reload}
-                payerNumber={paymentReference}
-                onPayerNumberChange={(value) => {
-                  setPaymentReference(value);
-                }}
+                payerName={paymentClaim.claim?.paymentNumber ?? payerName}
+                onPayerNameChange={setPayerName}
+                screenshot={paymentClaim.screenshot}
+                onScreenshotChange={paymentClaim.attachScreenshot}
                 amount={dispatchFee}
                 disabled={claimOpen}
                 tone="danger"
