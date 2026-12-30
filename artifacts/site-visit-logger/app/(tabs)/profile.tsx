@@ -25,7 +25,7 @@ import { DocumentReviewList } from '@/components/work/DocumentReviewList';
 import { isServiceRejected, isWorkPending, isWorkRejected, isWorkVerified } from '@/constants/work';
 import { withdrawMyService } from '@/lib/technician-services-api';
 import { pickProfilePhoto } from '@/lib/profilePhoto';
-import type { MediaSource } from '@/lib/media-source';
+import { launchPhotoPicker, type MediaSource } from '@/lib/media-source';
 import { useMediaSourceDialog } from '@/components/ui/MediaSourceDialog';
 import { fetchMyCompany, type MyCompany } from '@/lib/companies-api';
 import { fetchJobPhoneStatus } from '@/lib/jobs-api';
@@ -253,7 +253,7 @@ export default function ProfileScreen() {
         Alert.alert(t.home.cameraAccessNeeded, t.home.cameraForNationalId);
         return;
       }
-      const result = await ImagePicker.launchCameraAsync({
+      const result = await launchPhotoPicker('camera', {
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         cameraType: CameraType.back,
         quality: 0.78,
@@ -300,7 +300,7 @@ export default function ProfileScreen() {
         Alert.alert(t.home.cameraAccessNeeded, t.home.cameraForReplacement);
         return;
       }
-      const result = await ImagePicker.launchCameraAsync({
+      const result = await launchPhotoPicker('camera', {
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         cameraType: CameraType.back,
         quality: 0.78,

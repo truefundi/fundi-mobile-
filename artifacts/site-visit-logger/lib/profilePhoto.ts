@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
-import { pickMedia, type MediaSource } from '@/lib/media-source';
+import { launchPhotoPicker, pickMedia, type MediaSource } from '@/lib/media-source';
 
 /** What came back from the picker: a picture, a refused permission, or the person backing out. */
 export type PhotoResult = { uri: string } | { denied: true } | { cancelled: true };
@@ -52,7 +52,7 @@ export async function pickProfilePhoto(source: MediaSource): Promise<PhotoResult
   const web = Platform.OS === 'web';
   const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.7, base64: web };
   const result =
-    source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
+    await launchPhotoPicker(source, options);
   const asset = result.canceled ? undefined : result.assets[0];
   if (!asset?.uri) return { cancelled: true };
   if (!web) return { uri: asset.uri };

@@ -14,6 +14,10 @@ import { SkeletonRows } from '@/components/ui/Skeleton';
 import { useRequestMediaUri } from '@/hooks/useRequestMediaUri';
 import { vibrate } from '@/lib/haptics';
 import { CameraPermissionError, pickMedia, type MediaSource, type PickedFile } from '@/lib/media-source';
+import { pickRecoverably, recoverPickedFiles, takePickerRecovery } from '@/lib/picker-recovery';
+import { useGlobalSearchParams, usePathname } from 'expo-router';
+import { useMounted } from '@/hooks/useMounted';
+import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 
 type PayByCodeProps = {
@@ -261,10 +265,25 @@ function PaymentScreenshot({
   const source = useMediaSourceDialog();
   const [error, setError] = useState<string | null>(null);
 
+  const { account } = useAuth();
+  const pathname = usePathname();
+  const params = useGlobalSearchParams<Record<string, string>>();
+  const mounted = useMounted();
+
   const pick = async (from: MediaSource) => {
     setError(null);
+    await add(() =>
+      pickRecoverably(
+        { accountId: account?.id ?? '', slot: 'payment-screenshot', source: from, pathname, params },
+        () => mounted.current,
+        () => pickMedia(from),
+      ),
+    );
+  };
+
+  const add = async (getFiles: () => Promise<PickedFile[]>) => {
     try {
-      const [file] = await pickMedia(from);
+      const [file] = await getFiles();
       if (!file) return;
       if (file.mimeType && !file.mimeType.startsWith('image/')) {
         setError(tx.screenshotFailed);
@@ -279,6 +298,18 @@ function PaymentScreenshot({
       setError(cause instanceof CameraPermissionError ? t.booking.request.cameraPermission : tx.screenshotFailed);
     }
   };
+
+  // The app was closed behind the picker: add the picture taken then.
+  useEffect(() => {
+    const note = takePickerRecovery(['payment-screenshot']);
+    if (!note) return;
+    void add(async () => {
+      const files = await recoverPickedFiles(note);
+      if (!files.length) setError(t.common.pickerRestarted);
+      return files;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Nothing was added before the payment was reported, so there is nothing to show.
   if (disabled && !uri) return null;

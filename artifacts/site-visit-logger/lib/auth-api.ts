@@ -256,15 +256,19 @@ export async function restoreSession(): Promise<ApiUser | null> {
       try {
         const refreshed = await refreshTokens();
         return refreshed.user;
-      } catch {
-        // Refresh token was invalid, expired or revoked
-        await clearTokens();
-        await setCachedUser(null);
-        return null;
+      } catch (refreshError) {
+        // Only the API's own refusal ends the session: 401 for a refresh token that is
+        // invalid, expired or revoked, 403 for an account that is no longer active.
+        // A dropped connection or a server problem keeps it, to be tried again.
+        if (refreshError instanceof ApiRequestError && (refreshError.status === 401 || refreshError.status === 403)) {
+          await clearTokens();
+          await setCachedUser(null);
+          return null;
+        }
       }
     }
 
-    // If device is offline or temporary network failure, fall back to cached user
+    // The device is offline or the API has a problem: carry on as the last known user
     const cached = await getCachedUser();
     if (cached) return cached;
 

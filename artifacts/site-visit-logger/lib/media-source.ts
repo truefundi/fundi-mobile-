@@ -10,7 +10,14 @@ import type { ChatMediaType } from '@/lib/chat-rooms-api';
 /** Where a picture comes from. Every screen that adds one offers all three. */
 export type MediaSource = 'camera' | 'library' | 'files';
 
-export type PickedFile = { uri: string; name?: string; size?: number; mimeType?: string };
+export type PickedFile = {
+  uri: string;
+  name?: string;
+  size?: number;
+  mimeType?: string;
+  /** Length of a video, when the picker reports it. */
+  durationMs?: number;
+};
 
 /** The camera was refused; the gallery and files need no permission. */
 export class CameraPermissionError extends Error {}
@@ -49,11 +56,10 @@ export async function toUploadableImage(
   if (!mimeType?.startsWith('image/') || UPLOADABLE_IMAGES.has(mimeType)) return file;
   if (options.allowGif && mimeType === 'image/gif') return file;
 
-  let image = await ImageManipulator.manipulate(file.uri).renderAsync();
-  if (Math.max(image.width, image.height) > CONVERTED_MAX_SIDE) {
-    const size = image.width >= image.height ? { width: CONVERTED_MAX_SIDE } : { height: CONVERTED_MAX_SIDE };
-    image = await ImageManipulator.manipulate(image).resize(size).renderAsync();
-  }
+  const image = await ImageManipulator.manipulate(file.uri, {
+    maxWidth: CONVERTED_MAX_SIDE,
+    maxHeight: CONVERTED_MAX_SIDE,
+  }).renderAsync();
   const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.8 });
   return {
     uri: saved.uri,
@@ -61,6 +67,78 @@ export async function toUploadableImage(
     size: Platform.OS === 'web' ? undefined : new File(saved.uri).size,
     mimeType: 'image/jpeg',
   };
+}
+
+/** Compresses one photo without ever holding it at full size in memory. */
+async function shrinkPhoto(asset: ImagePicker.ImagePickerAsset, quality: number): Promise<ImagePicker.ImagePickerAsset> {
+  const mimeType = inferUploadMimeType(asset.fileName ?? asset.uri, asset.mimeType);
+  // Compressing would stop a GIF from moving.
+  if ((asset.type && asset.type !== 'image') || !mimeType?.startsWith('image/') || mimeType === 'image/gif') return asset;
+  try {
+    const context = ImageManipulator.manipulate(asset.uri, {
+      maxWidth: CONVERTED_MAX_SIDE,
+      maxHeight: CONVERTED_MAX_SIDE,
+    });
+    const image = await context.renderAsync();
+    // PNG keeps its transparency.
+    const png = mimeType === 'image/png';
+    const saved = await image.saveAsync({ format: png ? SaveFormat.PNG : SaveFormat.JPEG, compress: quality });
+    // Frees the picture now instead of at the next clean-up; several may follow.
+    image.release();
+    context.release();
+    return {
+      ...asset,
+      uri: saved.uri,
+      width: saved.width,
+      height: saved.height,
+      fileName: `${asset.fileName?.replace(/\.[^.]+$/, '') || 'photo'}.${png ? 'png' : 'jpg'}`,
+      fileSize: new File(saved.uri).size,
+      mimeType: png ? 'image/png' : 'image/jpeg',
+    };
+  } catch (error) {
+    console.warn('Could not compress a photo; using it as it is:', error);
+    return asset;
+  }
+}
+
+const DEFAULT_QUALITY = 0.78;
+
+/** Compresses the photos of a picker result, one at a time. */
+export async function shrinkPicked(
+  result: ImagePicker.ImagePickerResult,
+  quality = DEFAULT_QUALITY,
+): Promise<ImagePicker.ImagePickerResult> {
+  if (result.canceled) return result;
+  const assets: ImagePicker.ImagePickerAsset[] = [];
+  for (const asset of result.assets) assets.push(await shrinkPhoto(asset, quality));
+  return { ...result, assets };
+}
+
+/**
+ * Opens the camera or the gallery. On Android the picker compresses a photo by
+ * loading it at full size, which can take hundreds of megabytes and close the
+ * app, so there it only copies the photo and it is compressed here instead.
+ */
+export async function launchPhotoPicker(
+  source: 'camera' | 'library',
+  options: ImagePicker.ImagePickerOptions,
+): Promise<ImagePicker.ImagePickerResult> {
+  const launch = source === 'camera' ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
+  if (Platform.OS !== 'android') return launch(options);
+  return shrinkPicked(await launch({ ...options, quality: 1 }), options.quality);
+}
+
+/** The photos or videos of a picker result, described the same way on every screen. */
+export function filesFromAssets(assets: ImagePicker.ImagePickerAsset[]): PickedFile[] {
+  return assets.map((asset) => ({
+    uri: asset.uri,
+    name: asset.fileName ?? undefined,
+    size: asset.fileSize ?? undefined,
+    mimeType:
+      inferUploadMimeType(asset.fileName ?? asset.uri, asset.mimeType) ??
+      (asset.type === 'video' ? undefined : 'image/jpeg'),
+    durationMs: asset.duration ?? undefined,
+  }));
 }
 
 /** On web the picker may not report the size; read it from the file itself. */
@@ -81,7 +159,7 @@ async function withSize(file: PickedFile): Promise<PickedFile> {
  * permission, so asking for one was always refused.
  */
 export async function pickMedia(source: MediaSource, options: PickOptions = {}): Promise<PickedFile[]> {
-  const quality = options.quality ?? 0.78;
+  const quality = options.quality ?? DEFAULT_QUALITY;
   let picked: PickedFile[];
   if (source === 'files') {
     const result = await DocumentPicker.getDocumentAsync({
@@ -109,11 +187,11 @@ export async function pickMedia(source: MediaSource, options: PickOptions = {}):
     };
     const result =
       source === 'camera'
-        ? await ImagePicker.launchCameraAsync({
+        ? await launchPhotoPicker('camera', {
             ...imageOptions,
             ...(options.cameraType ? { cameraType: options.cameraType === 'front' ? ImagePicker.CameraType.front : ImagePicker.CameraType.back } : {}),
           })
-        : await ImagePicker.launchImageLibraryAsync({
+        : await launchPhotoPicker('library', {
             ...imageOptions,
             ...(options.multiple && !options.square
               ? { allowsMultipleSelection: true, selectionLimit: options.selectionLimit ?? 0 }
@@ -121,12 +199,7 @@ export async function pickMedia(source: MediaSource, options: PickOptions = {}):
           });
     picked = result.canceled
       ? []
-      : result.assets.map((asset) => ({
-          uri: asset.uri,
-          name: asset.fileName ?? undefined,
-          size: asset.fileSize ?? undefined,
-          mimeType: inferUploadMimeType(asset.fileName ?? asset.uri, asset.mimeType) ?? 'image/jpeg',
-        }));
+      : filesFromAssets(result.assets);
   }
   const ready: PickedFile[] = [];
   // One at a time: several full-size photos in memory at once can crash older phones.
@@ -173,8 +246,8 @@ export async function pickChatMedia(source: ChatPick): Promise<PickedChatMedia |
       videoExportPreset: ImagePicker.VideoExportPreset.H264_1280x720,
     };
     const result = fromCamera
-      ? await ImagePicker.launchCameraAsync(options)
-      : await ImagePicker.launchImageLibraryAsync(options);
+      ? await launchPhotoPicker('camera', options)
+      : await launchPhotoPicker('library', options);
     const asset = result.canceled ? undefined : result.assets[0];
     if (asset) {
       const mimeType =
