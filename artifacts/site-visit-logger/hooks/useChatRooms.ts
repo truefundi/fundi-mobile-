@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
+import * as ExpoNotifications from 'expo-notifications';
 import { useAuth } from '@/context/AuthContext';
 import { tr } from '@/i18n';
 import { useChatSocketStatus } from '@/hooks/useChatSocketStatus';
@@ -13,6 +14,7 @@ import {
   type ChatMessagePage,
 } from '@/lib/chat-rooms-api';
 import { joinChatRoom, onChatEvent, type ChatSocketStatus } from '@/lib/chat-socket';
+import { chatPush } from '@/lib/chat-push';
 import { isChatOpen } from '@/lib/open-chat';
 
 /** Messages fetched per room to derive the preview and unread badge. */
@@ -225,6 +227,19 @@ export function useChatRoomsState() {
         return sortSummaries(next);
       });
     });
+    // The phone alert can arrive while the live connection is down.
+    const offPush =
+      Platform.OS === 'web'
+        ? null
+        : ExpoNotifications.addNotificationReceivedListener((received) => {
+            const pushed = chatPush(received);
+            if (!pushed) return;
+            setSummaries((current) => {
+              const room = current.find((s) => s.room.id === pushed.roomId);
+              if (!room || room.lastMessage?.id !== pushed.messageId) reloadSoon();
+              return current;
+            });
+          });
     const replace = (live: BackendChatMessage) =>
       setSummaries((current) =>
         current.map((s) =>
@@ -268,6 +283,7 @@ export function useChatRoomsState() {
     return () => {
       if (reloadTimer) clearTimeout(reloadTimer);
       offNew();
+      offPush?.remove();
       offUpdated();
       offDeleted();
       offModerated();

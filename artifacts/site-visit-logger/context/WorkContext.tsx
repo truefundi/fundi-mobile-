@@ -22,6 +22,7 @@ import { useAuth } from '@/context/AuthContext';
 import { FundiContext } from '@/context/FundiContext';
 import { ApiRequestError, apiRequest, apiUpload } from '@/lib/api';
 import { clearApplicationDraft } from '@/lib/application-draft';
+import { chatPush } from '@/lib/chat-push';
 import { companyBody, updateMyCompany } from '@/lib/companies-api';
 import { cleanAndNormalizePhone, refreshTokens } from '@/lib/auth-api';
 import { getAccessToken } from '@/lib/auth-session';
@@ -682,7 +683,9 @@ export function WorkProvider({ children }: { children: ReactNode }) {
     const offNotification = onAppEvent('notification:new', () => void refreshJobs());
     // The push can arrive while the live connection is down.
     const offPush =
-      Platform.OS === 'web' ? null : ExpoNotifications.addNotificationReceivedListener(() => void refreshJobs());
+      Platform.OS === 'web' ? null : ExpoNotifications.addNotificationReceivedListener((received) => {
+            if (!chatPush(received)) void refreshJobs();
+          });
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') void refreshJobs();
     }, OFFER_POLL_MS);
