@@ -59,6 +59,7 @@ import { JobProgressStepper, ProgressToggle } from '@/components/chat/JobProgres
 import { useDisputes } from '@/context/DisputeContext';
 import { ReportDisputeModal } from '@/components/dispute/ReportDisputeModal';
 import { DisputeDetailsModal } from '@/components/dispute/DisputeDetailsModal';
+import { NextStepPrompt, type PromptChoice } from '@/components/chat/NextStepPrompt';
 import { OfferCard } from '@/components/chat/OfferCard';
 import { OfferSheet, ReasonSheet } from '@/components/chat/ChatSheets';
 import { RequestCard, buildRequestSummary } from '@/components/chat/RequestCard';
@@ -151,11 +152,13 @@ const INPUT_MIN_HEIGHT = 42;
 const promptedRatings = new Set<string>();
 const INPUT_MAX_HEIGHT = 120;
 
-function actionLabelFor(action: LifecycleAction, workStatus: string, text: ChatTexts): string {
-  const actionLabel: Record<Exclude<LifecycleAction['kind'], 'work-step'>, string> = {
+/** Answering an offer has its own three choices; every other step is one button. */
+type SingleStep = Exclude<LifecycleAction, { kind: 'respond-offer' }>;
+
+function actionLabelFor(action: SingleStep, workStatus: string, text: ChatTexts): string {
+  const actionLabel: Record<Exclude<SingleStep['kind'], 'work-step'>, string> = {
     'accept-request': text.acceptRequest,
     'make-offer': text.actionProposePrice,
-    'respond-offer': text.reviewOffer,
     'confirm-cooperation': text.confirmAndStart,
     'finish-job': text.markFinished,
     'confirm-completion': text.confirmDone,
@@ -378,7 +381,6 @@ export default function JobChatScreen() {
   const [autoRouting, setAutoRouting] = useState(false);
   const [offerSheet, setOfferSheet] = useState<{ mode: 'offer' | 'counter'; reference?: PriceOfferItem } | null>(null);
   const [reasonFlow, setReasonFlow] = useState<{ flow: ReasonFlow; offer?: PriceOfferItem } | null>(null);
-  const listRef = useRef<FlatList<TimelineItem>>(null);
   const [dialog, setDialog] = useState<DialogRequest | null>(null);
   const { getDisputeForJob } = useDisputes();
   const chatDispute = jobId ? getDisputeForJob(jobId) : undefined;
@@ -722,7 +724,7 @@ export default function JobChatScreen() {
     );
   };
 
-  const runLifecycleAction = (action: LifecycleAction) => {
+  const runLifecycleAction = (action: SingleStep) => {
     switch (action.kind) {
       case 'accept-request':
         if (pendingOffer) {
@@ -733,9 +735,6 @@ export default function JobChatScreen() {
         return;
       case 'make-offer':
         openOfferComposer();
-        return;
-      case 'respond-offer':
-        listRef.current?.scrollToOffset({ offset: 0, animated: true });
         return;
       case 'confirm-cooperation':
         showDialog(
@@ -1035,17 +1034,11 @@ export default function JobChatScreen() {
           offer={offer}
           isMine={isMine}
           senderName={nameForSide(offer.senderRole)}
-          canRespond={offer.status === 'PENDING' && !isMine && canNegotiate}
-          canCounter={remainingOffers > 0}
-          busy={workspace.busy}
           countered={Boolean(
             conversation?.messages.some(
               (other) => other.type === 'PRICE_OFFER' && other.id !== message.id && other.createdAt > message.createdAt,
             ),
           )}
-          onAccept={() => acceptOffer(offer)}
-          onCounter={() => setOfferSheet({ mode: 'counter', reference: offer })}
-          onDecline={() => denyOffer(offer)}
           time={formatTime(message.createdAt, locale)}
           receipt={isMine ? (offersSeenAt >= Date.parse(message.createdAt) ? 'seen' : 'sent') : undefined}
         />
@@ -1341,16 +1334,6 @@ export default function JobChatScreen() {
         ? feeStatus === 'checking' ? t.chat.placeholderChecking : t.chat.placeholderPayToChat
         : t.chat.message;
 
-  const actionLabel = lifecycle.action ? actionLabelFor(lifecycle.action, lifecycle.workStatus, t.chat) : null;
-  const actionBusy =
-    lifecycle.action?.kind === 'accept-request'
-      ? workspace.busy === 'accept-request' || acceptingOffer
-      : lifecycle.action?.kind === 'confirm-cooperation'
-        ? workspace.busy === 'confirm'
-        : lifecycle.action?.kind === 'work-step'
-          ? workspace.busy === `work-${lifecycle.action.next}`
-          : workspace.busy === 'complete';
-  // Clients must pay before acting on the negotiation.
   // Once the technician sets off, the header says where the work stands.
   const liveWorkStatus = lifecycle.isTerminal
     ? null
@@ -1360,7 +1343,77 @@ export default function JobChatScreen() {
         IN_PROGRESS: t.chat.inProgress,
         ON_HOLD: t.chat.onHold,
       } as Partial<Record<string, string>>)[lifecycle.workStatus] ?? null;
-  const stepperActionAllowed = !(feeBlocksClient && lifecycle.action && lifecycle.action.kind !== 'confirm-completion');
+
+  // ── The viewer's next step, asked under the latest message ──────────────
+  const nextStep = (): { text: string; choices: PromptChoice[] } | null => {
+    const { action } = lifecycle;
+    // A new request is answered in the bar at the bottom.
+    if (!action || pendingOffer) return null;
+    // Clients must pay before acting on the negotiation.
+    if (feeBlocksClient && action.kind !== 'confirm-completion') return null;
+    if (action.kind === 'respond-offer') {
+      if (!canNegotiate) return null;
+      const { offer } = action;
+      return {
+        text: t.chat.offerPrompt(nameForSide(offer.senderRole), `${offer.currency} ${offer.amount.toLocaleString()}`),
+        choices: [
+          {
+            label: t.chat.accept,
+            onPress: () => acceptOffer(offer),
+            loading: workspace.busy === 'accept-offer',
+            testID: `offer-accept-${offer.id}`,
+          },
+          ...(remainingOffers > 0
+            ? [
+                {
+                  label: t.chat.counter,
+                  onPress: () => setOfferSheet({ mode: 'counter' as const, reference: offer }),
+                  variant: 'outline' as const,
+                  testID: `offer-counter-${offer.id}`,
+                },
+              ]
+            : []),
+          {
+            label: t.chat.deny,
+            onPress: () => denyOffer(offer),
+            variant: 'danger',
+            loading: workspace.busy === 'decline-offer',
+            testID: `offer-deny-${offer.id}`,
+          },
+        ],
+      };
+    }
+    const busyKey = {
+      'accept-request': 'accept-request',
+      'make-offer': 'send-offer',
+      'confirm-cooperation': 'confirm',
+      'work-step': action.kind === 'work-step' ? `work-${action.next}` : '',
+      'finish-job': 'complete',
+      'confirm-completion': 'complete',
+    }[action.kind];
+    return {
+      text: lifecycle.headline,
+      choices: [
+        {
+          label: actionLabelFor(action, lifecycle.workStatus, t.chat),
+          onPress: () => runLifecycleAction(action),
+          loading: workspace.busy === busyKey,
+          testID: 'chat-next-step-action',
+        },
+        ...(lifecycle.canHold
+          ? [
+              {
+                label: t.chat.putOnHold,
+                onPress: () => setReasonFlow({ flow: 'hold' }),
+                variant: 'outline' as const,
+                testID: 'chat-next-step-hold',
+              },
+            ]
+          : []),
+      ],
+    };
+  };
+  const prompt = nextStep();
 
   return (
     <KeyboardSpace style={{ backgroundColor: colors.background }}>
@@ -1467,11 +1520,6 @@ export default function JobChatScreen() {
       <JobProgressStepper
         lifecycle={lifecycle}
         expanded={progressOpen}
-        actionLabel={stepperActionAllowed ? actionLabel : null}
-        onAction={lifecycle.action ? () => runLifecycleAction(lifecycle.action!) : undefined}
-        actionBusy={actionBusy}
-        secondaryLabel={lifecycle.canHold ? t.chat.putOnHold : null}
-        onSecondary={() => setReasonFlow({ flow: 'hold' })}
       />
 
       {/* Connection / sync state */}
@@ -1516,11 +1564,21 @@ export default function JobChatScreen() {
       ) : null}
 
       <FlatList
-        ref={listRef}
         inverted
         data={timeline}
         keyExtractor={(item) => item.key}
         renderItem={renderItem}
+        // Inverted: the header sits under the newest message.
+        ListHeaderComponent={
+          prompt ? (
+            <NextStepPrompt
+              text={prompt.text}
+              choices={prompt.choices}
+              busy={Boolean(workspace.busy)}
+              completionDueAt={lifecycle.completionDueAt}
+            />
+          ) : undefined
+        }
         ListFooterComponent={listStart}
         contentContainerStyle={styles.messageList}
         onEndReached={() => void chat.loadOlder()}

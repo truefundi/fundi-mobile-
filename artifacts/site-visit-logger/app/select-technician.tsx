@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { FlatList, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,18 +8,13 @@ import { useTheme } from '@/context/ThemeContext';
 import { BackButton } from '@/components/ui/BackButton';
 import { PageHeading } from '@/components/ui/PageHeading';
 import { reviewsLabel, type MarketplaceTechnician } from '@/constants/technicians';
-import { fetchAllPublicTechnicians } from '@/lib/technicians-api';
-import {
-  previewMatchingTechnicians,
-  previewMatchingTechniciansByLocationName,
-  rememberRequestRoute,
-  type MatchingTechnicianItem,
-} from '@/lib/jobs-api';
+import { rememberRequestRoute, type MatchingTechnicianItem } from '@/lib/jobs-api';
 import { useFundi } from '@/context/FundiContext';
 import { useBookTechnician } from '@/hooks/useBookTechnician';
+import { useMatchingTechnicians } from '@/hooks/useMatchingTechnicians';
 import { Notice } from '@/components/ui/Notice';
 import { distanceMeters, formatDistance } from '@/lib/location';
-import { getServiceIcon, resolveServiceCategoryId } from '@/lib/categories-api';
+import { getServiceIcon } from '@/lib/categories-api';
 import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 import { SkeletonCards } from '@/components/ui/Skeleton';
 import { useLanguage } from '@/context/LanguageContext';
@@ -105,8 +100,6 @@ export default function SelectTechnicianScreen() {
   const activeFilters = (Object.keys(only) as FilterKey[]).filter((key) => only[key]);
   const toggleFilter = (key: FilterKey) => setOnly((current) => ({ ...current, [key]: !current[key] }));
   const clearFilters = () => setOnly({ near: false, rated: false, experienced: false });
-  const [apiTechnicians, setApiTechnicians] = useState<MarketplaceTechnician[]>([]);
-  const [loadingTechs, setLoadingTechs] = useState(true);
 
   const service = requestJob?.service ?? category ?? serviceParam;
   const problem = requestJob?.problem ?? description ?? problemParam;
@@ -120,89 +113,30 @@ export default function SelectTechnicianScreen() {
   // (right service, within range, online). Ask it for that list so the client can't pick
   // someone the request would never reach.
   const categoryHint = requestJob?.serviceCategoryId || categoryId;
-  const [onlineMatches, setOnlineMatches] = useState<MatchingTechnicianItem[] | null>(null);
-  // Bumped by "No technician available" to ask again.
-  const [attempt, setAttempt] = useState(0);
-  // Until this answer is in, the list is not known: showing the public list first
-  // made cards appear and then vanish once the eligible set arrived.
-  const [loadingMatches, setLoadingMatches] = useState(true);
-  // Offline technicians can still be sent a request; they have two hours to reply.
-  const [offlineMatches, setOfflineMatches] = useState<MatchingTechnicianItem[]>([]);
+  const {
+    online: onlineMatches,
+    offline: offlineMatches,
+    everyone: apiTechnicians,
+    loading,
+    live,
+    reload,
+  } = useMatchingTechnicians({
+    service,
+    categoryHint,
+    latitude: locationLatitude,
+    longitude: locationLongitude,
+    locationLabel,
+  });
   // Technicians who work as an approved company: the request goes to the company.
-  const [companies, setCompanies] = useState<Map<string, { id: string; name: string }>>(new Map());
-  useEffect(() => {
-    if (
-      !service ||
-      (locationLatitude === undefined &&
-        locationLongitude === undefined &&
-        !locationLabel?.trim())
-    ) {
-      setOnlineMatches(null);
-      setOfflineMatches([]);
-      setLoadingMatches(false);
-      return;
-    }
-    let mounted = true;
-    setLoadingMatches(true);
-    resolveServiceCategoryId(service, categoryHint)
-      .then((serviceCategoryId) =>
-        locationLatitude !== undefined && locationLongitude !== undefined
-          ? previewMatchingTechnicians(
-              serviceCategoryId,
-              locationLatitude,
-              locationLongitude,
-              { includeOffline: true },
-            )
-          : previewMatchingTechniciansByLocationName(
-              serviceCategoryId,
-              locationLabel!,
-            ),
-      )
-      .then((matches) => {
-        if (!mounted) return;
-        const offline = (match: MatchingTechnicianItem) => match.availabilityStatus === 'OFFLINE';
-        setOnlineMatches(matches.filter((match) => !offline(match)));
-        setOfflineMatches(matches.filter(offline));
-        setCompanies(
-          new Map(
-            matches.flatMap((match) => (match.company ? [[match.technicianId, match.company] as const] : [])),
-          ),
-        );
-      })
-      .catch((err) => {
-        // Fall back to the public list; the chat reports it if routing then fails.
-        console.warn('Could not load eligible technicians:', err);
-        if (mounted) {
-          setOnlineMatches(null);
-          setOfflineMatches([]);
-        }
-      })
-      .finally(() => {
-        if (mounted) setLoadingMatches(false);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [service, categoryHint, locationLatitude, locationLongitude, locationLabel, attempt]);
-
-  useEffect(() => {
-    let mounted = true;
-    setLoadingTechs(true);
-    fetchAllPublicTechnicians()
-      .then((techs) => {
-        if (!mounted) return;
-        setApiTechnicians(techs);
-      })
-      .catch((err) => {
-        console.warn('Could not fetch public technicians:', err);
-      })
-      .finally(() => {
-        if (mounted) setLoadingTechs(false);
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [attempt]);
+  const companies = useMemo(
+    () =>
+      new Map(
+        [...(onlineMatches ?? []), ...offlineMatches].flatMap((match) =>
+          match.company ? [[match.technicianId, match.company] as const] : [],
+        ),
+      ),
+    [onlineMatches, offlineMatches],
+  );
 
   const technicians = useMemo(() => {
     const requestedService = (service ?? '').toLowerCase().trim();
@@ -295,8 +229,6 @@ export default function SelectTechnicianScreen() {
         .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity)),
     [offlineMatches, only, service, tx],
   );
-
-  const loading = loadingTechs || loadingMatches;
 
   // Booking goes through one shared path so a request is never created twice.
   const { book, booking, error: bookingError } = useBookTechnician();
@@ -470,9 +402,13 @@ export default function SelectTechnicianScreen() {
               <View style={styles.controlHeaderRow}>
                 <Text style={[styles.controlLabel, { color: colors.mutedForeground }]}>{tx.sort}</Text>
                 {!loading ? (
-                  <Text style={[styles.resultText, { color: colors.mutedForeground }]} testID="tech-result-count">
-                    {tx.availableCount(technicians.length)}
-                  </Text>
+                  <View style={styles.resultCount} accessibilityLiveRegion="polite">
+                    {live ? <View style={[styles.liveDot, { backgroundColor: colors.success }]} testID="tech-live" /> : null}
+                    <Text style={[styles.resultText, { color: colors.mutedForeground }]} testID="tech-result-count">
+                      {live ? `${tx.live} · ` : ''}
+                      {tx.availableCount(technicians.length)}
+                    </Text>
+                  </View>
                 ) : null}
               </View>
               <View style={styles.filters} accessibilityRole="radiogroup">
@@ -559,7 +495,7 @@ export default function SelectTechnicianScreen() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={`${tx.noneAvailable}. ${tx.checkAgain}`}
-                    onPress={() => setAttempt((current) => current + 1)}
+                    onPress={reload}
                     testID="tech-none-available"
                     style={({ pressed }) => [
                       styles.noneButton,
@@ -628,6 +564,8 @@ const styles = StyleSheet.create({
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   filterChip: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8 },
   resultRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
+  resultCount: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  liveDot: { width: 7, height: 7, borderRadius: 4 },
   resultText: { fontFamily: 'Inter_500Medium', fontSize: 12 },
   clearText: { fontFamily: 'Inter_700Bold', fontSize: 13 },
   filterText: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },

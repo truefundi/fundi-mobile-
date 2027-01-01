@@ -14,6 +14,8 @@ import { getAccessToken } from '@/lib/auth-session';
 
 type Listener = (payload: any) => void;
 
+const SERVER_CLOSED_RETRY_MS = 3_000;
+
 let socket: Socket | null = null;
 let users = 0;
 let appStateSub: { remove: () => void } | null = null;
@@ -39,16 +41,58 @@ function ensureSocket(): Socket | null {
         .catch(() => cb({ accessToken: '' }));
     },
   });
-  socket.onAny((event: string, payload: unknown) => {
-    listeners.get(event)?.forEach((listener) => {
-      try {
-        listener(payload);
-      } catch (error) {
-        console.warn(`Events socket listener for ${event} failed.`, error);
-      }
-    });
+  socket.onAny(notify);
+  // The server forgets what a phone follows when the connection drops.
+  socket.on('connect', () => {
+    sendWatchedTechnicians();
+    notify('connect', undefined);
+  });
+  socket.on('disconnect', (reason) => {
+    notify('disconnect', undefined);
+    // Closed by the server, for example while it restarts: only then it does not retry by itself.
+    if (reason === 'io server disconnect') {
+      setTimeout(() => {
+        if (users && socket && !socket.active) socket.connect();
+      }, SERVER_CLOSED_RETRY_MS);
+    }
   });
   return socket;
+}
+
+function notify(event: string, payload: unknown) {
+  listeners.get(event)?.forEach((listener) => {
+    try {
+      listener(payload);
+    } catch (error) {
+      console.warn(`Events socket listener for ${event} failed.`, error);
+    }
+  });
+}
+
+let watchedCategory: string | null = null;
+
+function sendWatchedTechnicians() {
+  if (!socket?.connected) return; // Sent once connected.
+  if (watchedCategory) socket.emit('technicians:watch', { serviceCategoryId: watchedCategory });
+  else socket.emit('technicians:unwatch');
+}
+
+/**
+ * Asks for `technicians:availability` whenever somebody offering this service
+ * turns their availability on or off. Call the returned function to stop.
+ */
+export function watchTechnicians(serviceCategoryId: string): () => void {
+  watchedCategory = serviceCategoryId;
+  sendWatchedTechnicians();
+  return () => {
+    if (watchedCategory !== serviceCategoryId) return;
+    watchedCategory = null;
+    sendWatchedTechnicians();
+  };
+}
+
+export function isEventsSocketConnected(): boolean {
+  return Boolean(socket?.connected);
 }
 
 /** Starts (or reuses) the shared connection. Call the returned function to release it. */
@@ -77,6 +121,7 @@ export function reconnectEventsSocket() {
   socket.connect();
 }
 
+/** Listens for a server event, or for `connect` and `disconnect` of the connection itself. */
 export function onAppEvent(event: string, listener: Listener): () => void {
   const set = listeners.get(event) ?? new Set<Listener>();
   set.add(listener);
