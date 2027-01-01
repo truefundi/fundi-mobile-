@@ -92,6 +92,8 @@ export type ChatThread = {
   technicianLocation?: Coordinates;
   isAccepted?: boolean;
   isEnded?: boolean;
+  /** It ended because nobody answered in time. */
+  isExpired?: boolean;
   otherParticipantName: string;
   otherParticipantRole: 'client' | 'technician';
   otherParticipantAvatarUrl?: string;
@@ -181,6 +183,7 @@ export function mapBackendConversationToThread(
     technicianPhone: conv.technician?.phoneNumber,
     isAccepted: conv.status === 'AGREED' || conv.status === 'NEGOTIATING',
     isEnded: conv.status === 'DECLINED' || conv.status === 'EXPIRED',
+    isExpired: conv.status === 'EXPIRED',
     otherParticipantName: otherName,
     otherParticipantRole: otherRole,
     otherParticipantAvatarUrl: otherAvatar,

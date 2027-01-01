@@ -16,6 +16,7 @@ import {
   type MyCertificate,
   type TechnicianService,
 } from '@/lib/technician-services-api';
+import { launchPhotoPicker } from '@/lib/media-source';
 import { SkeletonLines } from '@/components/ui/Skeleton';
 
 type CatalogService = { id: string; name: string };
@@ -80,7 +81,7 @@ export function TechnicianServices() {
       setError(t.work.cameraNeededForCertificate);
       return;
     }
-    const result = await ImagePicker.launchCameraAsync({
+    const result = await launchPhotoPicker('camera', {
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       quality: 0.78,
     });

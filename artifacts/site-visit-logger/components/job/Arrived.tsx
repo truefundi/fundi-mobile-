@@ -24,7 +24,7 @@ export function Arrived({ job, onBack }: { job: Job; onBack?: () => void }) {
         </View>
       </View>
 
-      <TechnicianCard requestId={job.id} technician={job.technician} compact />
+      <TechnicianCard requestId={job.id} technician={job.technician} showContacts={job.bookingFee?.status === 'PAID'} compact />
 
       <SectionCard>
         <Text style={[styles.next, { color: colors.foreground }]}>{t.job.stages.diagnosisSoon}</Text>

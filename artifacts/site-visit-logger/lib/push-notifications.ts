@@ -5,24 +5,33 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import { apiRequest } from '@/lib/api';
+import { chatPush } from '@/lib/chat-push';
+import { isChatOpen } from '@/lib/open-chat';
 import { tr } from '@/i18n';
 
 /**
  * Phone push notifications. The backend mirrors every in-app notification
- * (new job requests, offers, agreements) to the Expo push tokens registered
- * here, so a technician hears about a request while the app is closed.
+ * (new job requests, offers, agreements) and every chat message to the Expo
+ * push tokens registered here, so people hear about them while the app is closed.
  */
 
 let registeredToken: string | null = null;
 
-// Show alerts while the app is open too; the in-app lists refresh on their own.
+// While the app is open: nothing for the chat on screen, and only the sound for
+// a request or a chat message, which the app announces with its own card.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async (notification) => {
+    const data = notification.request.content.data as Record<string, unknown> | undefined;
+    const jobId = typeof data?.jobId === 'string' ? data.jobId : null;
+    const onScreen = Boolean(jobId && isChatOpen({ id: jobId, jobId }));
+    const isMessage = chatPush(notification) !== null;
+    return {
+      shouldShowBanner: !onScreen && !isMessage && data?.type !== 'JOB_OFFER',
+      shouldShowList: !onScreen && !isMessage,
+      shouldPlaySound: !onScreen,
+      shouldSetBadge: false,
+    };
+  },
 });
 
 function expoProjectId(): string | undefined {

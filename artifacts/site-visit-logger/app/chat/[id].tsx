@@ -59,6 +59,7 @@ import { JobProgressStepper, ProgressToggle } from '@/components/chat/JobProgres
 import { useDisputes } from '@/context/DisputeContext';
 import { ReportDisputeModal } from '@/components/dispute/ReportDisputeModal';
 import { DisputeDetailsModal } from '@/components/dispute/DisputeDetailsModal';
+import { NextStepPrompt, type PromptChoice } from '@/components/chat/NextStepPrompt';
 import { OfferCard } from '@/components/chat/OfferCard';
 import { OfferSheet, ReasonSheet } from '@/components/chat/ChatSheets';
 import { RequestCard, buildRequestSummary } from '@/components/chat/RequestCard';
@@ -83,6 +84,7 @@ import { vibrate } from '@/lib/haptics';
 import { KeyboardSpace } from '@/components/ui/Keyboard';
 import { SwipeToReply } from '@/components/chat/SwipeToReply';
 import { setOpenChat } from '@/lib/open-chat';
+import { isRoomOver, offerForIds, offerState } from '@/lib/job-offers';
 
 type DialogButton = { text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void; afterClose?: boolean };
 
@@ -150,11 +152,13 @@ const INPUT_MIN_HEIGHT = 42;
 const promptedRatings = new Set<string>();
 const INPUT_MAX_HEIGHT = 120;
 
-function actionLabelFor(action: LifecycleAction, workStatus: string, text: ChatTexts): string {
-  const actionLabel: Record<Exclude<LifecycleAction['kind'], 'work-step'>, string> = {
+/** Answering an offer has its own three choices; every other step is one button. */
+type SingleStep = Exclude<LifecycleAction, { kind: 'respond-offer' }>;
+
+function actionLabelFor(action: SingleStep, workStatus: string, text: ChatTexts): string {
+  const actionLabel: Record<Exclude<SingleStep['kind'], 'work-step'>, string> = {
     'accept-request': text.acceptRequest,
     'make-offer': text.actionProposePrice,
-    'respond-offer': text.reviewOffer,
     'confirm-cooperation': text.confirmAndStart,
     'finish-job': text.markFinished,
     'confirm-completion': text.confirmDone,
@@ -195,7 +199,7 @@ export default function JobChatScreen() {
   const { getJob, proposeTechnicianToJob } = useFundi();
   const { threads, markThreadAsRead } = useChat();
   const { profile } = useProfile();
-  const { technicianOffers, acceptOffer: acceptTechnicianOffer, rejectOffer, refreshJobs, actingAsTechnician } = useWork();
+  const { technicianOffers, acceptOffer: acceptTechnicianOffer, offersLoaded, rejectOffer, refreshJobs, actingAsTechnician } = useWork();
   const { id: routeId, requestId, firstMessage, technicianId: technicianParam, proposalError, rate, fromCheckout } = useLocalSearchParams<{
     id?: string;
     /** Opens the rating sheet straight away (from a completed job elsewhere in the app). */
@@ -216,13 +220,17 @@ export default function JobChatScreen() {
   const chat = useChatRoom(routeId, jobHint);
   const { room } = chat;
   // A technician can also hire, so the side comes from this chat: the room's member list,
-  // then the negotiation, and only for a brand-new request from the current mode.
+  // then the negotiation or a request sent to them, and only otherwise from the current mode.
+  const requestOffer = useMemo(
+    () => offerForIds(technicianOffers, [routeId, requestId, room?.jobId]),
+    [technicianOffers, routeId, requestId, room?.jobId],
+  );
   const roomSide = room?.members.find((member) => member.userId === account?.id)?.role;
   const isTechnician = roomSide
     ? roomSide === 'TECHNICIAN'
     : routeThread
       ? routeThread.otherParticipantRole === 'client'
-      : actingAsTechnician;
+      : Boolean(requestOffer) || actingAsTechnician;
   const viewerSide = isTechnician ? 'TECHNICIAN' : 'CUSTOMER';
   const roomSettled = chat.resolution === 'found' || chat.resolution === 'not-found';
   // Once known, the job stays fixed for this screen so later data never swaps the chat underneath.
@@ -247,31 +255,35 @@ export default function JobChatScreen() {
   );
 
   // A technician opening a request that was routed to them but not answered yet.
-  const incomingOffer = useMemo(() => {
-    if (!isTechnician || room) return undefined;
-    const keys = [routeId, requestId].filter(Boolean);
-    return technicianOffers.find(
-      (offer) =>
-        offer.status === 'OFFERED' &&
-        (keys.includes(offer.job.id) || keys.includes(offer.id)) &&
-        (!offer.expiresAt || new Date(offer.expiresAt).getTime() > Date.now()),
-    );
-  }, [isTechnician, room, technicianOffers, routeId, requestId]);
+  // They may have left this job before: the closed room is history above the new request.
+  const roomIsLive = Boolean(room && !isRoomOver(room));
+  const offerSecondsLeft = useSecondsLeft(requestOffer?.status === 'OFFERED' ? requestOffer.expiresAt : undefined);
+  const requestState = isTechnician && !roomIsLive && requestOffer ? offerState(requestOffer) : undefined;
+  const incomingOffer = requestState === 'waiting' ? requestOffer : undefined;
 
   // After accepting, the request stays on screen in the same layout until the chat room loads.
   const [acceptedOffer, setAcceptedOffer] = useState<TechnicianOfferItem | null>(null);
   const [acceptingOffer, setAcceptingOffer] = useState(false);
   const [decliningOffer, setDecliningOffer] = useState(false);
-  const pendingOffer: TechnicianOfferItem | undefined = room ? undefined : incomingOffer ?? acceptedOffer ?? undefined;
-  const offerSecondsLeft = useSecondsLeft(incomingOffer?.expiresAt);
-  const offerExpired = Boolean(incomingOffer) && !acceptedOffer && offerSecondsLeft === 0;
+  const pendingOffer: TechnicianOfferItem | undefined = roomIsLive ? undefined : incomingOffer ?? acceptedOffer ?? undefined;
+  // The chat opened: leaving the job later must not bring the accepted request back.
   useEffect(() => {
-    if (offerExpired) void refreshJobs();
-  }, [offerExpired, refreshJobs]);
+    if (roomIsLive) setAcceptedOffer(null);
+  }, [roomIsLive]);
+  /** The request can no longer be answered; sent again, it opens here in its place. */
+  const closedRequest =
+    !room && !pendingOffer && !acceptingOffer &&
+    (requestState === 'expired' || requestState === 'cancelled' || requestState === 'declined')
+      ? requestState
+      : undefined;
+  const requestLapsed = requestState === 'expired' && requestOffer?.status === 'OFFERED';
+  useEffect(() => {
+    if (requestLapsed) void refreshJobs();
+  }, [requestLapsed, refreshJobs]);
 
   const workspace = useJobWorkspace({
     // Unassigned technicians cannot read the job yet; the offer carries the request instead.
-    jobId: roomSettled && !pendingOffer ? jobId : undefined,
+    jobId: roomSettled && !pendingOffer && !closedRequest ? jobId : undefined,
     conversationId: routeThread?.id,
     roomId: room?.id,
     active: true,
@@ -337,17 +349,15 @@ export default function JobChatScreen() {
     const countdown = formatCountdown(offerSecondsLeft);
     return {
       ...derived,
-      action: acceptedOffer || offerExpired ? null : ({ kind: 'accept-request' } as const),
+      action: acceptedOffer ? null : ({ kind: 'accept-request' } as const),
       cancellation: 'none' as const,
       headline: acceptedOffer
         ? t.chat.requestAcceptedOpening
-        : offerExpired
-          ? t.chat.requestExpired
-          : countdown
-            ? t.chat.newRequestAcceptWithin(countdown)
-            : t.chat.newRequestAccept,
+        : countdown
+          ? t.chat.newRequestAcceptWithin(countdown)
+          : t.chat.newRequestAccept,
     };
-  }, [isTechnician, job, liveRoom, conversation, pendingOffer, acceptedOffer, offerExpired, offerSecondsLeft, t]);
+  }, [isTechnician, job, liveRoom, conversation, pendingOffer, acceptedOffer, offerSecondsLeft, t]);
 
   const localJob = jobId ? getJob(jobId) : undefined;
   const cachedFeePaid = localJob?.bookingFee?.status === 'PAID';
@@ -361,7 +371,7 @@ export default function JobChatScreen() {
   const feeBlocksClient = !isTechnician && feeStatus !== 'PAID';
 
   // After a pull-out the old room's "closed" notice no longer applies: the request is moving on.
-  const lockReason = releasedFromRoom ? null : roomLockReason(room, isTechnician, t.chat);
+  const lockReason = releasedFromRoom || pendingOffer ? null : roomLockReason(room, isTechnician, t.chat);
   const canMessage = Boolean(room && chat.canWrite && !feeBlocksClient);
   const canNegotiate = lifecycle.canNegotiate && !feeBlocksClient;
   const remainingOffers = offersRemaining(conversation, viewerSide);
@@ -371,7 +381,6 @@ export default function JobChatScreen() {
   const [autoRouting, setAutoRouting] = useState(false);
   const [offerSheet, setOfferSheet] = useState<{ mode: 'offer' | 'counter'; reference?: PriceOfferItem } | null>(null);
   const [reasonFlow, setReasonFlow] = useState<{ flow: ReasonFlow; offer?: PriceOfferItem } | null>(null);
-  const listRef = useRef<FlatList<TimelineItem>>(null);
   const [dialog, setDialog] = useState<DialogRequest | null>(null);
   const { getDisputeForJob } = useDisputes();
   const chatDispute = jobId ? getDisputeForJob(jobId) : undefined;
@@ -715,7 +724,7 @@ export default function JobChatScreen() {
     );
   };
 
-  const runLifecycleAction = (action: LifecycleAction) => {
+  const runLifecycleAction = (action: SingleStep) => {
     switch (action.kind) {
       case 'accept-request':
         if (pendingOffer) {
@@ -726,9 +735,6 @@ export default function JobChatScreen() {
         return;
       case 'make-offer':
         openOfferComposer();
-        return;
-      case 'respond-offer':
-        listRef.current?.scrollToOffset({ offset: 0, animated: true });
         return;
       case 'confirm-cooperation':
         showDialog(
@@ -931,7 +937,20 @@ export default function JobChatScreen() {
   // ── Loading / not found ─────────────────────────────────────────────────
   const hasAnything = Boolean(room || conversation || job || pendingOffer);
   const stillLoading =
-    chat.resolution === 'resolving' || (roomSettled && !room && workspace.isLoading && Boolean(jobId));
+    chat.resolution === 'resolving' ||
+    ((isTechnician || account?.role === 'TECHNICIAN') && !offersLoaded) ||
+    (roomSettled && !room && workspace.isLoading && Boolean(jobId));
+  const closedRequestView = closedRequest && requestOffer
+    ? {
+        expired: {
+          icon: 'time-outline' as const,
+          title: t.chat.requestExpiredTitle,
+          text: t.chat.requestExpiredText(requestOffer.customer?.fullName?.trim() || t.chat.theClient, requestOffer.job.service),
+        },
+        cancelled: { icon: 'close-circle-outline' as const, title: t.chat.requestCancelledTitle, text: t.chat.requestCancelledText },
+        declined: { icon: 'close-circle-outline' as const, title: t.chat.requestDeclinedTitle, text: t.chat.requestDeclinedText },
+      }[closedRequest]
+    : null;
   if (!hasAnything) {
     return (
       <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -939,7 +958,14 @@ export default function JobChatScreen() {
           <BackButton onPress={goBack} />
           <Text style={[styles.headerName, { color: colors.foreground, marginLeft: 10 }]}>{t.chat.chat}</Text>
         </View>
-        {stillLoading ? (
+        {closedRequestView && chat.resolution !== 'resolving' ? (
+          <View style={styles.centerState} testID={`chat-request-${closedRequest}`}>
+            <Ionicons name={closedRequestView.icon} size={40} color={colors.mutedForeground} />
+            <Text style={[styles.centerTitle, { color: colors.foreground }]}>{closedRequestView.title}</Text>
+            <Text style={[styles.centerText, { color: colors.mutedForeground }]}>{closedRequestView.text}</Text>
+            <Button label={t.chat.backToChats} size="small" onPress={goToList} style={{ marginTop: 14 }} />
+          </View>
+        ) : stillLoading ? (
           <SkeletonChat label={t.chat.openingConversation} testID="chat-loading" />
         ) : (
         <View style={styles.centerState}>
@@ -1008,17 +1034,11 @@ export default function JobChatScreen() {
           offer={offer}
           isMine={isMine}
           senderName={nameForSide(offer.senderRole)}
-          canRespond={offer.status === 'PENDING' && !isMine && canNegotiate}
-          canCounter={remainingOffers > 0}
-          busy={workspace.busy}
           countered={Boolean(
             conversation?.messages.some(
               (other) => other.type === 'PRICE_OFFER' && other.id !== message.id && other.createdAt > message.createdAt,
             ),
           )}
-          onAccept={() => acceptOffer(offer)}
-          onCounter={() => setOfferSheet({ mode: 'counter', reference: offer })}
-          onDecline={() => denyOffer(offer)}
           time={formatTime(message.createdAt, locale)}
           receipt={isMine ? (offersSeenAt >= Date.parse(message.createdAt) ? 'seen' : 'sent') : undefined}
         />
@@ -1314,16 +1334,6 @@ export default function JobChatScreen() {
         ? feeStatus === 'checking' ? t.chat.placeholderChecking : t.chat.placeholderPayToChat
         : t.chat.message;
 
-  const actionLabel = lifecycle.action ? actionLabelFor(lifecycle.action, lifecycle.workStatus, t.chat) : null;
-  const actionBusy =
-    lifecycle.action?.kind === 'accept-request'
-      ? workspace.busy === 'accept-request' || acceptingOffer
-      : lifecycle.action?.kind === 'confirm-cooperation'
-        ? workspace.busy === 'confirm'
-        : lifecycle.action?.kind === 'work-step'
-          ? workspace.busy === `work-${lifecycle.action.next}`
-          : workspace.busy === 'complete';
-  // Clients must pay before acting on the negotiation.
   // Once the technician sets off, the header says where the work stands.
   const liveWorkStatus = lifecycle.isTerminal
     ? null
@@ -1333,7 +1343,77 @@ export default function JobChatScreen() {
         IN_PROGRESS: t.chat.inProgress,
         ON_HOLD: t.chat.onHold,
       } as Partial<Record<string, string>>)[lifecycle.workStatus] ?? null;
-  const stepperActionAllowed = !(feeBlocksClient && lifecycle.action && lifecycle.action.kind !== 'confirm-completion');
+
+  // ── The viewer's next step, asked under the latest message ──────────────
+  const nextStep = (): { text: string; choices: PromptChoice[] } | null => {
+    const { action } = lifecycle;
+    // A new request is answered in the bar at the bottom.
+    if (!action || pendingOffer) return null;
+    // Clients must pay before acting on the negotiation.
+    if (feeBlocksClient && action.kind !== 'confirm-completion') return null;
+    if (action.kind === 'respond-offer') {
+      if (!canNegotiate) return null;
+      const { offer } = action;
+      return {
+        text: t.chat.offerPrompt(nameForSide(offer.senderRole), `${offer.currency} ${offer.amount.toLocaleString()}`),
+        choices: [
+          {
+            label: t.chat.accept,
+            onPress: () => acceptOffer(offer),
+            loading: workspace.busy === 'accept-offer',
+            testID: `offer-accept-${offer.id}`,
+          },
+          ...(remainingOffers > 0
+            ? [
+                {
+                  label: t.chat.counter,
+                  onPress: () => setOfferSheet({ mode: 'counter' as const, reference: offer }),
+                  variant: 'outline' as const,
+                  testID: `offer-counter-${offer.id}`,
+                },
+              ]
+            : []),
+          {
+            label: t.chat.deny,
+            onPress: () => denyOffer(offer),
+            variant: 'danger',
+            loading: workspace.busy === 'decline-offer',
+            testID: `offer-deny-${offer.id}`,
+          },
+        ],
+      };
+    }
+    const busyKey = {
+      'accept-request': 'accept-request',
+      'make-offer': 'send-offer',
+      'confirm-cooperation': 'confirm',
+      'work-step': action.kind === 'work-step' ? `work-${action.next}` : '',
+      'finish-job': 'complete',
+      'confirm-completion': 'complete',
+    }[action.kind];
+    return {
+      text: lifecycle.headline,
+      choices: [
+        {
+          label: actionLabelFor(action, lifecycle.workStatus, t.chat),
+          onPress: () => runLifecycleAction(action),
+          loading: workspace.busy === busyKey,
+          testID: 'chat-next-step-action',
+        },
+        ...(lifecycle.canHold
+          ? [
+              {
+                label: t.chat.putOnHold,
+                onPress: () => setReasonFlow({ flow: 'hold' }),
+                variant: 'outline' as const,
+                testID: 'chat-next-step-hold',
+              },
+            ]
+          : []),
+      ],
+    };
+  };
+  const prompt = nextStep();
 
   return (
     <KeyboardSpace style={{ backgroundColor: colors.background }}>
@@ -1440,11 +1520,6 @@ export default function JobChatScreen() {
       <JobProgressStepper
         lifecycle={lifecycle}
         expanded={progressOpen}
-        actionLabel={stepperActionAllowed ? actionLabel : null}
-        onAction={lifecycle.action ? () => runLifecycleAction(lifecycle.action!) : undefined}
-        actionBusy={actionBusy}
-        secondaryLabel={lifecycle.canHold ? t.chat.putOnHold : null}
-        onSecondary={() => setReasonFlow({ flow: 'hold' })}
       />
 
       {/* Connection / sync state */}
@@ -1489,11 +1564,21 @@ export default function JobChatScreen() {
       ) : null}
 
       <FlatList
-        ref={listRef}
         inverted
         data={timeline}
         keyExtractor={(item) => item.key}
         renderItem={renderItem}
+        // Inverted: the header sits under the newest message.
+        ListHeaderComponent={
+          prompt ? (
+            <NextStepPrompt
+              text={prompt.text}
+              choices={prompt.choices}
+              busy={Boolean(workspace.busy)}
+              completionDueAt={lifecycle.completionDueAt}
+            />
+          ) : undefined
+        }
         ListFooterComponent={listStart}
         contentContainerStyle={styles.messageList}
         onEndReached={() => void chat.loadOlder()}
@@ -1556,7 +1641,7 @@ export default function JobChatScreen() {
           bottomInset={insets.bottom}
           onRate={(initialScore) => setRatingSheet({ initialScore })}
         />
-      ) : pendingOffer && !acceptedOffer && !offerExpired ? (
+      ) : pendingOffer && !acceptedOffer ? (
         <View
           style={[
             styles.answerBar,

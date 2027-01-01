@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, View } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -13,10 +13,11 @@ import {
   Inter_700Bold,
   useFonts,
 } from '@expo-google-fonts/inter';
-import { Stack } from 'expo-router';
+import { Stack, useRouter, type Href } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { loadPickerRecovery, type PickerNote } from '@/lib/picker-recovery';
 import { usePushNotifications } from '@/lib/push-notifications';
 import { FundiProvider } from '@/context/FundiContext';
 import { ProfileProvider } from '@/context/ProfileContext';
@@ -108,8 +109,21 @@ function RootLayoutNav() {
     if (isHydrated) SplashScreen.hideAsync();
   }, [isHydrated]);
 
+  // Android may have closed the app behind the camera or a picker: go back to that screen.
+  const router = useRouter();
+  const [recovery, setRecovery] = useState<{ note: PickerNote | null } | null>(null);
+  const accountId = account?.id;
+  useEffect(() => {
+    if (!isHydrated || recovery) return;
+    void loadPickerRecovery(accountId).then((note) => setRecovery({ note }));
+  }, [isHydrated, recovery, accountId]);
+  useEffect(() => {
+    const note = recovery?.note;
+    if (note) router.navigate({ pathname: note.pathname, params: note.params } as Href);
+  }, [recovery, router]);
+
   // Nothing is routed until we know whether there is a session to restore.
-  if (!isHydrated) return <StartupLoader />;
+  if (!isHydrated || !recovery) return <StartupLoader />;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>

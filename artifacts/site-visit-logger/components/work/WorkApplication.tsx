@@ -30,7 +30,10 @@ import { fetchJobPhoneStatus, requestJobPhoneVerification, verifyJobPhone } from
 import { BusinessTypeChoice, CompanyFields } from '@/components/work/CompanyFields';
 import { LocationPicker } from '@/components/ui/LocationPicker';
 import { useMediaSourceDialog } from '@/components/ui/MediaSourceDialog';
-import { pickMedia, type MediaSource } from '@/lib/media-source';
+import { launchPhotoPicker, pickMedia, type MediaSource } from '@/lib/media-source';
+import { pickRecoverably, recoverPickedFiles, takePickerRecovery, type PickerSlot } from '@/lib/picker-recovery';
+import { useMounted } from '@/hooks/useMounted';
+import { usePathname } from 'expo-router';
 import {
   companyIssues,
   draftFromCompany,
@@ -88,7 +91,7 @@ async function readBrowserFileMetadata(file: FileData): Promise<FileData> {
 async function capture(): Promise<FileData | null> {
   const permission = await ImagePicker.requestCameraPermissionsAsync();
   if (!permission.granted) throw new Error(tr().work.allowCameraForPhoto);
-  const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.78 });
+  const result = await launchPhotoPicker('camera', { mediaTypes: ['images'], quality: 0.78 });
   if (result.canceled || !result.assets[0]?.uri) return null;
   const asset = result.assets[0];
   if (asset.type && asset.type !== 'image' && asset.type !== 'livePhoto') {
@@ -464,29 +467,77 @@ function ApplicationForm({ accountId, draft, onScrollTop }: ApplicationFormProps
   }
 
   const fileSource = useMediaSourceDialog();
+  const pathname = usePathname();
+  const mounted = useMounted();
   function chooseSource(
     onChosen: (file: FileData) => void,
     setSourceError: (message: string) => void,
+    slot: PickerSlot,
     imagesOnly = false,
   ) {
-    const select = async (source: MediaSource) => {
+    const select = (source: MediaSource) => {
       setSourceError('');
-      try {
-        const file = source === 'camera' ? await capture() : await pickFromSource(source, imagesOnly);
-        if (!file) return;
-        const validationError = getFileError(file, !imagesOnly);
-        if (validationError) {
-          setSourceError(validationError);
-          return;
-        }
-        onChosen(await keepApplicationFile(accountId, file));
-        setSourceError('');
-      } catch (err) {
-        setSourceError(err instanceof Error ? err.message : t.work.openFileFailed);
-      }
+      // The draft is what brings the form back if Android closes the app meanwhile.
+      saveNow();
+      return addFile(onChosen, setSourceError, imagesOnly, () =>
+        pickRecoverably(
+          { accountId, slot, source, pathname, params: {} },
+          () => mounted.current,
+          async () => {
+            const file = source === 'camera' ? await capture() : await pickFromSource(source, imagesOnly);
+            return file ? [file] : [];
+          },
+        ),
+      );
     };
     fileSource.choose(imagesOnly ? t.work.addAPhoto : t.work.addADocument, (source) => void select(source));
   }
+
+  async function addFile(
+    onChosen: (file: FileData) => void,
+    setSourceError: (message: string) => void,
+    imagesOnly: boolean,
+    getFiles: () => Promise<FileData[]>,
+  ) {
+    try {
+      const [file] = await getFiles();
+      if (!file) return;
+      const validationError = getFileError(file, !imagesOnly);
+      if (validationError) {
+        setSourceError(validationError);
+        return;
+      }
+      onChosen(await keepApplicationFile(accountId, file));
+      setSourceError('');
+    } catch (err) {
+      setSourceError(err instanceof Error ? err.message : t.work.openFileFailed);
+    }
+  }
+
+  // The app was closed behind the picker: add the file chosen then.
+  useEffect(() => {
+    const note = takePickerRecovery(['application-picture', 'application-id', 'application-certificate']);
+    if (!note) return;
+    const [onChosen, setSourceError, imagesOnly] =
+      note.slot === 'application-picture'
+        ? ([setProfilePicture, setProfilePictureSelectionError, true] as const)
+        : note.slot === 'application-id'
+          ? ([setIdPhoto, setIdPhotoSelectionError, false] as const)
+          : ([
+              (file: FileData) => {
+                edited.current = true;
+                fillCertificates((current) => [...current, file]);
+              },
+              setCertificateSelectionError,
+              false,
+            ] as const);
+    void addFile(onChosen, setSourceError, imagesOnly, async () => {
+      const files = await recoverPickedFiles(note);
+      if (!files.length) setSourceError(t.common.pickerRestarted);
+      return files;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ── Trades Helpers ────────────────────────────────────────────────────────
   const addServiceExperience = () => {
@@ -840,6 +891,7 @@ function ApplicationForm({ accountId, draft, onScrollTop }: ApplicationFormProps
                   chooseSource(
                     (file) => setProfilePicture(file),
                     setProfilePictureSelectionError,
+                    'application-picture',
                     true,
                   )
                 }
@@ -861,6 +913,7 @@ function ApplicationForm({ accountId, draft, onScrollTop }: ApplicationFormProps
                     chooseSource(
                       (file) => setProfilePicture(file),
                       setProfilePictureSelectionError,
+                      'application-picture',
                       true,
                     )
                   }
@@ -1541,7 +1594,7 @@ function ApplicationForm({ accountId, draft, onScrollTop }: ApplicationFormProps
               <Pressable
                 accessibilityRole="button"
                 onPress={() =>
-                  chooseSource((file) => setIdPhoto(file), setIdPhotoSelectionError, false)
+                  chooseSource((file) => setIdPhoto(file), setIdPhotoSelectionError, 'application-id', false)
                 }
                 style={({ pressed }) => [
                   styles.uploadDropzone,
@@ -1620,6 +1673,7 @@ function ApplicationForm({ accountId, draft, onScrollTop }: ApplicationFormProps
                   chooseSource(
                     (file) => setCertificates([...certificates, file]),
                     setCertificateSelectionError,
+                    'application-certificate',
                     false,
                   )
                 }

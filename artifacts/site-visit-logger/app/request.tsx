@@ -33,8 +33,10 @@ import {
   MAX_VIDEO_SIZE_LABEL,
 } from '@/constants/uploads';
 import { normalizeLocationSelection, canOpenMapNavigation, openMapNavigation } from '@/lib/location';
-import { CameraPermissionError, pickMedia, type MediaSource } from '@/lib/media-source';
-import { persistRequestMedia } from '@/lib/requestMedia';
+import { CameraPermissionError, filesFromAssets, launchPhotoPicker, pickMedia, type MediaSource, type PickedFile } from '@/lib/media-source';
+import { pickRecoverably, recoverPickedFiles, takePickerRecovery, type PickerSlot } from '@/lib/picker-recovery';
+import { useMounted } from '@/hooks/useMounted';
+import { keptRequestMedia, persistRequestMedia } from '@/lib/requestMedia';
 import { LocationPicker, type LocationSelection } from '@/components/ui/LocationPicker';
 import { useLanguage } from '@/context/LanguageContext';
 import { tr } from '@/i18n';
@@ -90,6 +92,21 @@ type FileData = {
   mimeType?: string;
 };
 
+/** What the form holds, put back when Android closed the app behind a picker. */
+type SavedForm = {
+  step: number;
+  service: string;
+  categoryId?: string;
+  contactName: string;
+  contactPhone: string;
+  problem: string;
+  location: LocationSelection;
+  photos: FileData[];
+  video: FileData | null;
+  videoSeconds?: number;
+  requestId?: string;
+};
+
 export default function RequestScreen() {
   const colors = useColors();
   const { t } = useLanguage();
@@ -116,12 +133,22 @@ export default function RequestScreen() {
   const { categories } = useCategories();
   const activeCategories = categories.length > 0 ? categories : SERVICES;
 
+  // Opened from a service card, the service is already chosen. The picker is only for
+  // requests that name none: "Emergency Service", or a general request.
+  const needsServicePicker =
+    !categoryIdParam && (isEmergency || !activeCategories.some((item) => item.label === serviceParam));
+  const problemStep = needsServicePicker ? 2 : 1;
+
+  const [recovery] = useState(() => takePickerRecovery(['request-photo', 'request-video']));
+  const saved = recovery?.form as SavedForm | undefined;
+  const mounted = useMounted();
+
   const [service, setService] = useState(
-    isEmergency
+    saved?.service ?? (isEmergency
       ? (serviceParam || 'Emergency Service')
-      : (serviceParam || SERVICES[0]?.label || 'General Maintenance')
+      : (serviceParam || SERVICES[0]?.label || 'General Maintenance'))
   );
-  const [categoryId, setCategoryId] = useState<string | undefined>(categoryIdParam);
+  const [categoryId, setCategoryId] = useState<string | undefined>(saved?.categoryId ?? categoryIdParam);
   const { addRequest } = useFundi();
   const { account } = useAuth();
   const { profile, savedPlaces, preferences } = useProfile();
@@ -130,25 +157,25 @@ export default function RequestScreen() {
   // Emergency contact info auto-fill
   const defaultContactName = profile?.name || account?.name || '';
   const defaultContactPhone = profile?.phone || account?.phone || '';
-  const [contactName, setContactName] = useState(defaultContactName);
-  const [contactPhone, setContactPhone] = useState(defaultContactPhone);
+  const [contactName, setContactName] = useState(saved?.contactName ?? defaultContactName);
+  const [contactPhone, setContactPhone] = useState(saved?.contactPhone ?? defaultContactPhone);
 
   useEffect(() => {
     if (defaultContactName && !contactName) setContactName(defaultContactName);
     if (defaultContactPhone && !contactPhone) setContactPhone(defaultContactPhone);
   }, [defaultContactName, defaultContactPhone]);
 
-  const [step, setStep] = useState(1);
-  const [problem, setProblem] = useState('');
+  const [step, setStep] = useState(saved?.step ?? 1);
+  const [problem, setProblem] = useState(saved?.problem ?? '');
   
-  const [photos, setPhotos] = useState<FileData[]>([]);
+  const [photos, setPhotos] = useState<FileData[]>(saved?.photos ?? []);
   const [photoError, setPhotoError] = useState('');
-  const [video, setVideo] = useState<FileData | null>(null);
+  const [video, setVideo] = useState<FileData | null>(saved?.video ?? null);
   const [videoError, setVideoError] = useState('');
-  const [videoSeconds, setVideoSeconds] = useState<number>();
+  const [videoSeconds, setVideoSeconds] = useState<number | undefined>(saved?.videoSeconds);
   const [isPickingVideo, setIsPickingVideo] = useState(false);
 
-  const [locationSelection, setLocationSelection] = useState<LocationSelection>({
+  const [locationSelection, setLocationSelection] = useState<LocationSelection>(saved?.location ?? {
     address: defaultPlace?.address ?? '',
     latitude: defaultPlace?.latitude ?? null,
     longitude: defaultPlace?.longitude ?? null,
@@ -159,6 +186,7 @@ export default function RequestScreen() {
   const [problemError, setProblemError] = useState('');
   const [addressError, setAddressError] = useState('');
   const [error, setError] = useState('');
+  const [restarted, setRestarted] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [photoSourceDialog, setPhotoSourceDialog] = useState<DialogRequest | null>(null);
 
@@ -220,6 +248,47 @@ export default function RequestScreen() {
     return () => subscription.remove();
   });
 
+  /** Opens a picker; the form is noted first, in case Android closes the app meanwhile. */
+  const pickKeepingForm = (
+    slot: PickerSlot,
+    source: MediaSource,
+    media: Pick<SavedForm, 'photos' | 'video'>,
+    pick: () => Promise<PickedFile[]>,
+  ) => {
+    const form: SavedForm = {
+      step, service, categoryId, contactName, contactPhone, problem, location: locationSelection, videoSeconds,
+      requestId: draftIdRef.current,
+      ...media,
+    };
+    const params = Object.fromEntries(
+      Object.entries({ service: serviceParam, categoryId: categoryIdParam, emergency: emergencyParam }).filter(
+        (entry): entry is [string, string] => Boolean(entry[1]),
+      ),
+    );
+    return pickRecoverably(
+      { accountId: account?.id ?? '', slot, source, pathname: '/request', params, form },
+      () => mounted.current,
+      pick,
+    );
+  };
+
+  // Add what was picked just before the app was closed.
+  useEffect(() => {
+    if (!recovery) return;
+    void (async () => {
+      // The picker's folder can be emptied at any time.
+      const kept = new Set(await keptRequestMedia([...photos, video].map((file) => file?.uri)));
+      const keptPhotos = photos.filter((photo) => kept.has(photo.uri));
+      setPhotos(keptPhotos);
+      if (video && !kept.has(video.uri)) setVideo(null);
+      const files = await recoverPickedFiles(recovery);
+      if (!files.length) setRestarted(true);
+      else if (recovery.slot === 'request-video') await handleAddVideo(recovery.source, setVideo, setVideoError, async () => files);
+      else await handleAddPhoto(recovery.source, keptPhotos, setPhotos, setPhotoError, async () => files);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /**
    * Adds photos from the camera, the gallery or the files app.
    */
@@ -228,15 +297,21 @@ export default function RequestScreen() {
     currentPhotos: FileData[],
     setPhotoList: React.Dispatch<React.SetStateAction<FileData[]>>,
     setErr: (msg: string) => void,
+    recoveredFiles?: () => Promise<PickedFile[]>,
   ) => {
     setErr('');
+    setRestarted(false);
     const room = MAX_PHOTOS - currentPhotos.length;
     if (room <= 0) {
       setErr(tx.maxPhotos(MAX_PHOTOS));
       return;
     }
     try {
-      const picked = await pickMedia(source, { multiple: true, selectionLimit: room });
+      const picked = recoveredFiles
+        ? await recoveredFiles()
+        : await pickKeepingForm('request-photo', source, { photos: currentPhotos, video: editing ? draftVideo : video }, () =>
+            pickMedia(source, { multiple: true, selectionLimit: room }),
+          );
       if (picked.length === 0) return;
 
       const newPhotos: FileData[] = [];
@@ -292,39 +367,40 @@ export default function RequestScreen() {
     source: MediaSource,
     setVid: React.Dispatch<React.SetStateAction<FileData | null>>,
     setVidErr: (msg: string) => void,
+    recoveredFiles?: () => Promise<PickedFile[]>,
   ) => {
     setVidErr('');
-    try {
-      let asset: { uri: string; fileName?: string | null; fileSize?: number | null; mimeType?: string | null; duration?: number | null } | undefined;
+    setRestarted(false);
+    const openPicker = async (): Promise<PickedFile[]> => {
       if (source === 'files') {
         const result = await DocumentPicker.getDocumentAsync({
           type: ['video/mp4', 'video/quicktime', 'video/x-m4v'],
           multiple: false,
           copyToCacheDirectory: true,
         });
-        const file = result.canceled ? undefined : result.assets[0];
-        asset = file && { uri: file.uri, fileName: file.name, fileSize: file.size, mimeType: file.mimeType };
-      } else {
-        if (source === 'camera' && Platform.OS !== 'web') {
-          const permission = await ImagePicker.requestCameraPermissionsAsync();
-          if (!permission.granted) {
-            setVidErr(tx.cameraPermissionVideo);
-            return;
-          }
-        }
-        // The gallery needs no permission (see pickMedia). Recording stops at the limit.
-        const result =
-          source === 'camera'
-            ? await ImagePicker.launchCameraAsync({
-                mediaTypes: ['videos'],
-                videoMaxDuration: MAX_VIDEO_SECONDS,
-                videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
-              })
-            : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['videos'], quality: 1 });
-        asset = result.canceled ? undefined : result.assets[0];
+        return result.canceled ? [] : result.assets.map(({ uri, name, size, mimeType }) => ({ uri, name, size, mimeType }));
       }
+      if (source === 'camera' && Platform.OS !== 'web') {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) throw new CameraPermissionError('camera');
+      }
+      // The gallery needs no permission (see pickMedia). Recording stops at the limit.
+      const result =
+        source === 'camera'
+          ? await launchPhotoPicker('camera', {
+              mediaTypes: ['videos'],
+              videoMaxDuration: MAX_VIDEO_SECONDS,
+              videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
+            })
+          : await launchPhotoPicker('library', { mediaTypes: ['videos'], quality: 1 });
+      return result.canceled ? [] : filesFromAssets(result.assets);
+    };
+    try {
+      const [asset] = recoveredFiles
+        ? await recoveredFiles()
+        : await pickKeepingForm('request-video', source, { photos: editing ? draftPhotos : photos, video: null }, openPicker);
       if (!asset?.uri) return;
-      const mimeType = inferUploadMimeType(asset.fileName ?? asset.uri, asset.mimeType);
+      const mimeType = inferUploadMimeType(asset.name ?? asset.uri, asset.mimeType);
       if (!mimeType) {
         setVidErr(tx.videoTypeUnknown);
         return;
@@ -333,11 +409,11 @@ export default function RequestScreen() {
         setVidErr(tx.videoTypeNotAllowed);
         return;
       }
-      if (asset.fileSize && asset.fileSize > MAX_VIDEO_SIZE_BYTES) {
+      if (asset.size && asset.size > MAX_VIDEO_SIZE_BYTES) {
         setVidErr(tx.videoTooLarge(MAX_VIDEO_SIZE_LABEL));
         return;
       }
-      const seconds = asset.duration ? asset.duration / 1000 : await readWebVideoSeconds(asset.uri);
+      const seconds = asset.durationMs ? asset.durationMs / 1000 : await readWebVideoSeconds(asset.uri);
       // Half a second of slack: pickers round, and a 120 s clip can report 120.02.
       if (seconds && seconds > MAX_VIDEO_SECONDS + 0.5) {
         setVidErr(tx.videoTooLong(MAX_VIDEO_MINUTES));
@@ -345,13 +421,17 @@ export default function RequestScreen() {
       }
       setVid({
         uri: asset.uri,
-        name: asset.fileName ?? undefined,
-        size: asset.fileSize ?? undefined,
+        name: asset.name,
+        size: asset.size,
         mimeType,
       });
       setVideoSeconds(seconds);
       await vibrate();
     } catch (error) {
+      if (error instanceof CameraPermissionError) {
+        setVidErr(tx.cameraPermissionVideo);
+        return;
+      }
       console.warn('Could not add a video:', error);
       setVidErr(tx.videoOpenFailed);
     }
@@ -405,7 +485,7 @@ export default function RequestScreen() {
   // A second tap while the first is still saving must not create a second request.
   const submittingRef = useRef(false);
   /** The request this screen already created; sending again updates it instead of adding one. */
-  const draftIdRef = useRef<string | undefined>(undefined);
+  const draftIdRef = useRef<string | undefined>(saved?.requestId);
   const submit = async () => {
     if (submittingRef.current) return;
     if (!checkDetails()) {
@@ -495,7 +575,12 @@ export default function RequestScreen() {
 
   const saveEditor = () => {
     if (editing === 'service') {
-      setService(draftService);
+      if (draftService !== service) {
+        setService(draftService);
+        // The id decides which trade gets the request, so it must follow the name.
+        setCategoryId(activeCategories.find((item) => item.label === draftService)?.id);
+        setServiceError('');
+      }
     } else if (editing === 'problem') {
       const issue = problemIssue(draftProblem);
       if (issue) return setDraftError(issue);
@@ -616,11 +701,12 @@ export default function RequestScreen() {
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
       >
+        {restarted ? <Notice tone="warning" icon="refresh-outline" text={t.common.pickerRestarted} /> : null}
         {step === 1 && (
           <View style={styles.stepStack}>
             <PageHeading
-              eyebrow={isEmergency ? tx.emergencyEyebrow : service}
-              title={isEmergency ? tx.urgentTitle : tx.requestTitle}
+              eyebrow={isEmergency ? tx.emergencyEyebrow : tx.requestTitle}
+              title={isEmergency ? tx.urgentTitle : service}
               subtitle={
                 isEmergency
                   ? tx.urgentSubtitle
@@ -628,62 +714,69 @@ export default function RequestScreen() {
               }
             />
 
-            {/* Step 1 Card: Service Type */}
-            <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
-              <View style={styles.sectionCardHead}>
-                <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
-                  <Text style={styles.stepCircleText}>1</Text>
+            {/* Service, only when the request was opened without one */}
+            {needsServicePicker ? (
+              <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
+                <View style={styles.sectionCardHead}>
+                  <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
+                    <Text style={styles.stepCircleText}>1</Text>
+                  </View>
+                  <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
+                    {tx.serviceType} <Text style={{ color: colors.destructive }}>*</Text>
+                  </Text>
                 </View>
-                <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
-                  {tx.serviceType} <Text style={{ color: colors.destructive }}>*</Text>
-                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.serviceScroll}
+                >
+                  {activeCategories.map((s) => {
+                    const selected = service === s.label;
+                    return (
+                      <Pressable
+                        key={s.id || s.slug || s.label}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: selected }}
+                        onPress={() => {
+                          setService(s.label);
+                          setCategoryId(s.id);
+                          setServiceError('');
+                        }}
+                        style={({ pressed }) => [
+                          styles.requestChip,
+                          {
+                            backgroundColor: selected ? accentColor : chipBg,
+                            borderColor: selected ? accentColor : chipBorder,
+                            opacity: pressed ? 0.8 : 1,
+                          },
+                        ]}
+                      >
+                        <Feather
+                          name={selected ? 'check-circle' : 'circle'}
+                          size={14}
+                          color={selected ? colors.primaryForeground : colors.mutedForeground}
+                        />
+                        <Text style={[styles.requestChipText, { color: selected ? colors.primaryForeground : colors.foreground }]}>
+                          {s.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+                {serviceError ? (
+                  <Text style={[styles.serviceError, { color: colors.destructive }]} testID="request-service-error">
+                    {serviceError}
+                  </Text>
+                ) : null}
               </View>
-              <View style={styles.chipWrap}>
-                {activeCategories.map((s) => {
-                  const selected = service === s.label;
-                  return (
-                    <Pressable
-                      key={s.id || s.slug || s.label}
-                      accessibilityRole="radio"
-                      accessibilityState={{ checked: selected }}
-                      onPress={() => {
-                        setService(s.label);
-                        setCategoryId(s.id);
-                        setServiceError('');
-                      }}
-                      style={({ pressed }) => [
-                        styles.requestChip,
-                        {
-                          backgroundColor: selected ? accentColor : chipBg,
-                          borderColor: selected ? accentColor : chipBorder,
-                          opacity: pressed ? 0.8 : 1,
-                        },
-                      ]}
-                    >
-                      <Feather
-                        name={selected ? 'check-circle' : 'circle'}
-                        size={14}
-                        color={selected ? colors.primaryForeground : colors.mutedForeground}
-                      />
-                      <Text style={[styles.requestChipText, { color: selected ? colors.primaryForeground : colors.foreground }]}>
-                        {s.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              {serviceError ? (
-                <Text style={[styles.serviceError, { color: colors.destructive }]} testID="request-service-error">
-                  {serviceError}
-                </Text>
-              ) : null}
-            </View>
+            ) : null}
 
-            {/* Step 2 Card: What is the problem? */}
+            {/* What is the problem? */}
             <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
               <View style={styles.sectionCardHead}>
                 <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
-                  <Text style={styles.stepCircleText}>2</Text>
+                  <Text style={styles.stepCircleText}>{problemStep}</Text>
                 </View>
                 <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
                   {tx.whatProblem} <Text style={{ color: colors.destructive }}>*</Text>
@@ -763,11 +856,11 @@ export default function RequestScreen() {
               {errorView(problemError, 'problem-error')}
             </View>
 
-            {/* Step 3 Card: Location */}
+            {/* Location */}
             <View style={[styles.sectionCard, { backgroundColor: cardBg, borderColor: cardBorder }]}>
               <View style={styles.sectionCardHead}>
                 <View style={[styles.stepCircle, { backgroundColor: accentColor }]}>
-                  <Text style={styles.stepCircleText}>3</Text>
+                  <Text style={styles.stepCircleText}>{problemStep + 1}</Text>
                 </View>
                 <Text style={[styles.sectionCardTitle, { color: colors.foreground }]}>
                   {tx.whereHelp} <Text style={{ color: colors.destructive }}>*</Text>

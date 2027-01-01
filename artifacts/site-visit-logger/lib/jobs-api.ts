@@ -283,7 +283,7 @@ export async function createBookingPayment(
  * descriptor; the browser needs the bytes, so saved web attachments are read
  * back as a Blob first.
  */
-async function appendUploadFile(
+export async function appendUploadFile(
   formData: FormData,
   field: string,
   file: { uri: string; name: string; type: string },

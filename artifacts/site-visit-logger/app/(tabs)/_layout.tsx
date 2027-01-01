@@ -26,14 +26,14 @@ type TabSpec = {
   sf: SFSymbol;
   sfSelected: SFSymbol;
   feather: React.ComponentProps<typeof Feather>['name'];
-  /** Unread messages, on Chats. */
+  /** Chats with something new, on Chats. */
   badge?: string;
 };
 
 function useTabSpecs(): TabSpec[] {
   const { mode } = useWork();
   const { t } = useLanguage();
-  const { totalUnread, unreadCapped } = useChatRooms();
+  const { unreadChats } = useChatRooms();
   const working = mode === 'working';
   return [
     { name: 'index', title: t.tabHome, sf: 'house', sfSelected: 'house.fill', feather: 'home' },
@@ -46,7 +46,7 @@ function useTabSpecs(): TabSpec[] {
       sf: 'bubble.left.and.bubble.right',
       sfSelected: 'bubble.left.and.bubble.right.fill',
       feather: 'message-square',
-      badge: unreadLabel(totalUnread, unreadCapped) ?? undefined,
+      badge: unreadLabel(unreadChats, false) ?? undefined,
     },
     working
       ? { name: 'activity', title: t.tabJobs, sf: 'briefcase', sfSelected: 'briefcase.fill', feather: 'briefcase' }

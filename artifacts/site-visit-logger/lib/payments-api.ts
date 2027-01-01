@@ -1,4 +1,6 @@
-import { apiRequest } from '@/lib/api';
+import { apiRequest, apiUpload } from '@/lib/api';
+import { inferUploadMimeType } from '@/constants/uploads';
+import { appendUploadFile } from '@/lib/jobs-api';
 
 export type BookingRequestType = 'NORMAL' | 'SOS';
 
@@ -43,7 +45,27 @@ export async function fetchPaymentMethods(): Promise<CustomerPaymentMethod[]> {
   if (!Array.isArray(methods)) {
     throw new Error('The server returned an invalid payment-method list.');
   }
-  return methods;
+  return withProviderCodes(methods);
+}
+
+/**
+ * MTN and Airtel codes can also be saved in the provider settings. When the
+ * method itself has none, the provider's is used.
+ */
+async function withProviderCodes(methods: CustomerPaymentMethod[]): Promise<CustomerPaymentMethod[]> {
+  const missing = methods.some((row) => !row.paymentCode?.trim() && (row.code === 'MTN' || row.code === 'AIRTEL'));
+  if (!missing) return methods;
+  // Checkout still works from the instructions when this cannot be read.
+  const providers = await apiRequest<Array<{ provider: string; paymentCode: string | null }>>(
+    '/api/v1/payments/providers',
+    { authenticated: true },
+  ).catch(() => []);
+  if (!Array.isArray(providers)) return methods;
+  return methods.map((row) =>
+    row.paymentCode?.trim()
+      ? row
+      : { ...row, paymentCode: providers.find((item) => item.provider === row.code)?.paymentCode ?? null },
+  );
 }
 
 export async function fetchPaymentQuote(
@@ -117,7 +139,9 @@ export interface PaymentClaim {
   requestType: BookingRequestType;
   amount: number;
   paymentMethod: PaymentClaimMethod;
+  /** A phone number or reference; the payer's name again when only that was given. */
   paymentNumber: string;
+  payerName?: string | null;
   status: 'PENDING' | 'APPROVED' | 'REJECTED';
   reviewNote: string | null;
   reviewedAt: string | null;
@@ -139,16 +163,26 @@ export interface SubmitPaymentClaimInput {
   /** Must equal the quote's customerTotal, or the API answers 400 with expectedAmount. */
   amount: number;
   paymentMethod: PaymentClaimMethod;
-  /** The mobile money number the customer paid from. */
-  paymentNumber: string;
+  /** The name on the account the customer paid from. */
+  payerName: string;
+  /** A saved picture of the payment confirmation. */
+  screenshotUri?: string;
 }
 
-export async function submitPaymentClaim(input: SubmitPaymentClaimInput): Promise<PaymentClaim> {
-  return apiRequest<PaymentClaim>('/api/v1/payments/claims', {
-    method: 'POST',
-    authenticated: true,
-    body: input,
+export async function submitPaymentClaim({ screenshotUri, ...claim }: SubmitPaymentClaimInput): Promise<PaymentClaim> {
+  const path = '/api/v1/payments/claims';
+  if (!screenshotUri) {
+    return apiRequest<PaymentClaim>(path, { method: 'POST', authenticated: true, body: claim });
+  }
+  const form = new FormData();
+  for (const [field, value] of Object.entries(claim)) form.append(field, String(value));
+  const mimeType = inferUploadMimeType(screenshotUri) ?? 'image/jpeg';
+  await appendUploadFile(form, 'screenshot', {
+    uri: screenshotUri,
+    name: `payment.${mimeType.split('/')[1]?.replace('jpeg', 'jpg') ?? 'jpg'}`,
+    type: mimeType,
   });
+  return apiUpload<PaymentClaim>(path, form);
 }
 
 export async function fetchMyPaymentClaims(): Promise<PaymentClaim[]> {

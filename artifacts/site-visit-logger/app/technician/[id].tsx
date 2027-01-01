@@ -14,7 +14,6 @@ import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
 import { BackButton } from '@/components/ui/BackButton';
 import { Button } from '@/components/ui/Button';
-import { Notice } from '@/components/ui/Notice';
 import { ProfileAvatar } from '@/components/ui/ProfileAvatar';
 import { useFundi } from '@/context/FundiContext';
 import { type MarketplaceTechnician } from '@/constants/technicians';
@@ -438,13 +437,6 @@ export default function TechnicianProfileScreen() {
             </Text>
           ) : null}
         </View>
-
-        {/* Settlement Notice */}
-        <Notice
-          tone="info"
-          icon="shield-checkmark-outline"
-          text={tx.notice}
-        />
       </ScrollView>
 
       {/* Fixed Bottom CTA Bar */}

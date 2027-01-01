@@ -2,7 +2,6 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useColors } from '@/hooks/useColors';
-import { Button } from '@/components/ui/Button';
 import { useLanguage } from '@/context/LanguageContext';
 import { MessageTicks } from '@/components/chat/MessageTicks';
 import type { ReceiptState } from '@/lib/chat-rooms-api';
@@ -13,19 +12,11 @@ type Props = {
   /** True when the viewer posted this offer. */
   isMine: boolean;
   senderName: string;
-  /** Whether the viewer may accept/counter/decline (pending offer from the other side). */
-  canRespond: boolean;
-  /** Whether a counter-offer is still possible (offer limits, negotiation open). */
-  canCounter: boolean;
-  busy?: string | null;
   /**
    * For a replaced offer: whether a later offer replaced it. If not, it was
    * withdrawn because the technician left or a new one took the job.
    */
   countered?: boolean;
-  onAccept: () => void;
-  onCounter: () => void;
-  onDecline: () => void;
   time: string;
   /** Our own offer: whether the other side has seen it. */
   receipt?: ReceiptState;
@@ -53,18 +44,12 @@ function expiresIn(expiresAt: string | null, text: ChatTexts): string | null {
   return text.expiresInMinutes(Math.max(1, Math.round(ms / 60_000)));
 }
 
-/** A structured price offer rendered inline in the chat stream. */
+/** A structured price offer rendered inline in the chat stream; `NextStepPrompt` asks for the answer. */
 export function OfferCard({
   offer,
   isMine,
   senderName,
-  canRespond,
-  canCounter,
-  busy,
   countered = true,
-  onAccept,
-  onCounter,
-  onDecline,
   time,
   receipt,
 }: Props) {
@@ -125,42 +110,6 @@ export function OfferCard({
           <Text style={[styles.meta, { color: colors.mutedForeground }]}>· {t.chat.waitingForResponse}</Text>
         ) : null}
       </View>
-
-      {canRespond ? (
-        <View style={styles.actions}>
-          <Button
-            label={t.chat.accept}
-            size="small"
-            onPress={onAccept}
-            loading={busy === 'accept-offer'}
-            disabled={Boolean(busy)}
-            style={styles.primaryAction}
-            testID={`offer-accept-${offer.id}`}
-          />
-          {/* Accept gets its own row: three buttons side by side cut their labels on a phone. */}
-          {canCounter ? (
-            <Button
-              label={t.chat.counter}
-              size="small"
-              variant="outline"
-              onPress={onCounter}
-              disabled={Boolean(busy)}
-              style={styles.flex}
-              testID={`offer-counter-${offer.id}`}
-            />
-          ) : null}
-          <Button
-            label={t.chat.deny}
-            size="small"
-            variant="danger"
-            onPress={onDecline}
-            loading={busy === 'decline-offer'}
-            disabled={Boolean(busy)}
-            style={styles.flex}
-            testID={`offer-deny-${offer.id}`}
-          />
-        </View>
-      ) : null}
     </View>
   );
 }
@@ -178,7 +127,4 @@ const styles = StyleSheet.create({
   notes: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18, marginTop: 8 },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 8 },
   meta: { fontFamily: 'Inter_400Regular', fontSize: 11 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  primaryAction: { flexBasis: '100%' },
-  flex: { flex: 1, paddingHorizontal: 10 },
 });

@@ -11,6 +11,7 @@ import {
   markNotificationRead,
   type ServerNotification,
 } from '@/lib/notifications-api';
+import { chatPush } from '@/lib/chat-push';
 
 /**
  * One entry in the notification feed. Every update about the same job is
@@ -110,7 +111,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     });
     // A push arriving while the app is open means the feed changed.
     const received =
-      Platform.OS === 'web' ? null : ExpoNotifications.addNotificationReceivedListener(() => void refresh());
+      Platform.OS === 'web' ? null : ExpoNotifications.addNotificationReceivedListener((received) => {
+            if (!chatPush(received)) void refresh();
+          });
     return () => {
       clearInterval(timer);
       appState.remove();

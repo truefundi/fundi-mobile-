@@ -248,7 +248,7 @@ export default function JobScreen() {
             </>
           }
         >
-          {job.technician ? <TechnicianCard requestId={job.id} technician={job.technician} caption={job.status === 'IN_PROGRESS' ? t.job.screen.workingTechnician : t.job.selectedSpecialist} /> : null}
+          {job.technician ? <TechnicianCard requestId={job.id} technician={job.technician} showContacts={job.bookingFee?.status === 'PAID'} caption={job.status === 'IN_PROGRESS' ? t.job.screen.workingTechnician : t.job.selectedSpecialist} /> : null}
           <Notice
             tone="info"
             icon="chatbubbles-outline"

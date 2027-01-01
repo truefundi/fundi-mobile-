@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
+import * as ExpoNotifications from 'expo-notifications';
 import { jobsKey, techJobsKey, workKey } from '@/constants/storage';
 import { getServiceBookingFee } from '@/constants/services';
 import { type TechnicianApplication, type WorkProfile, type WorkStatus, isWorkPending, isWorkVerified, isWorkRejected, isServiceRejected, type ServiceExperienceStatus } from '@/constants/work';
@@ -21,11 +22,13 @@ import { useAuth } from '@/context/AuthContext';
 import { FundiContext } from '@/context/FundiContext';
 import { ApiRequestError, apiRequest, apiUpload } from '@/lib/api';
 import { clearApplicationDraft } from '@/lib/application-draft';
+import { chatPush } from '@/lib/chat-push';
 import { companyBody, updateMyCompany } from '@/lib/companies-api';
 import { cleanAndNormalizePhone, refreshTokens } from '@/lib/auth-api';
 import { getAccessToken } from '@/lib/auth-session';
 import { tr } from '@/i18n';
 import { acquireEventsSocket, onAppEvent } from '@/lib/events-socket';
+import { mergeOffers } from '@/lib/job-offers';
 import {
   technicianUploadFile,
   type TechnicianUploadFile,
@@ -499,6 +502,8 @@ type WorkContextValue = {
   resubmitDocument: (documentId: string, file: DocumentFile) => Promise<void>;
   offers: Job[];
   technicianOffers: TechnicianOfferItem[];
+  /** The requests sent to this technician were loaded at least once. */
+  offersLoaded: boolean;
   mine: Job[];
   done: Job[];
   cancelled: Job[];
@@ -528,6 +533,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
   const [techJobs, setTechJobs] = useState<Job[]>([]);
   const techJobsRef = useRef<Job[]>([]);
   const [technicianOffers, setTechnicianOffers] = useState<TechnicianOfferItem[]>([]);
+  const [offersLoaded, setOffersLoaded] = useState(false);
   const storageKey = account ? workKey(account.phone) : null;
 
   const [localDrafts, setLocalDrafts] = useState<Job[]>([]);
@@ -628,12 +634,14 @@ export function WorkProvider({ children }: { children: ReactNode }) {
     try {
       const [jobs, offers] = await Promise.all([
         fetchTechnicianJobs().catch(() => []),
-        fetchTechnicianOffers().catch(() => []),
+        // Null keeps the known requests: a failed refresh must not make them vanish.
+        fetchTechnicianOffers().catch(() => null),
       ]);
       const mappedJobs = jobs.map(mapBackendJobToTechnicianJob);
       techJobsRef.current = mappedJobs;
       setTechJobs(mappedJobs);
-      setTechnicianOffers(offers);
+      if (offers) setTechnicianOffers((known) => mergeOffers(known, offers));
+      setOffersLoaded(true);
       const key = techJobsKey(account.phone);
       await AsyncStorage.setItem(key, JSON.stringify(mappedJobs)).catch(() => {});
     } catch (err) {
@@ -646,6 +654,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
       setTechJobs([]);
       techJobsRef.current = [];
       setTechnicianOffers([]);
+      setOffersLoaded(false);
       return;
     }
     const key = techJobsKey(account.phone);
@@ -672,6 +681,11 @@ export function WorkProvider({ children }: { children: ReactNode }) {
     const offOffer = onAppEvent('job:offer', () => void refreshJobs());
     const offUpdated = onAppEvent('job:updated', () => void refreshJobs());
     const offNotification = onAppEvent('notification:new', () => void refreshJobs());
+    // The push can arrive while the live connection is down.
+    const offPush =
+      Platform.OS === 'web' ? null : ExpoNotifications.addNotificationReceivedListener((received) => {
+            if (!chatPush(received)) void refreshJobs();
+          });
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') void refreshJobs();
     }, OFFER_POLL_MS);
@@ -682,6 +696,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
       offOffer();
       offUpdated();
       offNotification();
+      offPush?.remove();
       clearInterval(timer);
       sub.remove();
       release();
@@ -694,7 +709,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
     const updated = [mapped, ...techJobsRef.current.filter((j) => j.id !== mapped.id)];
     techJobsRef.current = updated;
     setTechJobs(updated);
-    setTechnicianOffers((prev) => prev.filter((o) => o.id !== offerId));
+    setTechnicianOffers((prev) => prev.map((o) => (o.id === offerId ? { ...o, status: 'ACCEPTED' } : o)));
     if (account?.phone) {
       await AsyncStorage.setItem(techJobsKey(account.phone), JSON.stringify(updated)).catch(() => {});
     }
@@ -703,7 +718,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
 
   const rejectOffer = useCallback(async (offerId: string, reason?: string): Promise<{ success: boolean }> => {
     const res = await rejectTechnicianOffer(offerId, reason);
-    setTechnicianOffers((prev) => prev.filter((o) => o.id !== offerId));
+    setTechnicianOffers((prev) => prev.map((o) => (o.id === offerId ? { ...o, status: 'REJECTED' } : o)));
     return res;
   }, []);
 
@@ -1340,6 +1355,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
         )
         .map(mapOfferToJob),
       technicianOffers,
+      offersLoaded,
       mine: techJobs.filter((j) => !isClosed(j.status) && !isTerminated(j.status)),
       done: techJobs.filter((j) => j.status === 'COMPLETED' || j.status === 'REPAIR_COMPLETED'),
       cancelled: techJobs.filter((j) => isTerminated(j.status)),
@@ -1375,6 +1391,7 @@ export function WorkProvider({ children }: { children: ReactNode }) {
     storageKey,
     techJobs,
     technicianOffers,
+    offersLoaded,
     update,
     verificationChecklist,
   ]);

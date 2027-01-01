@@ -23,7 +23,7 @@ export function PriceBreakdown({ quote, onEmphasis, testID = 'price-breakdown' }
   if (!quote || charges.length === 0) return null;
 
   const strong = onEmphasis ? colors.primaryForeground : colors.foreground;
-  const muted = onEmphasis ? colors.secondary : colors.mutedForeground;
+  const muted = onEmphasis ? colors.primaryForeground : colors.mutedForeground;
   const rule = onEmphasis ? 'rgba(255,255,255,0.2)' : colors.border;
   const baseLabel = quote.requestType === 'SOS' ? t.booking.payByCode.emergencyBookingFee : t.booking.payByCode.bookingFee;
 

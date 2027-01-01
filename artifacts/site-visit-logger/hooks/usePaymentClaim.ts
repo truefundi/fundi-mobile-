@@ -8,10 +8,13 @@ import {
   type SubmitPaymentClaimInput,
 } from '@/lib/payments-api';
 import { formatBookingFee } from '@/constants/jobs';
+import type { PickedFile } from '@/lib/media-source';
+import { deleteRequestMedia, keptRequestMedia, persistRequestMedia } from '@/lib/requestMedia';
 import { tr } from '@/i18n';
 
 const POLL_MS = 10_000;
 const storageKey = (requestId: string) => `fundi.paymentClaim.${requestId}`;
+const screenshotKey = (requestId: string) => `fundi.paymentScreenshot.${requestId}`;
 
 /**
  * The "I have paid" claim for one request. The claim id is kept on the phone,
@@ -27,6 +30,41 @@ export function usePaymentClaim(requestId: string | undefined) {
   const [expectedAmount, setExpectedAmount] = useState<number | null>(null);
   const claimIdRef = useRef<string | null>(null);
   const submittingRef = useRef(false);
+  /** The optional payment screenshot, kept on this phone until it is sent with the claim. */
+  const [screenshot, setScreenshot] = useState<string | null>(null);
+  const screenshotRef = useRef<string | null>(null);
+
+  /** Saves the picture in place of the previous one; null removes it. */
+  const attachScreenshot = useCallback(
+    async (file: PickedFile | null) => {
+      const saved = file ? ((await persistRequestMedia([file]))[0] ?? null) : null;
+      const previous = screenshotRef.current;
+      screenshotRef.current = saved;
+      setScreenshot(saved);
+      if (requestId) {
+        const key = screenshotKey(requestId);
+        await (saved ? AsyncStorage.setItem(key, saved) : AsyncStorage.removeItem(key)).catch(() => undefined);
+      }
+      if (previous) await deleteRequestMedia([previous]).catch(() => undefined);
+    },
+    [requestId],
+  );
+
+  useEffect(() => {
+    if (!requestId) return;
+    let cancelled = false;
+    AsyncStorage.getItem(screenshotKey(requestId))
+      .then((uri) => keptRequestMedia([uri ?? undefined]))
+      .then(([uri]) => {
+        if (cancelled || !uri || screenshotRef.current) return;
+        screenshotRef.current = uri;
+        setScreenshot(uri);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [requestId]);
 
   const refresh = useCallback(async () => {
     const id = claimIdRef.current;
@@ -72,14 +110,16 @@ export function usePaymentClaim(requestId: string | undefined) {
   }, [claim?.status, refresh]);
 
   const submit = useCallback(
-    async (input: SubmitPaymentClaimInput): Promise<PaymentClaim | null> => {
+    async (input: Omit<SubmitPaymentClaimInput, 'screenshotUri'>): Promise<PaymentClaim | null> => {
       if (submittingRef.current) return null;
       submittingRef.current = true;
       setSubmitting(true);
       setError(null);
       // The fee the API last asked for stays: it is the amount being reported now.
       try {
-        const created = await submitPaymentClaim(input);
+        // Left out if it is no longer on this phone: the claim matters more.
+        const [screenshotUri] = await keptRequestMedia([screenshotRef.current ?? undefined]);
+        const created = await submitPaymentClaim({ ...input, screenshotUri });
         claimIdRef.current = created.id;
         setClaim(created);
         if (requestId) await AsyncStorage.setItem(storageKey(requestId), created.id).catch(() => undefined);
@@ -116,7 +156,8 @@ export function usePaymentClaim(requestId: string | undefined) {
     setError(null);
     setExpectedAmount(null);
     if (requestId) await AsyncStorage.removeItem(storageKey(requestId)).catch(() => undefined);
-  }, [requestId]);
+    await attachScreenshot(null);
+  }, [requestId, attachScreenshot]);
 
-  return { claim, submit, submitting, refresh, checking, clear, error, expectedAmount };
+  return { claim, submit, submitting, refresh, checking, clear, error, expectedAmount, screenshot, attachScreenshot };
 }

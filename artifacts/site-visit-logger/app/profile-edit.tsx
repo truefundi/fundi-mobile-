@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { CameraType } from 'expo-image-picker';
 import * as ImagePicker from 'expo-image-picker';
+import { launchPhotoPicker } from '@/lib/media-source';
 import { Stack, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
@@ -99,7 +100,7 @@ export default function ProfileEditScreen() {
         setError(t.home.cameraForSelfie);
         return;
       }
-      const result = await ImagePicker.launchCameraAsync({
+      const result = await launchPhotoPicker('camera', {
         mediaTypes: ['images'],
         cameraType: CameraType.front,
         quality: 0.8,

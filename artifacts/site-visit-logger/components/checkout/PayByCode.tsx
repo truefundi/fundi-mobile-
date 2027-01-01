@@ -1,13 +1,23 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
-import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { PaymentCodeOption } from '@/constants/paymentCodes';
 import { formatBookingFee } from '@/constants/jobs';
+import { MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_LABEL } from '@/constants/uploads';
 import { useColors } from '@/hooks/useColors';
 import { useTheme } from '@/context/ThemeContext';
 import type { PaymentClaim, PaymentClaimMethod } from '@/lib/payments-api';
 import { Button } from '@/components/ui/Button';
+import { useMediaSourceDialog } from '@/components/ui/MediaSourceDialog';
 import { SkeletonRows } from '@/components/ui/Skeleton';
+import { useRequestMediaUri } from '@/hooks/useRequestMediaUri';
+import { vibrate } from '@/lib/haptics';
+import { CameraPermissionError, pickMedia, type MediaSource, type PickedFile } from '@/lib/media-source';
+import { pickRecoverably, recoverPickedFiles, takePickerRecovery } from '@/lib/picker-recovery';
+import { useGlobalSearchParams, usePathname } from 'expo-router';
+import { useMounted } from '@/hooks/useMounted';
+import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
 
 type PayByCodeProps = {
@@ -17,8 +27,12 @@ type PayByCodeProps = {
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
-  payerNumber: string;
-  onPayerNumberChange: (value: string) => void;
+  /** The name on the account the client paid from. */
+  payerName: string;
+  onPayerNameChange: (value: string) => void;
+  /** The saved payment screenshot, if one was added. */
+  screenshot: string | null;
+  onScreenshotChange: (file: PickedFile | null) => Promise<void>;
   amount: number;
   /** Locks the choices once a claim is waiting for review. */
   disabled?: boolean;
@@ -34,8 +48,10 @@ export function PayByCode({
   loading = false,
   error,
   onRetry,
-  payerNumber,
-  onPayerNumberChange,
+  payerName,
+  onPayerNameChange,
+  screenshot,
+  onScreenshotChange,
   amount,
   disabled,
   tone = 'default',
@@ -50,8 +66,6 @@ export function PayByCode({
   const inputBorder = isDark ? '#34343a' : '#cbd5e1';
   const accent = tone === 'danger' ? colors.destructive : colors.primary;
   const selected = options.find((option) => option.method === method);
-  const isMobileMoney = selected?.method === 'MTN' || selected?.method === 'AIRTEL';
-  const canDial = Platform.OS !== 'web' && !!selected?.dial;
 
   return (
     <View style={styles.wrap}>
@@ -121,49 +135,222 @@ export function PayByCode({
               {selected.instructions}
             </Text>
           ) : null}
-          {selected.dial ? (
-            <Text selectable style={[styles.dial, { color: colors.foreground, backgroundColor: inputBg }]} testID="pay-code-dial">
-              {selected.dial}
-            </Text>
-          ) : null}
-          {canDial ? (
-            <Button
-              label={tx.dialNow}
-              icon="call-outline"
-              variant="outline"
-              size="small"
-              onPress={() => void Linking.openURL(`tel:${selected.dial!.replace(/#/g, '%23')}`)}
-              testID="pay-code-dial-button"
-            />
-          ) : null}
+          <PayCode key={`${selected.method}:${selected.code}`} option={selected} accent={accent} />
 
-          <Text style={[styles.inputLabel, { color: colors.foreground }]}>
-            {isMobileMoney ? tx.phoneOrReference : tx.transactionReference}
-          </Text>
+          <Text style={[styles.inputLabel, { color: colors.foreground }]}>{tx.payerLabel}</Text>
           <View style={[styles.inputWrap, { backgroundColor: inputBg, borderColor: inputBorder }]}>
-            <Ionicons name="call-outline" size={16} color={colors.primary} style={{ marginRight: 8 }} />
+            <Ionicons name="person-outline" size={16} color={accent} style={{ marginRight: 8 }} />
             <TextInput
-              value={payerNumber}
-              onChangeText={onPayerNumberChange}
+              value={payerName}
+              onChangeText={onPayerNameChange}
               editable={!disabled}
-              keyboardType="default"
-              placeholder={
-                isMobileMoney
-                  ? tx.payerPlaceholder
-                  : tx.transactionReference
-              }
+              autoCapitalize="words"
+              autoComplete="name"
+              textContentType="name"
+              maxLength={120}
+              placeholder={tx.payerPlaceholder}
               placeholderTextColor={colors.mutedForeground}
-              accessibilityLabel={
-                isMobileMoney
-                  ? tx.payerLabel
-                  : tx.transactionReference
-              }
-              testID="pay-code-payer-number"
+              accessibilityLabel={tx.payerLabel}
+              testID="pay-code-payer-name"
               style={[styles.input, { color: colors.foreground }]}
             />
           </View>
+
+          <PaymentScreenshot uri={screenshot} onChange={onScreenshotChange} disabled={disabled} accent={accent} />
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/** The code to pay with: tap to copy it, or open the phone dialer with it filled in. */
+function PayCode({ option, accent }: { option: PaymentCodeOption; accent: string }) {
+  const colors = useColors();
+  const { t } = useLanguage();
+  const tx = t.booking.payByCode;
+  const [copied, setCopied] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const { dial } = option;
+  const code = dial ?? option.code;
+  if (!code) return null;
+
+  const copy = async (): Promise<boolean> => {
+    try {
+      await Clipboard.setStringAsync(code);
+    } catch {
+      return false;
+    }
+    if (timer.current) clearTimeout(timer.current);
+    setCopied(true);
+    timer.current = setTimeout(() => setCopied(false), 2000);
+    return true;
+  };
+
+  const copyOnly = async () => {
+    const done = await copy();
+    setNote(done ? null : tx.copyFailed);
+    if (done) void vibrate();
+  };
+
+  const dialToPay = async () => {
+    if (!dial) return;
+    // Copied first: some phones, iPhones above all, open the dialer without a * or # code.
+    const done = await copy();
+    try {
+      await Linking.openURL(`tel:${encodeURIComponent(dial)}`);
+      setNote(done ? tx.dialHint : null);
+    } catch {
+      setNote(tx.dialFailed);
+    }
+  };
+
+  return (
+    <>
+      <View style={[styles.codeBox, { backgroundColor: colors.background, borderColor: accent }]}>
+        <Text selectable style={[styles.dial, { color: colors.foreground }]} testID="pay-code-dial">
+          {code}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={copied ? tx.copied : tx.copyCode(code)}
+          onPress={() => void copyOnly()}
+          hitSlop={6}
+          testID="pay-code-copy"
+          style={({ pressed }) => [styles.copyButton, { backgroundColor: accent + '18', opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={16} color={accent} />
+          <Text style={[styles.copyText, { color: accent }]}>{copied ? tx.copied : tx.copy}</Text>
+        </Pressable>
+      </View>
+      {dial && Platform.OS !== 'web' ? (
+        <Button label={tx.dialToPay} icon="call" size="small" onPress={() => void dialToPay()} testID="pay-code-dial-button" />
+      ) : null}
+      {note ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.hint, { color: colors.mutedForeground }]}>
+          {note}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
+function ScreenshotImage({ uri }: { uri: string }) {
+  const resolved = useRequestMediaUri(uri);
+  return resolved ? <Image source={{ uri: resolved }} style={styles.screenshotImage} resizeMode="cover" /> : null;
+}
+
+/** An optional picture of the payment confirmation. */
+function PaymentScreenshot({
+  uri,
+  onChange,
+  disabled,
+  accent,
+}: {
+  uri: string | null;
+  onChange: (file: PickedFile | null) => Promise<void>;
+  disabled?: boolean;
+  accent: string;
+}) {
+  const colors = useColors();
+  const { t } = useLanguage();
+  const tx = t.booking.payByCode;
+  const source = useMediaSourceDialog();
+  const [error, setError] = useState<string | null>(null);
+
+  const { account } = useAuth();
+  const pathname = usePathname();
+  const params = useGlobalSearchParams<Record<string, string>>();
+  const mounted = useMounted();
+
+  const pick = async (from: MediaSource) => {
+    setError(null);
+    await add(() =>
+      pickRecoverably(
+        { accountId: account?.id ?? '', slot: 'payment-screenshot', source: from, pathname, params },
+        () => mounted.current,
+        () => pickMedia(from),
+      ),
+    );
+  };
+
+  const add = async (getFiles: () => Promise<PickedFile[]>) => {
+    try {
+      const [file] = await getFiles();
+      if (!file) return;
+      if (file.mimeType && !file.mimeType.startsWith('image/')) {
+        setError(tx.screenshotFailed);
+        return;
+      }
+      if (file.size && file.size > MAX_UPLOAD_SIZE_BYTES) {
+        setError(t.booking.request.photoTooLarge(MAX_UPLOAD_SIZE_LABEL));
+        return;
+      }
+      await onChange(file);
+    } catch (cause) {
+      setError(cause instanceof CameraPermissionError ? t.booking.request.cameraPermission : tx.screenshotFailed);
+    }
+  };
+
+  // The app was closed behind the picker: add the picture taken then.
+  useEffect(() => {
+    const note = takePickerRecovery(['payment-screenshot']);
+    if (!note) return;
+    void add(async () => {
+      const files = await recoverPickedFiles(note);
+      if (!files.length) setError(t.common.pickerRestarted);
+      return files;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Nothing was added before the payment was reported, so there is nothing to show.
+  if (disabled && !uri) return null;
+
+  return (
+    <View style={styles.screenshot}>
+      <Text style={[styles.inputLabel, { color: colors.foreground }]}>{tx.screenshotLabel}</Text>
+      {uri ? (
+        <View style={[styles.screenshotFrame, { borderColor: colors.border, backgroundColor: colors.muted }]}>
+          <ScreenshotImage uri={uri} />
+          {disabled ? null : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tx.removeScreenshot}
+              onPress={() => void onChange(null)}
+              hitSlop={8}
+              testID="payment-screenshot-remove"
+              style={[styles.screenshotRemove, { backgroundColor: colors.destructive }]}
+            >
+              <Ionicons name="close" size={14} color="#ffffff" />
+            </Pressable>
+          )}
+        </View>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => source.choose(tx.addScreenshot, (from) => void pick(from))}
+          testID="payment-screenshot-add"
+          style={({ pressed }) => [styles.screenshotAdd, { borderColor: accent, opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Ionicons name="image-outline" size={18} color={accent} />
+          <Text style={[styles.copyText, { color: accent }]}>{tx.addScreenshot}</Text>
+        </Pressable>
+      )}
+      <Text style={[styles.hint, { color: colors.mutedForeground }]}>{tx.screenshotHint}</Text>
+      {error ? (
+        <Text accessibilityRole="alert" style={[styles.hint, { color: colors.destructive }]}>
+          {error}
+        </Text>
+      ) : null}
+      {source.dialog}
     </View>
   );
 }
@@ -208,7 +395,7 @@ export function ClaimStatus({ claim, options, checking, onCheck, onRetry, onCont
           <Text style={[styles.statusTitle, { color: colors.foreground }]}>{tx.rejectedTitle}</Text>
         </View>
         <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
-          {claim.reviewNote?.trim() || tx.rejectedText(method, formatBookingFee(claim.amount), claim.paymentNumber)}
+          {claim.reviewNote?.trim() || tx.rejectedText(method, formatBookingFee(claim.amount), claim.payerName ?? claim.paymentNumber)}
         </Text>
         <Button label={tx.reportAgain} icon="refresh" variant="outline" size="small" onPress={onRetry} testID="claim-retry-button" />
       </View>
@@ -241,7 +428,7 @@ export function ClaimStatus({ claim, options, checking, onCheck, onRetry, onCont
         <Text style={[styles.statusTitle, { color: colors.foreground }]}>{tx.pendingTitle}</Text>
       </View>
       <Text style={[styles.statusText, { color: colors.mutedForeground }]}>
-        {tx.pendingText(formatBookingFee(claim.amount), method, claim.paymentNumber)}
+        {tx.pendingText(formatBookingFee(claim.amount), method, claim.payerName ?? claim.paymentNumber)}
       </Text>
       <Button
         label={checking ? tx.checking : tx.checkNow}
@@ -269,14 +456,32 @@ const styles = StyleSheet.create({
   radioInner: { width: 10, height: 10, borderRadius: 5 },
   box: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 8 },
   boxTitle: { fontFamily: 'Inter_600SemiBold', fontSize: 14 },
-  dial: {
-    fontFamily: 'Inter_700Bold',
-    fontSize: 18,
-    letterSpacing: 1,
-    textAlign: 'center',
-    paddingVertical: 10,
-    borderRadius: 10,
-    overflow: 'hidden',
+  codeBox: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 12, padding: 10 },
+  dial: { flex: 1, fontFamily: 'Inter_700Bold', fontSize: 15, letterSpacing: 0.3 },
+  copyButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 12, borderRadius: 10 },
+  copyText: { fontFamily: 'Inter_600SemiBold', fontSize: 13 },
+  screenshot: { gap: 8 },
+  screenshotAdd: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 46,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: 12,
+  },
+  screenshotFrame: { width: 96, height: 128, borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
+  screenshotImage: { width: '100%', height: '100%' },
+  screenshotRemove: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   steps: { fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 18 },
   inputLabel: { fontFamily: 'Inter_600SemiBold', fontSize: 13, marginTop: 6 },

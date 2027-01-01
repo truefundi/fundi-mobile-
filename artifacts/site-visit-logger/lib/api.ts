@@ -132,6 +132,7 @@ async function uploadOnce<T>(path: string, body: FormData, method: string): Prom
           reject(new ApiRequestError(
             Array.isArray(message) ? message.join(' ') : typeof message === 'string' ? message : tr().common.requestFailed(request.status),
             request.status,
+            payload,
           ));
           return;
         }

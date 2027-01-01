@@ -25,11 +25,15 @@ import { getServiceIcon } from '@/lib/categories-api';
 import { MessageTicks } from '@/components/chat/MessageTicks';
 import { describeChatMessage, pickRoomForJob, receiptOf, type ReceiptState } from '@/lib/chat-rooms-api';
 import { unreadLabel, useChatRooms } from '@/context/ChatRoomsContext';
+import { isRoomOver, latestOffers, offerState } from '@/lib/job-offers';
 import type { ChatRoomSummary } from '@/hooks/useChatRooms';
 import { useDisputes } from '@/context/DisputeContext';
 import { SkeletonRows } from '@/components/ui/Skeleton';
 
 export { computeParticipantInitials as getParticipantInitial };
+
+/** How long an expired or cancelled request stays in a technician's list. */
+const CLOSED_REQUEST_DAYS = 30;
 
 /** Smart relative timestamp for a conversation row. */
 function formatChatTime(isoString: string, yesterday: string, locale: string): string {
@@ -60,7 +64,7 @@ type RowModel = {
   /** Our own last message: whether the other side has seen it. */
   receipt?: ReceiptState;
   /** Where the job stands, for the filters. */
-  stage: 'active' | 'completed' | 'closed';
+  stage: 'active' | 'completed' | 'expired' | 'cancelled';
   onPress: () => void;
 };
 
@@ -91,11 +95,12 @@ export default function ChatTabScreen() {
 
   // Re-render periodically so request countdowns stay current and expired ones drop off.
   const [now, setNow] = useState(() => Date.now());
+  const hasRequests = technicianOffers.length > 0;
   useEffect(() => {
-    if (!isTechnician) return;
+    if (!hasRequests) return;
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
-  }, [isTechnician]);
+  }, [hasRequests]);
 
   // Deep links into the tab with a thread id open the conversation directly.
   useEffect(() => {
@@ -146,6 +151,12 @@ export default function ChatTabScreen() {
       };
     };
 
+    // A request sent again replaces the expired one: each job has one row, for its newest request.
+    const requests = [...latestOffers(technicianOffers).values()]
+      // `now` ticks; a request that came in since the last tick is compared with the real time.
+      .map((offer) => ({ offer, state: offerState(offer, Math.max(now, Date.now())) }));
+    const waiting = new Set(requests.filter((x) => x.state === 'waiting').map((x) => x.offer.job.id));
+
     // 1. Chat rooms, grouped by job: the current room speaks for the job.
     const roomsByJob = new Map<string, ChatRoomSummary[]>();
     for (const summary of rooms.summaries) {
@@ -157,6 +168,8 @@ export default function ChatTabScreen() {
       const current = pickRoomForJob(summaries.map((x) => x.room), jobId);
       const summary = summaries.find((x) => x.room.id === current?.id) ?? summaries[0];
       const { room, lastMessage } = summary;
+      // Asked again after leaving the job: the new request takes the row.
+      if (waiting.has(jobId) && isRoomOver(room)) continue;
       // Someone can hire and work, so the side comes from this room's members,
       // not from the mode the app is in (the chat screen decides it the same way).
       const memberRole = room.members.find((member) => member.userId === account?.id)?.role;
@@ -229,21 +242,18 @@ export default function ChatTabScreen() {
           room.status === 'COMPLETED' || room.job.status === 'COMPLETED'
             ? 'completed'
             : !needsTechnician &&
-                (room.status === 'DISABLED' ||
-                  Boolean(room.assignment.endedAt) ||
-                  ['CANCELLED', 'EXPIRED'].includes(room.job.status))
-              ? 'closed'
+                (room.status === 'DISABLED' || Boolean(room.assignment.endedAt) || room.job.status === 'CANCELLED')
+              ? negotiation?.isExpired && room.job.status !== 'CANCELLED' ? 'expired' : 'cancelled'
               : 'active',
         at,
         pinned: false,
       });
     }
 
-    // 2. Technicians: requests routed to them and waiting for an answer (pinned on top).
-    if (isTechnician) {
-      for (const offer of technicianOffers) {
-        if (offer.status !== 'OFFERED') continue;
-        if (offer.expiresAt && new Date(offer.expiresAt).getTime() <= now) continue;
+    // 2. Technicians: requests waiting for their answer (pinned on top, also while
+    // they are hiring), then those that expired or were cancelled.
+    for (const { offer, state } of requests) {
+      if (state === 'waiting') {
         const msLeft = offer.expiresAt ? new Date(offer.expiresAt).getTime() - now : null;
         const minutesLeft = msLeft !== null ? Math.max(1, Math.ceil(msLeft / 60_000)) : null;
         const at = time(offer.offeredAt ?? offer.job.createdAt);
@@ -261,6 +271,21 @@ export default function ChatTabScreen() {
           stage: 'active',
           at,
           pinned: true,
+        });
+      } else if (isTechnician && (state === 'expired' || state === 'cancelled')) {
+        const at = time(offer.respondedAt ?? offer.expiresAt ?? offer.offeredAt);
+        if (at < now - CLOSED_REQUEST_DAYS * 86_400_000) continue;
+        add(offer.job.id, {
+          name: offer.customer?.fullName?.trim() || text.client,
+          avatarUri: offer.customer?.profilePictureUrl ?? undefined,
+          serviceName: offer.job.service,
+          snippet: truncate(state === 'expired' ? text.requestExpired : text.requestCancelledTitle),
+          timeLabel: chatTime(new Date(at).toISOString()),
+          unreadLabel: null,
+          statusTag: { label: state === 'expired' ? text.filterExpired : text.filterCancelled, tone: 'muted' },
+          stage: state,
+          at,
+          pinned: false,
         });
       }
     }
@@ -284,7 +309,7 @@ export default function ChatTabScreen() {
         timeLabel: chatTime(new Date(at).toISOString()),
         unreadLabel: unreadLabel(negotiation.unreadCount ?? 0, false),
         statusTag: negotiation.isEnded ? { label: text.closed, tone: 'muted' } : { label: text.pricing, tone: 'warning' },
-        stage: negotiation.isEnded ? 'closed' : 'active',
+        stage: negotiation.isExpired ? 'expired' : negotiation.isEnded ? 'cancelled' : 'active',
         at,
         pinned: false,
       });
@@ -330,7 +355,8 @@ export default function ChatTabScreen() {
     { value: 'unread', label: t.chat.filterUnread },
     { value: 'active', label: t.chat.filterActive },
     { value: 'completed', label: t.chat.filterCompleted },
-    { value: 'closed', label: t.chat.filterClosed },
+    { value: 'expired', label: t.chat.filterExpired },
+    { value: 'cancelled', label: t.chat.filterCancelled },
   ];
 
   const onRefresh = () => {

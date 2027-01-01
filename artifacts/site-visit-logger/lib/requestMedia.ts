@@ -68,6 +68,16 @@ export async function deleteWebRequestMedia(uris: string[]): Promise<void> {
   });
 }
 
+/** Removes attachments saved by persistRequestMedia; anything else is left alone. */
+export async function deleteRequestMedia(uris: string[]): Promise<void> {
+  if (Platform.OS === 'web') return deleteWebRequestMedia(uris);
+  for (const uri of uris) {
+    if (!uri.includes('/fundi-attachments/')) continue;
+    const file = new File(uri);
+    if (file.exists) file.delete();
+  }
+}
+
 export async function persistRequestMedia(media: RequestMediaInput[]): Promise<string[]> {
   return Promise.all(
     media.map(async (item) => {
